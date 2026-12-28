@@ -7,6 +7,8 @@
     $('ribbonTicket').textContent = `${m.code} ${m.short}`;
     $('uptimeVal').textContent = S.uptime + '%';
     $('trustVal').textContent = S.trust + '%';
+    const hs = $('healthStat');
+    if (hs) hs.hidden = S.uptime === 100 && S.trust === 100;
     $('shiftCount').textContent = SHIFT_SEED > 0 ? `#${SHIFT_SEED + 1} · ${closedCount}/${MISSIONS.length}` : `${closedCount}/${MISSIONS.length}`;
     const fill = $('shiftBarFill');
     fill.style.width = Math.round((closedCount / MISSIONS.length) * 100) + '%';
@@ -19,9 +21,6 @@
       return `<span class="step-pill ${s.done ? 'done' : now ? 'now' : ''}">${s.done ? '✓' : now ? '●' : '○'} ${esc(s.lbl)}</span>`;
     }).join('');
 
-    document.body.classList.toggle('focus-mode', !!S.focusMode);
-    $('focusBtn').setAttribute('aria-pressed', String(!!S.focusMode));
-    $('focusBtn').textContent = S.focusMode ? 'Focus: On' : 'Focus';
     $('soundBtn').textContent = soundOn ? '🔊' : '🔇';
     $('soundBtn').setAttribute('aria-pressed', String(soundOn));
 
@@ -150,7 +149,7 @@
   function renderStartMenu() {
     const sm = $('startMenu');
     sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Tickets (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">Jump to any stage</span></div><div class="start-grid">${MISSIONS.map((m, i) => `<button type="button" class="start-ticket ${i === S.mission ? 'active' : ''} ${S.closed[i] ? 'closed' : ''}" data-sm="${i}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[i] ? '✓' : ''}</span></button>`).join('')}</div><div class="small muted" style="margin-bottom:6px">All ${APPS.length} Apps (desktop unlocks as you progress; launch any here)</div><div class="row">${APPS.map(a => `<button type="button" class="btn sm" data-slaunch="${a.key}">${a.glyph} ${a.label}</button>`).join('')}</div><p class="small muted" style="margin:10px 0 0">Local Windows training desktop · no real services, files, or network calls.</p>`;
-    sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; switchMission(i, false); snapMissionPair(); }; });
+    sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; switchMission(i, false); if (!S.closed[i]) showTicketIntroCard(i); else openMissionWorkspace(i); }; });
     sm.querySelectorAll('[data-slaunch]').forEach(b => { b.onclick = () => openApp(b.dataset.slaunch); });
   }
 
@@ -187,7 +186,7 @@
     host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">Week 1 (#101–#108) · Week 2 (#109–#111) · Hiring Bar (#112–#114)</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
 
     host.querySelectorAll('[data-kbsel]').forEach(b => { b.onclick = () => { S.boardSel = Number(b.dataset.kbsel); renderSprintBoard(); }; });
-    host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); snapMissionPair(); };
+    host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); if (!S.closed[selM.id]) showTicketIntroCard(selM.id); else openMissionWorkspace(selM.id); };
     host.querySelector('#kbOncallBtn').onclick = () => { drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
   }
 
@@ -209,8 +208,8 @@
     }
     html += `<div class="chat-msg"><div class="chat-hdr"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b>${esc(m.requester.name)}</b> <span class="small muted">· ${esc(m.requester.role)}</span></div><span class="badge ${closed || ready ? 'good' : ''}" style="margin-left:auto">${closed ? 'Closed ✓' : ready ? 'Ready' : m.code}</span></div><div style="font-weight:700;margin-bottom:4px">${esc(m.title)}</div><p style="margin:0;color:#cbd5e1;font-size:13.5px">${esc(m.desc)}</p>`;
 
-    // Quick app launch pills right in ticket (never forces hunting!)
-    html += `<div class="row" style="margin-top:9px">${m.pair.filter(k => k !== 'chat').map(k => { const a = APPS.find(x => x.key === k); return `<button type="button" class="btn primary sm" data-copen="${k}">Open ${a.label} →</button>`; }).join('')}<button type="button" class="btn sm" id="chatHintBtn">${hCount >= m.hints.length ? 'All hints shown' : `Hint (${hCount}/${m.hints.length})`}</button></div>`;
+    // Quick app launch pills: only primary blue when that app is closed (never duplicate CTA when already open!)
+    html += `<div class="row" style="margin-top:9px">${m.pair.filter(k => k !== 'chat').map(k => { const a = APPS.find(x => x.key === k); const isOpen = WM.wins[k] && !WM.wins[k].hidden; return `<button type="button" class="btn ${isOpen ? 'ghost' : 'primary'} sm" data-copen="${k}">${isOpen ? `✓ ${a.label} open` : `Open ${a.label} →`}</button>`; }).join('')}<button type="button" class="btn sm" id="chatHintBtn">${hCount >= m.hints.length ? 'All hints shown' : `Hint (${hCount}/${m.hints.length})`}</button></div>`;
     if (m.concept.glossary && m.concept.glossary.length) {
       html += `<details class="quick-drawer" style="margin-top:8px;border-radius:6px;border:1px solid #2b3a50"><summary>? Plain-English terms for ${m.code}</summary><div style="margin-top:6px;display:grid;gap:4px;font-size:12px;color:#cbd5e1">${m.concept.glossary.map(([t, d]) => `<div><b style="color:#93c5fd">${esc(t)}:</b> ${esc(d)}</div>`).join('')}</div></details>`;
     }
@@ -310,7 +309,7 @@
     const sk = host.querySelector('#skipCloseBtn');
     if (sk) sk.onclick = () => switchMission((S.mission + 1) % MISSIONS.length, false);
     const gn = host.querySelector('#goNextBtn');
-    if (gn) gn.onclick = () => { const nxt = S.mission + 1; $('stackCard').hidden = true; switchMission(nxt, false); snapMissionPair(); };
+    if (gn) gn.onclick = () => { const nxt = S.mission + 1; $('stackCard').hidden = true; switchMission(nxt, false); showTicketIntroCard(nxt); };
   }
 
   // --- APP 2: AUTHENTIC VS CODE (Explorer, Working Find-in-Files Search, Multi-File Editor, Terminal) ---

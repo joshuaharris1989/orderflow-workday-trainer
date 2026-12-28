@@ -81,7 +81,7 @@
 
   const APPS = [
     { key: 'chat', label: 'TeamChat', title: 'TeamChat — #incidents', glyph: '💬', cls: 'g-chat', unlockAt: 0 },
-    { key: 'board', label: 'Sprint Board', title: 'OrderFlow Sprint Board — Kanban', glyph: '📋', cls: 'g-board', unlockAt: 0 },
+    { key: 'board', label: 'Sprint Board', title: 'OrderFlow Sprint Board — Kanban', glyph: '📋', cls: 'g-board', unlockAt: 1 },
     { key: 'vscode', label: 'VS Code', title: 'Visual Studio Code — orderflow', glyph: '&lt;/&gt;', cls: 'g-vscode', unlockAt: 0 },
     { key: 'docker', label: 'Docker', title: 'Docker Desktop — Containers', glyph: '🐳', cls: 'g-docker', unlockAt: 1 },
     { key: 'datadog', label: 'Datadog', title: 'Datadog — Log Explorer', glyph: 'DD', cls: 'g-datadog', unlockAt: 2 },
@@ -92,7 +92,7 @@
   ];
 
   const REPO_FILES = {
-    'README.md': `# OrderFlow Backend\n\n1. Clone repo & create feature branch (${V.branch}).\n2. Check docker-compose.yml and .env.example before booting services.\n3. Verify API endpoints and inspect Datadog logs.\n4. Run pytest before approving or merging pull requests.\n`,
+    'README.md': `# OrderFlow Backend\n\nSimulated e-commerce API repository (Flask + Postgres + Docker).\n\nKey folders:\n  src/      Backend routes, schema validation, auth & payments\n  tests/    Pytest regression checks\n  web/      Browser checkout script\n\n(Reference overview only — follow the blue NEXT bar at the top for your current ticket step.)\n`,
     '.env.example': `# Fictional local training tokens — NEVER commit real secrets\nNODE_ENV=development\n${V.docker.env}=local-dev\nLOCAL_API_TOKEN=${V.api.token}\nSTAGING_API_TOKEN=${V.stg.token}\nPORT=${V.docker.port}\n`,
     '.gitignore': `# Local ignores\n__pycache__/\n*.pyc\n.venv/\n`,
     'requirements.txt': `# Python dependencies\nflask==3.0.3\npytest==8.2.0\nreqeusts==2.31.0\n`,

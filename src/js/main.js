@@ -18,7 +18,6 @@
     if (S.mission === 5) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
     if (S.mission === 6) S.api.activeReq = 'security';
     saveStorage();
-    openApp('chat');
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);
   }
@@ -56,13 +55,12 @@
       { cat: 'Action', title: 'Open Shift Debrief & Readiness Report', run: () => { renderDebrief(); $('debriefModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Engineering Runbook', run: () => { renderRunbook(); $('runbookModal').classList.add('open'); } },
       { cat: 'Action', title: 'Display, Font Size & Audio Settings', run: () => { $('prefsPopover').hidden = false; $('prefsBtn').setAttribute('aria-expanded', 'true'); renderPrefsPopover(); } },
-      { cat: 'Action', title: 'Toggle Focus Mode', run: () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); } },
       { cat: 'Action', title: 'Start New Randomized Shift / Reset', run: openResetModal },
       { cat: 'Display', title: 'Increase Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.min(3, ord.indexOf(PREFS.codeSize) + 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } },
       { cat: 'Display', title: 'Decrease Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.max(0, ord.indexOf(PREFS.codeSize) - 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } }
     ];
     const apps = APPS.map(a => ({ cat: 'App', title: `Open ${a.label} (${a.title})`, run: () => openApp(a.key) }));
-    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); } }));
+    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); openMissionWorkspace(i); } }));
     return [...acts, ...apps, ...tix];
   }
 
@@ -88,7 +86,6 @@
   }
   function closeCmdPalette() { $('cmdPaletteBg').classList.remove('open'); }
 
-  $('cmdBtn').onclick = openCmdPalette;
   $('cmdPaletteBg').addEventListener('pointerdown', e => { if (e.target === $('cmdPaletteBg')) closeCmdPalette(); });
   $('cmdIn').addEventListener('input', () => { cmdSel = 0; renderCmdList(); });
   $('cmdIn').addEventListener('keydown', e => {
@@ -108,9 +105,7 @@
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
   });
   $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
-  $('conceptBtn').onclick = () => showConceptPopup(S.mission);
-  $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); updateCoachmark(); };
-  $('focusBtn').onclick = () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); showToast(S.focusMode ? 'Focus Mode ON' : 'Focus Mode OFF'); };
+  $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); renderMissionBar(); };
   $('runbookBtn').onclick = () => { renderRunbook(); $('runbookModal').classList.add('open'); };
   $('closeRbBtn').onclick = () => $('runbookModal').classList.remove('open');
   $('drillsBtn').onclick = () => { renderDrills(); $('drillsModal').classList.add('open'); };
@@ -152,7 +147,7 @@
     if (activeTour) { endAppTour(true); return; }
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
-    if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
+    if (!$('stackCard').hidden) { $('stackCard').hidden = true; renderMissionBar(); return; }
     for (const id of ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
       if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
     }
@@ -170,6 +165,10 @@
   applyDisplayPrefs();
   buildDesktopShell();
   loadStorage();
-  openApp('chat');
-  renderAll();
-  if (!S.resumed && !S.seenConcepts[0]) showWelcomeStackCard();
+  if (!S.resumed && !S.seenConcepts[0]) {
+    renderAll();
+    showTicketIntroCard(0);
+  } else {
+    openMissionWorkspace(S.mission);
+    renderAll();
+  }

@@ -213,7 +213,7 @@
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (key === 'docker' && !S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); }
-    if (key !== 'chat' && !$('stackCard').hidden) $('stackCard').hidden = true;
+    if (!$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
     renderApp(key);
@@ -237,6 +237,35 @@
     refreshWM();
     renderMissionBar();
     updateCoachmark();
+  }
+
+  function closeAllApps() {
+    endAppTour(false);
+    APPS.forEach(a => { if (WM.wins[a.key]) WM.wins[a.key].hidden = true; });
+    WM.focused = '';
+    refreshWM();
+  }
+
+  function openMissionWorkspace(mIdx) {
+    const idx = mIdx !== undefined ? mIdx : S.mission;
+    const pair = MISSIONS[idx].pair;
+    // Single-focus solo workspace for #101 (VS Code) and #104 (Supabase) until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 3) && !S.verified[idx]) {
+      const soloKey = idx === 0 ? 'vscode' : 'supabase';
+      closeAllApps();
+      const w = WM.wins[soloKey];
+      w.classList.remove('maximized', 'snap-left', 'snap-right');
+      w.style.left = '96px';
+      w.style.top = '12px';
+      w.style.width = 'calc(100% - 112px)';
+      w.style.height = 'calc(100% - 24px)';
+      openApp(soloKey, undefined, true);
+      if (SHIFT_SEED === 0 && TOURABLE_APPS.has(soloKey) && !S.touredApps[soloKey] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+        setTimeout(() => startAppTour(soloKey, false), 80);
+      }
+      return;
+    }
+    snapMissionPair();
   }
 
   function snapMissionPair() {
@@ -510,7 +539,7 @@
         text: hasNext ? `${mis.code} closed! Ready for ${MISSIONS[m + 1].code} (${MISSIONS[m + 1].title}).` : 'All tickets closed! Open Shift Debrief to view your Readiness Report.',
         cta: hasNext ? `Start ${MISSIONS[m + 1].code} →` : 'Open Shift Debrief →',
         onCta: () => {
-          if (hasNext) { switchMission(m + 1, false); snapMissionPair(); }
+          if (hasNext) { switchMission(m + 1, false); showTicketIntroCard(m + 1); }
           else { renderDebrief(); $('debriefModal').classList.add('open'); }
         }
       };
@@ -540,6 +569,22 @@
         onCta: () => showConceptPopup(m)
       };
     }
+    // Granular 1-action-at-a-time What & Why for #101 (never clump git clone + cd orderflow!)
+    if (m === 0) {
+      if (WM.wins.vscode.hidden) {
+        return { cls: '', tag: 'STEP 1/4 · #101', text: 'Open VS Code to download ("clone") the OrderFlow repository to your workstation.', cta: 'Open VS Code →', onCta: () => openMissionWorkspace(0) };
+      }
+      if (!S.repo.cloned) {
+        return { cls: '', tag: 'STEP 1/4 · CLONE', text: 'In the bottom terminal, run git clone https://git.local/team/orderflow.git (or press Tab ↹ + Enter) to download the team codebase.', cta: 'Playbook', onCta: () => showConceptPopup(0) };
+      }
+      if (!S.repo.inDir) {
+        return { cls: '', tag: 'STEP 2/4 · ENTER FOLDER', text: 'You downloaded the orderflow/ folder — now run cd orderflow to step inside it so Git knows which project you are working in.', cta: 'Playbook', onCta: () => showConceptPopup(0) };
+      }
+      if (S.repo.branch === 'main') {
+        return { cls: '', tag: 'STEP 3/4 · SAFE BRANCH', text: `Never edit shared main directly — run git switch -c ${V.branch} to create your own isolated working branch.`, cta: 'Playbook', onCta: () => showConceptPopup(0) };
+      }
+      return { cls: '', tag: 'STEP 4/4 · CHECK STATUS', text: `Run git status to confirm you are on branch ${S.repo.branch} with a clean working tree.`, cta: 'Playbook', onCta: () => showConceptPopup(0) };
+    }
     const pb = getPlaybook(m);
     const curStep = pb.steps.find(st => !st.done) || pb.steps[pb.steps.length - 1];
     const targetApp = nextTargetAppKey();
@@ -554,6 +599,9 @@
 
   function renderMissionBar() {
     const el = $('missionBar'); if (!el) return;
+    // Keep desktop 100% calm while centered Ticket Intro Card is displayed
+    if (!$('stackCard').hidden) { el.hidden = true; return; }
+    el.hidden = false;
     const act = getNextAction();
     el.className = 'mission-bar' + (act.cls ? ' ' + act.cls : '');
     const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
@@ -664,9 +712,9 @@
       S.coachActive = true;
       saveStorage();
       $('conceptModal').classList.remove('open');
-      if (launch) snapMissionPair();
+      if (launch) openMissionWorkspace(mIdx);
       if (runTour && primaryTool) setTimeout(() => startAppTour(primaryTool, true), 90);
-      else updateCoachmark();
+      renderMissionBar();
     };
     const draw = () => {
       const tabBar = `<div class="subtabs" style="margin-bottom:12px"><button type="button" class="subtab ${tab === 'playbook' ? 'active' : ''}" data-gtab="playbook">1. Action Playbook (How to Solve)</button><button type="button" class="subtab ${tab === 'concepts' ? 'active' : ''}" data-gtab="concepts">2. Syntax &amp; Concepts Refresher</button></div>`;
@@ -701,55 +749,10 @@
 
   function clearSpotlight() {
     if (!activeTour) document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
-    $('coachmark').hidden = true;
-  }
-
-  function getCoachStep() {
-    if (!S.coachActive || activeTour || anyModalOpen() || !$('stackCard').hidden) return null;
-    const m = S.mission;
-    if (S.closed[m]) return null;
-    if (S.verified[m] && defenseDone(m)) {
-      return WM.wins.chat.hidden
-        ? { sel: '[data-tb="chat"]', title: 'Ready to close!', msg: `Open TeamChat to close ${MISSIONS[m].code}.` }
-        : { sel: '#closeTicketBtn', title: 'Close Ticket', msg: `Optional handoff note, then click Close Ticket ${MISSIONS[m].code}!` };
-    }
-    if (S.verified[m]) {
-      return WM.wins.chat.hidden
-        ? { sel: '[data-tb="chat"]', title: 'Interview Defense Ready', msg: 'Open TeamChat to answer the 2 quick defense questions.' }
-        : null;
-    }
-    if (m === 0 && WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 1 of 4 · Open VS Code', msg: 'Click VS Code on the taskbar (or desktop) to open your editor & terminal.' };
-    if (m === 1 && WM.wins.docker.hidden) return { sel: '[data-tb="docker"]', title: 'Step 1 · Open Docker Desktop', msg: 'Open Docker Desktop to read why orderflow-api exited.' };
-    if (m === 2 && WM.wins.datadog.hidden) return { sel: '[data-tb="datadog"]', title: 'Step 1 · Open Datadog', msg: 'Open Datadog to read the 422 validation errors first.' };
-    if (m === 3 && WM.wins.supabase.hidden) return { sel: '[data-tb="supabase"]', title: 'Step 1 · Open Supabase Studio', msg: 'Open Supabase Studio to inspect users/subscriptions and run SQL.' };
-    if (m === 4 && WM.wins.github.hidden) return { sel: '[data-tb="github"]', title: 'Step 1 · Open GitHub PR #184', msg: 'Open Browser -> PR #184 to audit the AI diff under Files changed.' };
-    return null;
   }
 
   function updateCoachmark() {
     clearSpotlight();
-    if (activeTour) return;
-    const step = getCoachStep();
-    if (!step) return;
-    const target = document.querySelector(step.sel);
-    if (!target || target.offsetParent === null) return;
-    target.classList.add('spotlight-target');
-    const cm = $('coachmark');
-    cm.hidden = false;
-    cm.innerHTML = `<div class="cm-head"><span>${esc(step.title)}</span><button type="button" class="btn sm ghost" id="cmHideBtn" style="padding:1px 6px">✕</button></div><div>${esc(step.msg)}</div>`;
-    $('cmHideBtn').onclick = () => { S.coachActive = false; clearSpotlight(); };
-
-    const r = target.getBoundingClientRect(), cw = Math.min(340, innerWidth - 24), ch = cm.offsetHeight || 96;
-    let left = Math.max(12, Math.min(innerWidth - cw - 12, r.left));
-    let top = r.top > ch + 20 ? r.top - ch - 12 : Math.min(innerHeight - ch - 58, r.bottom + 12);
-    if (step.sel === '#closeTicketBtn') {
-      const chatWin = WM.wins.chat;
-      const anchorR = chatWin && !chatWin.hidden ? chatWin.getBoundingClientRect() : r;
-      left = Math.min(innerWidth - cw - 12, anchorR.right + 12);
-      top = Math.max(74, Math.min(innerHeight - ch - 58, r.top - 10));
-    }
-    cm.style.left = left + 'px';
-    cm.style.top = Math.max(74, top) + 'px';
   }
 
   function renderStackNodesHtml(activeIdx, nextBrokenIdx) {
@@ -760,49 +763,47 @@
     }).join('')}</div>`;
   }
 
-  function showWelcomeStackCard() {
-    clearSpotlight();
+  function showTicketIntroCard(mIdx, prevClosedIdx) {
+    closeAllApps();
+    const m = MISSIONS[mIdx], pb = getPlaybook(mIdx);
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · Quick Orientation</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team! Watch the blue <b>NEXT</b> bar at the top—it always tells you what to do next, and each new app includes a quick 3-step live tour (replayable with <b>?</b>).</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Open #101 Playbook →</button></div>`;
-    sc.querySelector('#scDismiss').onclick = () => { sc.hidden = true; S.seenConcepts[0] = true; saveStorage(); updateCoachmark(); };
-    sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0, 'playbook'); };
-    sc.querySelector('#scStartVsc').onclick = () => {
+    renderMissionBar();
+    const doneBanner = prevClosedIdx !== undefined
+      ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${renderStackNodesHtml(prevClosedIdx, mIdx)}`
+      : `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${mIdx === 0 ? 'Day 1 at OrderFlow' : `Ticket ${m.code}`}</span><span class="small muted">${esc(V.label)}</span></div>`;
+    sc.innerHTML = `${doneBanner}<div class="row" style="margin-bottom:8px"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b style="font-size:16px;color:#fff">${m.code} · ${esc(m.title)}</b><div class="small muted">From ${esc(m.requester.name)} (${esc(m.requester.role)})</div></div></div><div class="analogy-card" style="margin:6px 0 12px">${esc(pb.story)}</div><div class="small muted" style="margin-bottom:12px">Click below to open the workspace. New apps start with a quick 3-step UI tour, and the top bar will guide you one step at a time.</div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scSyntaxBtn">New to this concept? (Syntax Refresher)</button><button type="button" class="btn primary" id="scLaunchBtn">${esc(m.concept.cta)}</button></div>`;
+    sc.querySelector('#scSyntaxBtn').onclick = () => { sc.hidden = true; showConceptPopup(mIdx, 'concepts'); };
+    sc.querySelector('#scLaunchBtn').onclick = () => {
       sc.hidden = true;
-      S.seenConcepts[0] = true;
-      S.coachActive = true;
+      S.seenConcepts[mIdx] = true;
       saveStorage();
-      snapMissionPair();
-      setTimeout(() => { const el = $('vscTermIn'); if (el && !activeTour) el.focus(); }, 100);
+      openMissionWorkspace(mIdx);
+      renderMissionBar();
     };
   }
 
   function showTransitionCard(closedIdx) {
-    clearSpotlight();
-    endAppTour(false);
-    const m = MISSIONS[closedIdx], hasNext = closedIdx < MISSIONS.length - 1;
+    const hasNext = closedIdx < MISSIONS.length - 1;
     const closedTotal = S.closed.filter(Boolean).length;
     const allDone = closedTotal === MISSIONS.length;
-    const nextIdx = hasNext ? closedIdx + 1 : -1;
-    const nextM = hasNext ? MISSIONS[nextIdx] : null;
-    const nextAppKey = nextM ? (nextM.pair.find(k => k !== 'chat') || 'chat') : '';
-    const nextApp = APPS.find(a => a.key === nextAppKey);
-    const summaryMsg = hasNext ? m.unlockMsg : allDone ? m.unlockMsg : `Nice work closing ${m.code}! You have ${closedTotal}/${MISSIONS.length} Sprint tickets closed — open Sprint Board for remaining tickets or Shift Debrief for your Readiness Report.`;
     syncProgressiveDesktop(true);
+    if (hasNext) {
+      const nextIdx = closedIdx + 1;
+      switchMission(nextIdx, false);
+      showTicketIntroCard(nextIdx, closedIdx);
+      return;
+    }
+    closeAllApps();
+    const m = MISSIONS[closedIdx];
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px"><b style="color:#bbf7d0">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, nextIdx)}<div class="plain-tip" style="margin:6px 0 10px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${hasNext ? `<button type="button" class="btn sm" id="scPeekPrimer">View ${nextM.code} Playbook</button><button type="button" class="btn primary sm" id="scNextBtn">Start ${nextM.code} · ${esc(nextApp ? nextApp.label : nextM.short)} →</button>` : `${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good sm" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button>`}</div>`;
-    sc.querySelector('#scClose').onclick = () => { sc.hidden = true; updateCoachmark(); };
-    const pp = sc.querySelector('#scPeekPrimer');
-    if (pp) pp.onclick = () => { sc.hidden = true; switchMission(nextIdx, false); snapMissionPair(); showConceptPopup(nextIdx, 'playbook'); };
-    const nb = sc.querySelector('#scNextBtn');
-    if (nb) nb.onclick = () => {
-      sc.hidden = true;
-      switchMission(nextIdx, false);
-      snapMissionPair();
-    };
+    renderMissionBar();
+    const summaryMsg = allDone ? m.unlockMsg : `Nice work closing ${m.code}! You have ${closedTotal}/${MISSIONS.length} Sprint tickets closed — open Sprint Board for remaining tickets or Shift Debrief for your Readiness Report.`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="color:#bbf7d0;font-size:15px">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, -1)}<div class="plain-tip" style="margin:8px 0 12px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button></div>`;
+    sc.querySelector('#scClose').onclick = () => { sc.hidden = true; renderMissionBar(); };
     const bb = sc.querySelector('#scBoardBtn');
-    if (bb) bb.onclick = () => { sc.hidden = true; openApp('board'); };
+    if (bb) bb.onclick = () => { sc.hidden = true; openApp('board'); renderMissionBar(); };
     const db = sc.querySelector('#scDebriefBtn');
-    if (db) db.onclick = () => { sc.hidden = true; renderDebrief(); $('debriefModal').classList.add('open'); };
+    if (db) db.onclick = () => { sc.hidden = true; renderDebrief(); $('debriefModal').classList.add('open'); renderMissionBar(); };
   }
