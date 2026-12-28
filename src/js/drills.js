@@ -1,0 +1,632 @@
+  /* =========================================================================
+   * 7. INCIDENTS, ROLLBACK, RUNBOOK, DRILLS, DEBRIEF EXPORT, OPTIONAL 3D DESK
+   * ========================================================================= */
+  function triggerIncident(msg) {
+    S.uptime = Math.max(0, S.uptime - 15); S.trust = Math.max(0, S.trust - 10);
+    S.incident = msg; S.verified[S.mission] = false; S.defenseAns[S.mission] = {};
+    playChime('bad'); saveStorage(); openApp('chat'); renderAll();
+  }
+
+  function rollbackMission() {
+    const m = S.mission; S.incident = ''; S.verified[m] = false; S.defenseAns[m] = {};
+    if (m === 1) { S.drafts.compose = DEFAULT_DRAFTS.compose; S.docker.status = 'Exited (1)'; S.docker.port = `${V.docker.port}:${V.docker.port}`; S.docker.health = 'unhealthy'; }
+    if (m === 3) { S.sql.users = [{ id: V.user.id, email: V.user.email, locked: true }, { id: V.owner.id, email: V.owner.email, locked: false }, ...V.extraUsers.map(u => ({ ...u }))]; S.sql.wiped = false; S.sql.unlocked = false; S.sql.foundMaya = false; S.drafts.sql = DEFAULT_DRAFTS.sql; S.sql.lastResult = { type: 'info', text: 'Sandbox restored.' }; }
+    if (m === 4) { S.pr.pytestPassed = false; S.pr.terminal = '$ pytest -q\nRolled back.'; }
+    saveStorage(); renderAll();
+  }
+
+  let rbSel = 'api', rbQ = '';
+  function renderRunbook() {
+    const q = rbQ.trim().toLowerCase(), list = RUNBOOK_DOCS.filter(d => !q || (d.title + d.tags + d.body).toLowerCase().includes(q));
+    if (list.length && !list.some(d => d.id === rbSel)) rbSel = list[0].id;
+    const cur = list.find(d => d.id === rbSel);
+    $('rbBody').innerHTML = `<input id="rbSearch" class="pm-url" style="width:100%;margin-bottom:10px" placeholder="Search runbook (e.g. 403, WHERE, revert, 8081)..." value="${esc(rbQ)}"><div class="row" style="margin-bottom:10px">${list.map(d => `<button type="button" class="btn sm ${d.id === rbSel ? 'primary' : ''}" data-rb="${d.id}">${esc(d.title)}</button>`).join('')}</div>${cur ? `<div class="chat-msg">${cur.body}</div>` : '<p class="muted">No matches.</p>'}`;
+    const inp = $('rbSearch'); inp.oninput = () => { rbQ = inp.value; renderRunbook(); $('rbSearch').focus(); $('rbSearch').setSelectionRange(rbQ.length, rbQ.length); };
+    $('rbBody').querySelectorAll('[data-rb]').forEach(b => { b.onclick = () => { rbSel = b.dataset.rb; renderRunbook(); }; });
+  }
+
+  // --- UNGUESSABLE ACTIVE RECALL: BUG HUNT & PARSONS ORDERING + PROCEDURAL ENDLESS ON-CALL QUEUE ---
+  const BUG_HUNTS = [
+    {
+      id: 'bh1', skill: 'SQL', title: 'Bug Hunt 1 · Production Account Unlock',
+      prompt: 'Click the EXACT dangerous line that would cause a production outage:',
+      lines: [
+        'SELECT u.id, u.email, s.status',
+        'FROM users u',
+        'JOIN subscriptions s ON s.user_id = u.id',
+        'WHERE u.email = \'maya@example.com\';',
+        'UPDATE users SET locked = false;'
+      ],
+      bugIdx: 4,
+      explain: 'Line 5 has no WHERE clause! SELECT never scopes a later UPDATE — line 5 unlocks EVERY account in the table.'
+    },
+    {
+      id: 'bh2', skill: 'Python', title: 'Bug Hunt 2 · AI-Generated Shopping Cart',
+      prompt: 'Click the EXACT line causing shopper #2 to inherit shopper #1\'s items:',
+      lines: [
+        'def add_item(sku, cart=[]):',
+        '    if not sku:',
+        '        return cart',
+        '    cart.append(sku)',
+        '    return list(cart)'
+      ],
+      bugIdx: 0,
+      explain: 'Line 1 uses mutable default cart=[] — created ONCE at def time and shared across every call where cart is omitted.'
+    },
+    {
+      id: 'bh3', skill: 'Security', title: 'Bug Hunt 3 · Invoice Download Endpoint (IDOR)',
+      prompt: 'Click the EXACT line where an attacker (user 42) gets another user\'s private invoice:',
+      lines: [
+        'def get_invoice(headers, inv_id):',
+        '    user = get_current_user(headers)',
+        '    if not user: return 401, {"error": "unauthorized"}',
+        '    inv = find_invoice(inv_id)',
+        '    if not inv: return 404, {"error": "not found"}',
+        '    return 200, inv'
+      ],
+      bugIdx: 5,
+      explain: 'Line 6 returns 200 immediately without checking inv["user_id"] != user["id"] -> 403 Forbidden!'
+    },
+    {
+      id: 'bh4', skill: 'Docker', title: 'Bug Hunt 4 · Broken Port Mapping',
+      prompt: 'Host port 3000 is busy; the Node app listens on 3000 inside Docker. Click the broken line:',
+      lines: [
+        'services:',
+        '  web-api:',
+        '    image: local/orderflow-web',
+        '    ports:',
+        '      - "3000:3001"',
+        '    environment:',
+        '      API_KEY: local-dev'
+      ],
+      bugIdx: 4,
+      explain: 'Line 5 flipped HOST:CONTAINER! Left side (3000) is still busy and right side (3001) misses the container\'s :3000 listener. Fix: "3001:3000".'
+    },
+    {
+      id: 'bh5', skill: 'SQL', title: 'Bug Hunt 5 · Missing Deleted-Users Query',
+      prompt: 'Click the EXACT line that returns 0 rows even when deleted_at is blank (NULL):',
+      lines: [
+        'SELECT id, email',
+        'FROM users',
+        'WHERE locked = false',
+        '  AND deleted_at = NULL',
+        'ORDER BY id ASC;'
+      ],
+      bugIdx: 3,
+      explain: 'Line 4 compares "= NULL", which is ALWAYS unknown/false in SQL! Replace with "deleted_at IS NULL".'
+    },
+    {
+      id: 'bh6', skill: 'Git', title: 'Bug Hunt 6 · Emergency Rollback Runbook',
+      prompt: 'Bad commit c92a1e is already pushed to shared main. Click the DANGEROUS line:',
+      lines: [
+        'git fetch origin',
+        'git log -n 5 --oneline',
+        'git show c92a1e',
+        'git reset --hard HEAD~1 && git push --force origin main',
+        'curl -I https://api.orderflow.local/health'
+      ],
+      bugIdx: 3,
+      explain: 'Line 4 rewrites shared main history and force-pushes! Always use "git revert c92a1e" on shared branches.'
+    },
+    {
+      id: 'bh7', skill: 'CORS', title: 'Bug Hunt 7 · Browser Checkout CORS Failure',
+      prompt: 'Web app at http://shop.orderflow.local:3000 fails in Chrome (works in Postman). Click the buggy line:',
+      lines: [
+        'from flask_cors import CORS',
+        'ALLOWED_ORIGINS = [',
+        '    "http://localhost:9999"',
+        ']',
+        'CORS(app, origins=ALLOWED_ORIGINS)'
+      ],
+      bugIdx: 2,
+      explain: 'Line 3 only allows port 9999 — Chrome blocks http://shop.orderflow.local:3000 unless that exact origin is listed.'
+    },
+    {
+      id: 'bh8', skill: 'CI/CD', title: 'Bug Hunt 8 · Red GitHub Actions Pipeline',
+      prompt: 'Tests pass on your laptop but fail in CI with "pytest: not found". Click the step missing dependency setup:',
+      lines: [
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - uses: actions/checkout@v4',
+        '      - uses: actions/setup-python@v5',
+        '      - run: pytest -q'
+      ],
+      bugIdx: 6,
+      explain: 'Line 7 runs pytest immediately on a blank runner without first running "pip install -r requirements.txt"!'
+    },
+    {
+      id: 'bh9', skill: 'SQL', title: 'Bug Hunt 9 · HAVING vs WHERE Aggregate Trap',
+      prompt: 'Outlier/DA SQL classic: Find plans with more than 1 subscriber. Click the invalid SQL line:',
+      lines: [
+        'SELECT plan, COUNT(*) AS total',
+        'FROM subscriptions',
+        'WHERE COUNT(*) > 1',
+        'GROUP BY plan',
+        'ORDER BY total DESC;'
+      ],
+      bugIdx: 2,
+      explain: 'Line 3 places COUNT(*) inside WHERE. WHERE filters individual rows before grouping; aggregate filters require HAVING COUNT(*) > 1 after GROUP BY.'
+    },
+    {
+      id: 'bh10', skill: 'AppSec', title: 'Bug Hunt 10 · SQL Injection in Search Endpoint',
+      prompt: 'Passing \' OR \'1\'=\'1 dumps the entire users table. Click the vulnerable line:',
+      lines: [
+        'def find_user(cursor, email):',
+        '    clean = email.strip()',
+        '    sql = f"SELECT id, email FROM users WHERE email = \'{clean}\'"',
+        '    cursor.execute(sql)',
+        '    return cursor.fetchall()'
+      ],
+      bugIdx: 2,
+      explain: 'Line 3 interpolates user input directly into SQL text. Use cursor.execute("SELECT id, email FROM users WHERE email = %s", (clean,)).'
+    },
+    {
+      id: 'bh11', skill: 'SRE / Perf', title: 'Bug Hunt 11 · Missing HTTP Timeout Hanging Workers',
+      prompt: 'When a third-party payment gateway hangs, all web workers lock up permanently. Click the line causing indefinite hangs:',
+      lines: [
+        'import requests',
+        'def verify_payment(url, headers):',
+        '    resp = requests.get(url, headers=headers)',
+        '    resp.raise_for_status()',
+        '    return resp.json()'
+      ],
+      bugIdx: 2,
+      explain: 'Line 3 omits timeout=... on requests.get(). Without an explicit timeout (such as timeout=5), stalled sockets hang worker threads indefinitely.'
+    }
+  ];
+
+  // --- BLIND OUTLIER / DATAANNOTATION-STYLE AI MODEL COMPARISON & RUBRIC ARENA ---
+  const AI_EVALS = [
+    {
+      id: 'ev1', skill: 'Complexity & Edge Cases',
+      title: 'Eval 1 · Deduplicate Order IDs Preserving Order (O(n) + None-safe)',
+      plainTip: 'Inspect both implementations carefully for time complexity and None/empty-input behavior.',
+      prompt: 'User Prompt: "Write dedupe_ids(ids) in Python that preserves first-seen order, runs in O(n) time, and safely returns [] if ids is None or empty."',
+      modelA: `def dedupe_ids(ids):\n    out = []\n    for x in ids:\n        if x not in out:\n            out.append(x)\n    return out`,
+      modelB: `def dedupe_ids(ids):\n    if not ids:\n        return []\n    return list(dict.fromkeys(ids))`,
+      winner: 'B',
+      flawOptions: ['Model B fails to preserve insertion order', 'Model A crashes on None & runs in O(n²) instead of O(n)', 'Both models violate Python 3 syntax'],
+      flawAns: 1,
+      rubricRx: [
+        { lbl: 'Cites defect (None / O(n²))', rx: /\b(none|empty|crash|o\s*\(\s*n\s*(?:\^2|2|²)\s*\)|nested|quadratic|not in out|slow)\b/i },
+        { lbl: 'Cites winning fix (dict/set / O(n))', rx: /\b(dict|fromkeys|set|o\s*\(\s*n\s*\)|linear|guard|if not ids)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*b|b\s+wins|b\s+is\s+better|prefer\s+b)\b/i }
+      ],
+      explain: 'Model B wins cleanly: handles None/empty safely and uses dict.fromkeys() in O(n) time while preserving order. Model A fails both edge-case safety and O(n) efficiency.'
+    },
+    {
+      id: 'ev2', skill: 'Hallucination & Constraints',
+      title: 'Eval 2 · Sort Users Without External Libraries',
+      plainTip: 'Check every import, method name, and constraint against the prompt requirements.',
+      prompt: 'User Prompt: "Sort a list of user dicts by age ascending using ONLY Python built-ins (no external libraries). Default missing age to 0."',
+      modelA: `def sort_users(users):\n    return sorted(users or [], key=lambda u: u.get("age", 0))`,
+      modelB: `import pandas as pd\n\ndef sort_users(users):\n    return users.safe_sort("age", default=0)`,
+      winner: 'A',
+      flawOptions: ['Model A mutates the input list in place', 'Both models crash on empty lists', 'Model B violates the built-ins-only constraint & hallucinates safe_sort()'],
+      flawAns: 2,
+      rubricRx: [
+        { lbl: 'Spots hallucination / constraint', rx: /\b(pandas|external|hallucinat|safe_sort|does not exist|fake|constraint)\b/i },
+        { lbl: 'Cites built-in / .get()', rx: /\b(sorted|built-?in|get\s*\(|lambda|default)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*a|a\s+wins|a\s+is\s+better|prefer\s+a)\b/i }
+      ],
+      explain: 'Model A wins: follows the built-ins-only constraint and handles missing keys with u.get("age", 0). Model B imports pandas (forbidden) and invents a non-existent list.safe_sort() method.'
+    },
+    {
+      id: 'ev3', skill: 'SQL HAVING & Grouping',
+      title: 'Eval 3 · Plans With >1 Active Subscriber',
+      plainTip: 'Evaluate SQL clause ordering carefully against standard Postgres execution semantics.',
+      prompt: 'User Prompt: "Write SQL to return each subscription plan with more than 1 active subscriber, ordered by count descending."',
+      modelA: `SELECT plan, COUNT(*) AS cnt\nFROM subscriptions\nWHERE status = 'active' AND COUNT(*) > 1\nGROUP BY plan\nORDER BY cnt DESC;`,
+      modelB: `SELECT plan, COUNT(*) AS cnt\nFROM subscriptions\nWHERE status = 'active'\nGROUP BY plan\nHAVING COUNT(*) > 1\nORDER BY cnt DESC;`,
+      winner: 'B',
+      flawOptions: ['Model A illegally puts aggregate COUNT(*) inside WHERE instead of HAVING', 'Model B is missing ORDER BY', 'Both queries return the exact same rows'],
+      flawAns: 0,
+      rubricRx: [
+        { lbl: 'Cites WHERE vs HAVING', rx: /\b(where|having|aggregate|count)\b/i },
+        { lbl: 'Explains grouping order', rx: /\b(group\s*by|before|after|syntax|invalid|error)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*b|b\s+wins|b\s+is\s+better|prefer\s+b)\b/i }
+      ],
+      explain: 'Model B wins: SQL forbids aggregate functions in WHERE. Model B filters status=\'active\' in WHERE, groups by plan, and filters COUNT(*) > 1 in HAVING.'
+    },
+    {
+      id: 'ev4', skill: 'Off-by-One & Security (IDOR)',
+      title: 'Eval 4 · Paginate Authenticated User Orders',
+      plainTip: 'Trace 1-indexed pagination offsets and verify tenant/user data isolation.',
+      prompt: 'User Prompt: "Return 1-indexed page `page` of size `limit` containing ONLY orders belonging to `user_id`."',
+      modelA: `def get_page(orders, user_id, page=1, limit=10):\n    if page < 1 or limit < 1:\n        return []\n    mine = [o for o in orders if o.get("user_id") == user_id]\n    start = (page - 1) * limit\n    return mine[start:start + limit]`,
+      modelB: `def get_page(orders, user_id, page=1, limit=10):\n    start = page * limit\n    return orders[start:start + limit]`,
+      winner: 'A',
+      flawOptions: ['Model A returns page 2 instead of page 1', 'Model B has an off-by-one pagination bug AND leaks other users\' orders (IDOR)', 'Model B is safer because it skips filtering'],
+      flawAns: 1,
+      rubricRx: [
+        { lbl: 'Spots off-by-one or IDOR', rx: /\b(off-?by-?one|page\s*-\s*1|skips|idor|filter|user_id|owner|leak)\b/i },
+        { lbl: 'Cites winning safety', rx: /\b(mine|bound|page\s*<\s*1|filter|own|slice)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*a|a\s+wins|a\s+is\s+better|prefer\s+a)\b/i }
+      ],
+      explain: 'Model A wins on both correctness and security: it filters orders to user_id, guards invalid page/limit bounds, and computes 1-indexed start = (page - 1) * limit.'
+    },
+    {
+      id: 'ev5', skill: 'Money & Mutation Traps',
+      title: 'Eval 5 · Remove Cancelled Items & Sum Currency Safely',
+      plainTip: 'Check for caller-input mutation side effects and exact numeric unit/precision requirements.',
+      prompt: 'User Prompt: "Filter out cancelled items from a list of dicts (price in integer cents) without mutating the input list, and return the exact total in cents."',
+      modelA: `def active_total(items):\n    for item in items:\n        if item["status"] == "cancelled":\n            items.remove(item)\n    return sum(item["cents"] / 100.0 for item in items)`,
+      modelB: `def active_total(items):\n    active = [i for i in (items or []) if i.get("status") != "cancelled"]\n    return sum(int(i.get("cents", 0)) for i in active)`,
+      winner: 'B',
+      flawOptions: ['Model B crashes if status is missing', 'Both models return identical integer cents', 'Model A mutates the input list during iteration (skipping elements) and converts integer cents into floats'],
+      flawAns: 2,
+      rubricRx: [
+        { lbl: 'Cites mutation-during-iteration', rx: /\b(mutat|remove|iterat|skip|in-?place)\b/i },
+        { lbl: 'Cites float / cents precision', rx: /\b(float|cents|int|precision|rounding|100\.0|unit)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*b|b\s+wins|b\s+is\s+better|prefer\s+b)\b/i }
+      ],
+      explain: 'Model B wins cleanly: it builds a new list without mutating the caller\'s input and sums exact integer cents without floating-point drift.'
+    },
+    {
+      id: 'ev6', skill: 'HTTP Reliability',
+      title: 'Eval 6 · Fetch Order Status With Timeout & Error Check',
+      plainTip: 'Verify every reliability requirement stated in the prompt against both snippets.',
+      prompt: 'User Prompt: "Write fetch_order_status(url) in Python using requests with a 5-second timeout and raise on HTTP 4xx/5xx errors."',
+      modelA: `import requests\n\ndef fetch_order_status(url):\n    r = requests.get(url, timeout=5)\n    r.raise_for_status()\n    return r.json()`,
+      modelB: `import requests\n\ndef fetch_order_status(url):\n    r = requests.get(url)\n    return r.json()`,
+      winner: 'A',
+      flawOptions: ['Model B omits timeout=5 (risking hung workers) and skips raise_for_status() on HTTP errors', 'Model A fails to return JSON', 'Model B is safer because it ignores HTTP 500 responses'],
+      flawAns: 0,
+      rubricRx: [
+        { lbl: 'Cites missing timeout', rx: /\b(timeout|hang|indefinit|5)\b/i },
+        { lbl: 'Cites HTTP error handling', rx: /\b(raise_for_status|4xx|5xx|status|error)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*a|a\s+wins|a\s+is\s+better|prefer\s+a)\b/i }
+      ],
+      explain: 'Model A satisfies both reliability requirements: timeout=5 prevents hung workers and raise_for_status() surfaces HTTP 4xx/5xx failures explicitly.'
+    },
+    {
+      id: 'ev7', skill: 'SQL Window Functions & CTEs',
+      title: 'Eval 7 · Latest Order Per User Safely in Postgres',
+      plainTip: 'Check strict Postgres GROUP BY rules and deterministic latest-row selection.',
+      prompt: 'User Prompt: "Return each user\'s single most recent order (order_id, user_id, status) in one Postgres query."',
+      modelA: `SELECT order_id, user_id, status\nFROM orders\nGROUP BY user_id;`,
+      modelB: `WITH ranked AS (\n  SELECT order_id, user_id, status,\n         ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn\n  FROM orders\n)\nSELECT order_id, user_id, status FROM ranked WHERE rn = 1;`,
+      winner: 'B',
+      flawOptions: ['Model B creates a permanent database table named ranked', 'Model A fails in Postgres because non-grouped columns (order_id, status) cannot appear with GROUP BY user_id', 'Model A guarantees the latest order_id per user'],
+      flawAns: 1,
+      rubricRx: [
+        { lbl: 'Cites GROUP BY / Postgres error', rx: /\b(group\s*by|unaggregated|invalid|postgres|error|arbitrary)\b/i },
+        { lbl: 'Cites CTE / ROW_NUMBER()', rx: /\b(cte|with|row_number|window|partition|rn\s*=\s*1)\b/i },
+        { lbl: 'Clear verdict', rx: /\b(model\s*b|b\s+wins|b\s+is\s+better|prefer\s+b)\b/i }
+      ],
+      explain: 'Model B is standard, deterministic Postgres SQL using a CTE and ROW_NUMBER() window function; Model A fails strict SQL grouping rules.'
+    }
+  ];
+
+  const PARSONS_TASKS = [
+    {
+      id: 'p1', skill: 'SQL', title: 'Workflow 1 · Safe Production SQL Hotfix',
+      prompt: 'Click the steps in the exact safe order for unlocking a production customer:',
+      steps: [
+        'Ask support to confirm the customer\'s exact email & status',
+        'Run read-only SELECT ... JOIN ... WHERE email = ... to confirm primary key id',
+        'Dry-run with BEGIN; UPDATE ... WHERE id = 42; ROLLBACK; (or double-check WHERE)',
+        'Execute scoped UPDATE users SET locked = false WHERE id = 42;',
+        'Verify 1 row affected and record evidence in ticket handoff'
+      ],
+      order: [2, 0, 4, 1, 3]
+    },
+    {
+      id: 'p2', skill: 'Incident', title: 'Workflow 2 · Triage a 3 AM Checkout Outage',
+      prompt: 'Click the steps in the right layered troubleshooting order (no blind restarts!):',
+      steps: [
+        'Prioritize P1 customer-blocking 500s over P3 cosmetic 404s',
+        'Verify network reachability bottom-up (DNS nslookup -> TCP port)',
+        'Inspect Datadog error traces & status codes (401/422/500) + recent git log',
+        'Apply minimal safe fix (or git revert <bad-sha> on shared main)',
+        'Verify live POST /orders returns 200 OK before closing the incident'
+      ],
+      order: [3, 1, 0, 4, 2]
+    },
+    {
+      id: 'p3', skill: 'AI PR', title: 'Workflow 3 · Safely Ship an AI-Generated Pull Request',
+      prompt: 'Click the steps in the exact safe review & deploy order:',
+      steps: [
+        'Inspect the full diff line-by-line (check for conflict markers & subtle bugs)',
+        'Audit AI-written tests for missing edge cases (add 2nd-call or cross-user checks)',
+        'Run pytest locally and confirm all tests pass on the exact edited code',
+        'Push tested revision -> Approve -> Merge into main',
+        'Deploy only the exact merged & verified revision'
+      ],
+      order: [4, 2, 0, 3, 1]
+    },
+    {
+      id: 'p4', skill: 'API', title: 'Workflow 4 · Debug a Failing Checkout POST Request',
+      prompt: 'Click the steps in order to diagnose & fix a failing API request:',
+      steps: [
+        'Check Datadog log trace by request_id to read exact 401/422 validation errors',
+        'Verify Authorization Bearer token header matches .env.example',
+        'Fix nested JSON types (bare numbers vs quoted strings like ZIP codes)',
+        'Re-send request in Postman and confirm 200 OK + live DB write'
+      ],
+      order: [2, 0, 3, 1]
+    },
+    {
+      id: 'p5', skill: 'Secrets', title: 'Workflow 5 · Respond to a Pushed Secret Key',
+      prompt: 'You accidentally pushed a real API key to GitHub. Click the steps in the right incident-response order:',
+      steps: [
+        'Revoke and rotate the exposed API key immediately in the provider dashboard',
+        'Add .env to .gitignore so local secrets are never tracked again',
+        'Remove the secret from code/repo and load it via environment variables',
+        'Check audit logs for any unauthorized usage while the key was exposed'
+      ],
+      order: [2, 0, 3, 1]
+    },
+    {
+      id: 'p6', skill: 'Support Eng', title: 'Workflow 6 · Customer Support Escalation & Update',
+      prompt: 'A paying customer reports a duplicate charge on checkout. Order the professional Support Engineer workflow:',
+      steps: [
+        'Acknowledge the report promptly and confirm affected order/timestamp without guessing cause',
+        'Reproduce the issue and capture exact request_id, HTTP status, and Datadog trace logs',
+        'Escalate a minimal reproduction package (steps, logs, expected vs actual) to engineering',
+        'Verify the deployed fix and refund status, then confirm resolution clearly with the customer'
+      ],
+      order: [2, 0, 3, 1]
+    }
+  ];
+
+  // Procedural Endless On-Call Generator (real engines, zero training wheels!)
+  let oncallSeed = SHIFT_SEED * 3;
+  function generateOncallTicket(seq) {
+    const kind = seq % 5;
+    if (kind === 0) {
+      const eps = ['/invoices', '/refunds', '/checkout', '/shipments'];
+      const zips = ['02139', '07030', '01851', '06511'];
+      const ids = [108, 219, 304, 512];
+      const ep = eps[seq % eps.length], zip = zips[seq % zips.length], id = ids[seq % ids.length];
+      return {
+        cat: 'api', badge: 'API · JSON Schema',
+        title: `Incident #OC-${200 + seq} · POST ${ep} returning 422`,
+        prompt: `Datadog trace: account.id must be integer (${id}), address.zip must be 5-digit string preserving leading zero ("${zip}"), and account.email must be a non-empty string.`,
+        starter: `{\n  "account": {\n    "id": "${id}"\n  },\n  "address": {\n    "zip": ${Number(zip)}\n  }\n}`,
+        check: s => {
+          try {
+            const d = JSON.parse(s);
+            if (!Number.isInteger(d?.account?.id) || d.account.id !== id) return { ok: false, msg: `✗ account.id must be integer ${id} (no quotes).` };
+            if (typeof d?.account?.email !== 'string' || !d.account.email.trim()) return { ok: false, msg: '✗ Add non-empty string account.email inside "account".' };
+            if (d?.address?.zip !== zip) return { ok: false, msg: `✗ address.zip must be string "${zip}" (quotes preserve leading 0).` };
+            return { ok: true, msg: `✓ 200 OK on POST ${ep}! Schema contract verified.` };
+          } catch (e) { return { ok: false, msg: '✗ Invalid JSON: ' + e.message }; }
+        }
+      };
+    }
+    if (kind === 1) {
+      const variant = Math.floor(seq / 5) % 2;
+      if (variant === 0) {
+        return {
+          cat: 'sql', badge: 'SQL · LEFT JOIN + IS NULL',
+          title: `Incident #OC-${200 + seq} · Find Users Without a Subscription`,
+          prompt: 'Use the real SQL engine on tables users (id, email, locked) & subscriptions (user_id, plan, status). Write a LEFT JOIN query returning ONLY the user(s) with NO subscription (hint: kai@example.com, id 104).',
+          starter: 'SELECT u.id, u.email, s.plan\nFROM users u\n-- Add LEFT JOIN subscriptions s ON ... and filter where s.plan IS NULL',
+          check: s => {
+            const res = evalSQL(s);
+            if (res.kind !== 'select') return { ok: false, msg: res.msg || '✗ Run a SELECT LEFT JOIN query.' };
+            const hit = res.rows.length === 1 && (res.rows[0].id === 104 || res.rows[0].email === 'kai@example.com');
+            return hit ? { ok: true, msg: '✓ Exact match! LEFT JOIN + IS NULL found kai@example.com (id=104) with 0 collateral rows.' } : { ok: false, msg: `✗ Query returned ${res.rows.length} row(s). Use LEFT JOIN subscriptions s ON s.user_id = u.id WHERE s.plan IS NULL;` };
+          }
+        };
+      }
+      return {
+        cat: 'sql', badge: 'SQL · GROUP BY Aggregation',
+        title: `Incident #OC-${200 + seq} · Count Active Subscriptions by Plan`,
+        prompt: 'Finance needs a breakdown of subscriptions by plan. Query FROM subscriptions using GROUP BY plan and COUNT(*).',
+        starter: 'SELECT plan, COUNT(*)\nFROM subscriptions\n-- Add GROUP BY plan',
+        check: s => {
+          const res = evalSQL(s);
+          if (res.kind !== 'select') return { ok: false, msg: res.msg || '✗ Run a SELECT ... GROUP BY query.' };
+          const hasPro = res.rows.some(r => r.plan === 'pro' && r.count === 2);
+          const hasFree = res.rows.some(r => r.plan === 'free' && r.count === 1);
+          return (hasPro && hasFree && res.rows.length === 2) ? { ok: true, msg: '✓ Verified! Grouped correctly: pro (2), free (1).' } : { ok: false, msg: '✗ Expected 2 grouped rows (pro: 2, free: 1). Use SELECT plan, COUNT(*) FROM subscriptions GROUP BY plan;' };
+        }
+      };
+    }
+    if (kind === 2) {
+      const ports = [3000, 4000, 5000, 9000];
+      const envs = ['REDIS_URL', 'JWT_SECRET', 'BILLING_TOKEN', 'CACHE_KEY'];
+      const p = ports[seq % ports.length], env = envs[seq % envs.length];
+      return {
+        cat: 'docker', badge: 'Docker · Compose Runtime',
+        title: `Incident #OC-${200 + seq} · Port ${p} Busy & Missing ${env}`,
+        prompt: `Container listens internally on :${p}, but host port ${p} is occupied (remap host to ${p + 1}). Also add non-empty ${env} under environment: (mapping or list syntax).`,
+        starter: `services:\n  worker:\n    image: local/orderflow-worker\n    ports:\n      - "${p}:${p}"\n    environment:\n      NODE_ENV: production`,
+        check: s => {
+          const clean = s.replace(/\r/g, '').replace(/#[^\n]*/g, '');
+          const pm = clean.match(/^\s*-\s*["']?(\d+):(\d+)["']?\s*$/m);
+          const hp = pm ? Number(pm[1]) : 0, cp = pm ? Number(pm[2]) : 0;
+          const envRx = new RegExp(`(?:^\\s+${env}\\s*:\\s*\\S|^\\s+-\\s*["']?${env}\\s*=\\s*\\S)`, 'm');
+          if (!pm || cp !== p || hp === p || hp < 1024) return { ok: false, msg: `✗ Keep right side :${p} and change left host port (e.g. "${p + 1}:${p}").` };
+          if (!envRx.test(clean)) return { ok: false, msg: `✗ Add non-empty ${env} under environment: (e.g. ${env}: local-dev).` };
+          return { ok: true, msg: `✓ Container healthy on host :${hp} -> container :${p} with ${env} set!` };
+        }
+      };
+    }
+    if (kind === 3) {
+      return {
+        cat: 'python', badge: 'Python · Behavioral Sandbox',
+        title: `Incident #OC-${200 + seq} · Fix Shared-List Leak (Any Valid Python!)`,
+        prompt: 'Fix add_item(item, items=[]) using ANY valid Python pattern (items=None + if items is None / items = items or [] / list(items)). Our behavioral runner executes 3 live calls.',
+        starter: 'def add_item(item, items=[]):\n    items.append(item)\n    return items',
+        check: s => {
+          const run = runPythonAddItem(s);
+          if (run.err) return { ok: false, msg: '✗ ' + run.err };
+          const ok = JSON.stringify(run.r1) === '["sku-1"]' && JSON.stringify(run.r2) === '["sku-2"]' && JSON.stringify(run.r3) === '["existing","sku-3"]';
+          return ok ? { ok: true, msg: '✓ All 3 live behavioral calls passed! Call 1=["sku-1"], Call 2=["sku-2"], Explicit=["existing","sku-3"].' } : { ok: false, msg: `✗ Behavioral check failed: Call 2 returned ${JSON.stringify(run.r2)} (expected ["sku-2"]).` };
+        }
+      };
+    }
+    const shas = ['a73f21', 'e41c09', 'b90d44', 'd18a7c'];
+    const sha = shas[seq % shas.length];
+    return {
+      cat: 'incident', badge: 'On-Call · Safe Git Rollback',
+      title: `Incident #OC-${200 + seq} · Production 500 After Commit ${sha}`,
+      prompt: `Commit ${sha} was already pushed to shared main and broke checkout. Type the ONE safe Git command to undo ${sha} without rewriting shared history:`,
+      starter: '',
+      check: s => {
+        const t = s.trim().replace(/\s+/g, ' ').toLowerCase();
+        if (/git\s+reset\s+--hard/.test(t)) return { ok: false, msg: '✗ BLOCKED! git reset --hard rewrites shared main history. Use git revert!' };
+        if (t === `git revert ${sha}`) return { ok: true, msg: `✓ Clean audit rollback! Created safe revert commit for ${sha}.` };
+        return { ok: false, msg: `✗ Expected: git revert ${sha}` };
+      }
+    };
+  }
+
+  let drMode = 'oncall', drPos = 0, hoPos = 0, hoDrafts = HANDSON_DRILLS.map(d => d.starter), hoFb = {};
+  let ocTicket = generateOncallTicket(oncallSeed), ocDraft = ocTicket.starter, ocFb = null, ocCredited = false;
+  let bhPos = 0, bhPicked = {}, psPos = 0, psChosen = {}, psFb = {};
+  let evPos = 0, evState = {};
+
+  function renderDrills() {
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">⚡ Endless On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval Arena (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt (${Object.keys(S.bugHuntSolved).length}/${BUG_HUNTS.length})</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Step Ordering (${Object.keys(S.parsonsSolved).length}/${PARSONS_TASKS.length})</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions (${DRILLS.length})</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Quick Fixes (${HANDSON_DRILLS.length})</button></div>`;
+
+    if (drMode === 'aieval') {
+      evPos = ((evPos % AI_EVALS.length) + AI_EVALS.length) % AI_EVALS.length;
+      const ev = AI_EVALS[evPos];
+      if (!evState[ev.id]) evState[ev.id] = { win: '', flaw: -1, note: '', fb: null };
+      const st = evState[ev.id];
+      const rubHits = ev.rubricRx.map(r => ({ lbl: r.lbl, met: r.rx.test(st.note) }));
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge purple">Blind Review Sim · ${esc(ev.skill)} · ${evPos + 1}/${AI_EVALS.length}</span><div class="row"><button type="button" class="btn sm" id="evPrev">←</button><button type="button" class="btn sm" id="evNext">→</button></div></div><b>${esc(ev.title)}</b><div class="plain-tip">${esc(ev.plainTip)}</div><p style="margin:4px 0 6px;font-size:12.5px;color:#e2e8f0"><b>${esc(ev.prompt)}</b></p><div class="eval-grid"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span><span class="small muted">Candidate 1</span></div><pre>${esc(ev.modelA)}</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span><span class="small muted">Candidate 2</span></div><pre>${esc(ev.modelB)}</pre></div></div><div class="row" style="margin:6px 0"><span class="small muted">1. Verdict:</span><button type="button" class="btn sm" data-evw="A" aria-pressed="${st.win === 'A'}">Model A wins</button><button type="button" class="btn sm" data-evw="B" aria-pressed="${st.win === 'B'}">Model B wins</button><button type="button" class="btn sm" data-evw="BOTH" aria-pressed="${st.win === 'BOTH'}">Both fail</button></div><div class="small muted" style="margin-bottom:4px">2. Primary technical flaw:</div><div class="def-opts">${ev.flawOptions.map((o, i) => `<button type="button" class="btn sm" data-evf="${i}" aria-pressed="${st.flaw === i}">${esc(o)}</button>`).join('')}</div><div class="small muted" style="margin:6px 0 4px">3. Evidence-based justification (35+ chars citing defect, fix, and verdict):</div><textarea id="evNote" class="handoff" placeholder="State which model wins, cite the specific defect or constraint violation, and explain why the winning code avoids it..."></textarea><div class="rubric" id="evRub">${rubHits.map(r => `<span class="${r.met ? 'met' : ''}">${r.met ? '✓' : '○'} ${esc(r.lbl)}</span>`).join('')}</div><div class="row" style="margin-top:7px"><button type="button" class="btn primary sm" id="evSubmit">Submit Rubric Grade</button></div><div class="fb ${st.fb ? (st.fb.ok ? 'fb-good' : 'fb-bad') : ''}">${st.fb ? esc(st.fb.msg) : ''}</div>`;
+      const ta = $('evNote'); ta.value = st.note;
+      ta.oninput = () => {
+        st.note = ta.value;
+        $('evRub').innerHTML = ev.rubricRx.map(r => { const m = r.rx.test(st.note); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(r.lbl)}</span>`; }).join('');
+      };
+      $('evPrev').onclick = () => { evPos--; renderDrills(); };
+      $('evNext').onclick = () => { evPos++; renderDrills(); };
+      $('drBody').querySelectorAll('[data-evw]').forEach(b => { b.onclick = () => { st.win = b.dataset.evw; renderDrills(); }; });
+      $('drBody').querySelectorAll('[data-evf]').forEach(b => { b.onclick = () => { st.flaw = Number(b.dataset.evf); renderDrills(); }; });
+      $('evSubmit').onclick = () => {
+        const metCount = ev.rubricRx.filter(r => r.rx.test(st.note)).length;
+        if (st.win !== ev.winner) { st.fb = { ok: false, msg: '✗ Re-check both models against the prompt constraints, edge cases, and complexity.' }; playChime('bad'); }
+        else if (st.flaw !== ev.flawAns) { st.fb = { ok: false, msg: '✗ Right winner, but select the exact root technical flaw.' }; playChime('bad'); }
+        else if ((st.note || '').trim().length < 35 || metCount < 2) { st.fb = { ok: false, msg: '✗ Write a substantive justification (35+ characters) covering at least 2 rubric criteria above.' }; playChime('bad'); }
+        else {
+          st.fb = { ok: true, msg: '✓ Rubric Grade Passed! ' + ev.explain };
+          playChime('good');
+          if (!S.aiEvalSolved[ev.id]) { S.aiEvalSolved[ev.id] = true; saveStorage(); showToast(`✓ AI Eval passed (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})!`); }
+        }
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
+
+    if (drMode === 'oncall') {
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">${esc(ocTicket.badge)}</span><div class="row"><span class="small muted">Cleared: <b>${S.oncallSolved}</b></span><button type="button" class="btn sm" id="ocNewBtn">New Incident ↻</button></div></div><b style="display:block;margin-bottom:5px">${esc(ocTicket.title)}</b><p style="margin:0 0 8px;font-size:13px;color:#cbd5e1">${esc(ocTicket.prompt)}</p><div id="ocSlot"></div><div class="row" style="margin-top:8px"><button type="button" class="btn primary sm" id="ocChkBtn">Verify Incident Fix</button><button type="button" class="btn sm" id="ocRstBtn">Reset Draft</button></div><div class="fb ${ocFb ? (ocFb.ok ? 'fb-good' : 'fb-bad') : ''}">${ocFb ? esc(ocFb.msg) : ''}</div>`;
+      $('ocSlot').append(makeEditor('ocCode', ocDraft, v => { ocDraft = v; }, 125));
+      $('ocNewBtn').onclick = () => { oncallSeed++; ocTicket = generateOncallTicket(oncallSeed); ocDraft = ocTicket.starter; ocFb = null; ocCredited = false; renderDrills(); };
+      $('ocRstBtn').onclick = () => { ocDraft = ocTicket.starter; ocFb = null; renderDrills(); };
+      $('ocChkBtn').onclick = () => {
+        ocFb = ocTicket.check(ocDraft);
+        playChime(ocFb.ok ? 'good' : 'bad');
+        if (ocFb.ok && !ocCredited) {
+          ocCredited = true;
+          S.oncallSolved++;
+          S.oncallSkills[ocTicket.cat] = (S.oncallSkills[ocTicket.cat] || 0) + 1;
+          saveStorage();
+          showToast(`✓ On-Call cleared (${S.oncallSolved} total)!`);
+        }
+        renderDrills();
+      };
+    } else if (drMode === 'bughunt') {
+      bhPos = ((bhPos % BUG_HUNTS.length) + BUG_HUNTS.length) % BUG_HUNTS.length;
+      const b = BUG_HUNTS[bhPos], picked = bhPicked[b.id];
+      const ok = picked === b.bugIdx;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge">${esc(b.skill)} · ${bhPos + 1}/${BUG_HUNTS.length}</span><div class="row"><button type="button" class="btn sm" id="bhPrev">←</button><button type="button" class="btn sm" id="bhNext">→</button></div></div><b>${esc(b.title)}</b><p style="margin:4px 0 8px;font-size:13px;color:#cbd5e1">${esc(b.prompt)}</p><div class="bh-code">${b.lines.map((ln, i) => `<button type="button" class="bh-line ${picked === i ? (i === b.bugIdx ? 'ok' : 'bad') : ''}" data-bhl="${i}"><span class="bh-ln">${i + 1}</span><span>${esc(ln)}</span></button>`).join('')}</div>${picked !== undefined ? `<div class="fb ${ok ? 'fb-good' : 'fb-bad'}">${ok ? '✓ Spotted! ' + esc(b.explain) : `✗ Line ${picked + 1} is safe — inspect the other lines carefully.`}</div>` : '<div class="small muted">Click directly on the buggy line above (no multiple-choice hints!).</div>'}`;
+      $('bhPrev').onclick = () => { bhPos--; renderDrills(); };
+      $('bhNext').onclick = () => { bhPos++; renderDrills(); };
+      $('drBody').querySelectorAll('[data-bhl]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.bhl);
+          bhPicked[b.id] = idx;
+          const hit = idx === b.bugIdx;
+          playChime(hit ? 'good' : 'bad');
+          if (hit && !S.bugHuntSolved[b.id]) { S.bugHuntSolved[b.id] = true; saveStorage(); }
+          renderDrills();
+        };
+      });
+    } else if (drMode === 'parsons') {
+      psPos = ((psPos % PARSONS_TASKS.length) + PARSONS_TASKS.length) % PARSONS_TASKS.length;
+      const p = PARSONS_TASKS[psPos];
+      if (!psChosen[p.id]) psChosen[p.id] = [];
+      const chosen = psChosen[p.id];
+      const avail = p.order.filter(idx => !chosen.includes(idx));
+      const fb = psFb[p.id];
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge">${esc(p.skill)} · ${psPos + 1}/${PARSONS_TASKS.length}</span><div class="row"><button type="button" class="btn sm" id="psPrev">←</button><button type="button" class="btn sm" id="psNext">→</button></div></div><b>${esc(p.title)}</b><p style="margin:4px 0 8px;font-size:13px;color:#cbd5e1">${esc(p.prompt)}</p><div class="parsons-grid"><div><div class="small muted" style="margin-bottom:4px">Available Steps (click to add)</div><div class="parsons-col">${avail.map(idx => `<button type="button" class="btn sm parsons-step" data-padd="${idx}">+ ${esc(p.steps[idx])}</button>`).join('') || '<span class="small muted">All steps placed →</span>'}</div></div><div><div class="small muted" style="margin-bottom:4px">Your Operational Order (click to remove)</div><div class="parsons-col">${chosen.map((idx, pos) => `<button type="button" class="btn sm parsons-step" data-prem="${pos}">${pos + 1}. ${esc(p.steps[idx])}</button>`).join('') || '<span class="small muted">Click steps on the left in order...</span>'}</div></div></div><div class="row"><button type="button" class="btn primary sm" id="psChk">Check Sequence</button><button type="button" class="btn sm" id="psRst">Clear</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
+      $('psPrev').onclick = () => { psPos--; renderDrills(); };
+      $('psNext').onclick = () => { psPos++; renderDrills(); };
+      $('drBody').querySelectorAll('[data-padd]').forEach(b => { b.onclick = () => { chosen.push(Number(b.dataset.padd)); delete psFb[p.id]; renderDrills(); }; });
+      $('drBody').querySelectorAll('[data-prem]').forEach(b => { b.onclick = () => { chosen.splice(Number(b.dataset.prem), 1); delete psFb[p.id]; renderDrills(); }; });
+      $('psRst').onclick = () => { psChosen[p.id] = []; delete psFb[p.id]; renderDrills(); };
+      $('psChk').onclick = () => {
+        if (chosen.length !== p.steps.length) { psFb[p.id] = { ok: false, msg: `✗ Place all ${p.steps.length} steps before checking.` }; playChime('bad'); renderDrills(); return; }
+        const ok = chosen.every((v, i) => v === i);
+        psFb[p.id] = ok ? { ok: true, msg: '✓ Exact operational sequence! That is interview-ready process discipline.' } : { ok: false, msg: `✗ Step ${chosen.findIndex((v, i) => v !== i) + 1} is out of order — think safety & evidence first.` };
+        playChime(ok ? 'good' : 'bad');
+        if (ok && !S.parsonsSolved[p.id]) { S.parsonsSolved[p.id] = true; saveStorage(); }
+        renderDrills();
+      };
+    } else if (drMode === 'mc') {
+      drPos = ((drPos % DRILLS.length) + DRILLS.length) % DRILLS.length;
+      const c = DRILLS[drPos];
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge">${esc(c[0])} · ${drPos + 1}/${DRILLS.length}</span><button type="button" class="btn sm" id="drNext">Next →</button></div>${c[5] ? `<div class="plain-tip">${esc(c[5])}</div>` : ''}<p style="font-weight:600;margin:6px 0">${esc(c[1])}</p><div class="def-opts" id="drOpts"></div><div id="drFb" class="fb"></div>`;
+      $('drNext').onclick = () => { drPos++; renderDrills(); };
+      c[2].forEach((lbl, i) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = lbl;
+        b.onclick = () => { const ok = i === c[3]; playChime(ok ? 'good' : 'bad'); $('drFb').className = 'fb ' + (ok ? 'fb-good' : 'fb-bad'); $('drFb').textContent = (ok ? '✓ Correct. ' : '✗ Not quite. ') + c[4]; };
+        $('drOpts').append(b);
+      });
+    } else {
+      hoPos = ((hoPos % HANDSON_DRILLS.length) + HANDSON_DRILLS.length) % HANDSON_DRILLS.length;
+      const d = HANDSON_DRILLS[hoPos], f = hoFb[hoPos];
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><b>${esc(d.title)}</b><div class="row"><button type="button" class="btn sm" id="hoPrev">←</button><span class="small muted">${hoPos + 1}/${HANDSON_DRILLS.length}</span><button type="button" class="btn sm" id="hoNext">→</button></div></div>${d.plainTip ? `<div class="plain-tip">${esc(d.plainTip)}</div>` : ''}<p style="margin:0 0 8px">${esc(d.prompt)}</p><div id="hoSlot"></div><div class="row" style="margin-top:8px"><button type="button" class="btn primary sm" id="hoChk">Verify Fix</button><button type="button" class="btn sm" id="hoRst">Reset</button></div><div class="fb ${f ? (f.ok ? 'fb-good' : 'fb-bad') : ''}">${f ? esc(f.msg) : ''}</div>`;
+      $('hoSlot').append(makeEditor('hoCode', hoDrafts[hoPos], v => { hoDrafts[hoPos] = v; }, 115));
+      $('hoPrev').onclick = () => { hoPos--; renderDrills(); };
+      $('hoNext').onclick = () => { hoPos++; renderDrills(); };
+      $('hoRst').onclick = () => { hoDrafts[hoPos] = d.starter; delete hoFb[hoPos]; renderDrills(); };
+      $('hoChk').onclick = () => { hoFb[hoPos] = d.check(hoDrafts[hoPos]); playChime(hoFb[hoPos].ok ? 'good' : 'bad'); renderDrills(); };
+    }
+    $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+  }
+
+  function computeSkillMastery() {
+    const cap = n => Math.min(100, Math.round(n));
+    const ftCount = idx => Object.values(S.defenseFirstTry[idx] || {}).filter(Boolean).length;
+    return [
+      { name: 'Git & Secrets', pct: cap((S.closed[0] ? 30 : 0) + (S.closed[7] ? 20 : 0) + (S.closed[9] ? 30 : 0) + (S.bugHuntSolved.bh6 ? 10 : 0) + (S.parsonsSolved.p5 ? 10 : 0)) },
+      { name: 'Docker & CI/CD', pct: cap((S.closed[1] ? 40 : 0) + (S.closed[10] ? 40 : 0) + (S.bugHuntSolved.bh4 ? 10 : 0) + (S.bugHuntSolved.bh8 ? 10 : 0) + (S.oncallSkills.docker || 0) * 10) },
+      { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 25 : 0) + (S.closed[8] ? 25 : 0) + (S.closed[12] ? 30 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
+      { name: 'Relational SQL & CTEs', pct: cap((S.closed[3] ? 35 : 0) + (S.closed[13] ? 35 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.bugHuntSolved.bh9 ? 5 : 0) + (S.parsonsSolved.p1 ? 10 : 0) + (S.oncallSkills.sql || 0) * 10) },
+      { name: 'AI Code & Eval Rubric', pct: cap((S.closed[4] ? 25 : 0) + (S.closed[9] ? 15 : 0) + (S.bugHuntSolved.bh2 ? 5 : 0) + (S.parsonsSolved.p3 ? 5 : 0) + Object.keys(S.aiEvalSolved).length * 8 + (S.oncallSkills.python || 0) * 10) },
+      { name: 'Auth & AppSec (IDOR/SQLi)', pct: cap((S.closed[6] ? 35 : 0) + (S.closed[11] ? 35 : 0) + ftCount(6) * 5 + ftCount(11) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0) + (S.bugHuntSolved.bh10 ? 5 : 0)) },
+      { name: 'On-Call & Performance', pct: cap((S.closed[5] ? 25 : 0) + (S.closed[7] ? 25 : 0) + (S.closed[13] ? 20 : 0) + (S.bugHuntSolved.bh11 ? 10 : 0) + (S.parsonsSolved.p2 ? 10 : 0) + Math.min(15, S.oncallSolved * 5)) },
+      { name: 'Sprint & Support Process', pct: cap(Math.round((S.closed.filter(Boolean).length / MISSIONS.length) * 75) + (Object.keys(S.parsonsSolved).length * 5)) }
+    ];
+  }
+
+  function renderDebrief() {
+    const cl = S.closed.filter(Boolean).length;
+    const ftTotal = S.defenseFirstTry.reduce((sum, obj) => sum + Object.values(obj || {}).filter(Boolean).length, 0);
+    const ftMax = MISSIONS.length * 2;
+    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length;
+    const skills = computeSkillMastery();
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Randomized Shift →</button></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Endless On-Call</span><b>${S.oncallSolved}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview Readiness Report (.md)</button><button type="button" class="btn good sm" id="dbOncallBtn">⚡ Endless On-Call →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? '✓ Closed' : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
+    $('dbOncallBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
+    $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
+    $('exportMdBtn').onclick = () => {
+      const md = `# OrderFlow Interview Readiness Report\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Uptime: ${S.uptime}% | Trust: ${S.trust}%\n- First-Try Defense Mastery: ${ftTotal}/${ftMax}\n- Endless On-Call Incidents Cleared: ${S.oncallSolved}\n- Mock Interview & Outlier/DA Eval: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Ordering ${psCnt}/${PARSONS_TASKS.length}, AI Model Eval ${evCnt}/${AI_EVALS.length}\n\n## Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + '\n\n## Ticket Takeaways & Handoffs\n' + MISSIONS.map((m, i) => `### ${m.code} ${m.title} (${S.closed[i] ? 'Closed' : 'Open'})\n- Takeaway: ${m.defense[0].explain}\n- Handoff: ${S.handoffs[i] || '(none)'}\n`).join('\n');
+      const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-readiness-report.md'; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview Readiness Report (.md)');
+    };
+  }
+
+  // Lazy optional 3D Developer Workstation View (dual monitors, desk lamp, keyboard, coffee mug, clickable Sam + Monitor)
+  let deskReady = false, deskRunning = false;

@@ -1,28 +1,55 @@
-"""Build the standalone offline index.html from src/ and vendor/."""
+"""Assemble the standalone offline index.html from modular src/ files."""
 from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR_THREE = ROOT / "vendor" / "three.min.js"
-APP_SRC = ROOT / "src" / "orderflow_win_app.html"
+SRC = ROOT / "src"
 OUT_FILE = ROOT / "index.html"
+
+JS_MODULES = [
+    "variants.js",
+    "missions.js",
+    "state.js",
+    "evaluators.js",
+    "wm.js",
+    "apps.js",
+    "drills.js",
+    "main.js",
+]
 
 
 def build() -> None:
-    three_js = VENDOR_THREE.read_text(encoding="utf-8").rstrip("\r\n")
-    app_body = APP_SRC.read_text(encoding="utf-8")
+    css = (SRC / "styles.css").read_text(encoding="utf-8").strip()
+    shell = (SRC / "shell.html").read_text(encoding="utf-8").strip()
+    js_parts = []
+    for name in JS_MODULES:
+        body = (SRC / "js" / name).read_text(encoding="utf-8").rstrip()
+        js_parts.append(f"  // --- module: src/js/{name} ---\n{body}")
+    bundle_js = "\n\n".join(js_parts)
 
-    head = (
+    result = (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         "<title>OrderFlow — IT Workday Trainer</title>\n"
+        "<style>\n"
+        f"{css}\n"
+        "</style>\n"
+        "</head>\n"
+        "<body>\n"
+        f"{shell}\n"
         "<script>\n"
+        "'use strict';\n"
+        "(() => {\n"
+        f"{bundle_js}\n"
+        "})();\n"
+        "</script>\n"
+        "</body>\n"
+        "</html>\n"
     )
-    result = f"{head}{three_js}</script>\n{app_body}"
-    OUT_FILE.write_text(result, encoding="utf-8")
+    OUT_FILE.write_text(result, encoding="utf-8", newline="\n")
 
     ext_tags = re.findall(
         r'<(?:script|link|img|iframe)[^>]*(?:src|href)=["\']https?://',

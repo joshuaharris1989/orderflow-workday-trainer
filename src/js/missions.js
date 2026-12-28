@@ -1,0 +1,667 @@
+  const MISSIONS = [
+    {
+      id: 0, code: '#101', short: 'Setup', title: 'Workspace & Repo Setup',
+      pair: ['chat', 'vscode'],
+      requester: { name: 'Sam', role: 'Senior Dev', avatar: 'S', color: '#2563eb' },
+      desc: 'Open VS Code, clone the OrderFlow repository to your workspace, switch to a feature branch, and verify status.',
+      concept: {
+        title: 'Primer · Git, Cloning & Feature Branches',
+        analogy: '<b>Git</b> tracks full project history. <code>main</code> is the shared production branch. Clone a local copy and create a separate feature <b>branch</b> so in-progress work stays isolated.',
+        example: 'git clone https://git.local/team/billing.git\ncd billing\ngit switch -c fix/tax\ngit status',
+        lead: 'Select any command segment to inspect its role:',
+        tokens: [
+          ['git clone <url>', 'Downloads a local copy of the shared repository into a new folder.'],
+          ['cd orderflow', 'Changes the terminal working directory into the cloned repository folder.'],
+          ['git switch -c fix/orders', 'Creates (-c) and switches to a dedicated feature branch, leaving main untouched.'],
+          ['git status', 'Read-only check confirming your active branch and working tree state.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Why create a branch such as fix/orders instead of editing main directly?',
+          options: [
+            'It isolates unfinished changes while keeping main clean and deployable for the team.',
+            'Git blocks local edits on main without administrator permissions.'
+          ],
+          answer: 0,
+          explain: 'Correct. Branches isolate work in progress and allow structured pull request review before merging into main.'
+        },
+        glossary: [
+          ['Repository (Repo)', 'A project directory tracked by Git with complete change history.'],
+          ['Clone', 'Create a full local copy of a remote repository on your workstation.'],
+          ['Branch', 'An isolated line of development kept separate from main until reviewed.'],
+          ['.env.example', 'A safe template documenting required environment variables without real secrets.']
+        ],
+        cta: 'Open VS Code for #101 →'
+      },
+      unlockMsg: 'The orderflow repository is cloned on your feature branch. Next: diagnose why orderflow-api fails to start in Docker (#102).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open VS Code from the desktop or bottom taskbar.' },
+        { text: `Run these 4 commands in VS Code Terminal: git clone https://git.local/team/orderflow.git → cd orderflow → git switch -c ${V.branch} → git status` },
+        { text: 'Press Tab ↹ to autocomplete the active command, or expand "Stuck? Quick insert ▸".' }
+      ],
+      defense: [
+        { q: 'Why create a feature branch before editing code in a team repository?', options: ['Isolates in-progress changes so main remains stable and reviewable via pull request.', 'Git locks all files on main against local edits.', 'Creating a branch automatically runs unit tests.'], answer: 0, wrong: ['', 'Git allows local edits on main; teams branch as a workflow discipline.', 'Branches isolate code changes; tests run separately.'], explain: 'Feature branches keep main deployable and support peer review.' },
+        { q: 'Why commit .env.example instead of a real .env file to Git?', options: ['Documents required variable names without exposing real credentials in Git history.', 'Applications cannot read .env files on Windows.', 'Git automatically encrypts .env.example.'], answer: 0, wrong: ['', 'Applications read .env normally; committing secrets exposes them in Git history.', 'Git stores committed text unencrypted in repository history.'], explain: 'Template files share configuration structure safely while keeping credentials out of Git.' }
+      ]
+    },
+    {
+      id: 1, code: '#102', short: 'Docker', title: 'Boot the Local Stack',
+      pair: ['docker', 'vscode'],
+      requester: { name: 'Leo', role: 'Platform Engineer', avatar: 'L', color: '#0d9488' },
+      desc: 'orderflow-api exits on startup. Review the container logs in Docker Desktop, then fix the port mapping and missing environment variable in docker-compose.yml.',
+      concept: {
+        title: 'Primer · Docker Containers, Ports & Environment Variables',
+        analogy: `A <b>Docker container</b> packages an application with its exact runtime. A port mapping like <code>${V.docker.freePort}:${V.docker.port}</code> routes traffic from an available <b>host port</b> (${V.docker.freePort}) on your machine to the <b>container port</b> (${V.docker.port}) inside.`,
+        example: 'services:\n  billing-api:\n    ports:\n      - "3001:3000"\n    environment:\n      API_KEY: local-dev',
+        lead: 'Select any part of docker-compose.yml to inspect its function:',
+        tokens: [
+          [String(V.docker.freePort), `Host port on your machine. Because ${V.docker.port} is occupied, select an available host port such as ${V.docker.freePort}.`],
+          [':', 'Forwards host traffic on the left to the container port on the right.'],
+          [String(V.docker.port), 'Internal container port where the API listens. Keep this right-hand value unchanged.'],
+          [`${V.docker.env}: local-dev`, 'Required startup environment variable (mapping or - KEY=val list syntax).']
+        ],
+        warmup: {
+          q: `Warmup (ungraded): Host port ${V.docker.port} is busy, while the container app still listens on ${V.docker.port}. Which mapping resolves the conflict?`,
+          options: [
+            `"${V.docker.freePort}:${V.docker.port}" (available host port ${V.docker.freePort} mapped to container port ${V.docker.port})`,
+            `"${V.docker.port}:${V.docker.freePort}" (busy host port ${V.docker.port} mapped to container port ${V.docker.freePort})`
+          ],
+          answer: 0,
+          explain: 'Correct. Compose port mappings always follow HOST:CONTAINER order.'
+        },
+        glossary: [
+          ['Container', 'An isolated runtime unit bundling an application and its dependencies.'],
+          ['Port (HOST:CONTAINER)', 'Left side binds on your workstation; right side targets the listening port inside the container.'],
+          ['Environment Variable', 'A key-value configuration setting injected into a process at startup.'],
+          ['Healthcheck', 'A readiness check confirming a running container can serve requests.']
+        ],
+        cta: 'Open Docker Desktop for #102 →'
+      },
+      unlockMsg: `orderflow-api is running and healthy on localhost:${V.docker.freePort}. Next: trace a failing POST /orders request in Datadog and Postman (#103).`,
+      hints: [
+        { ping: '[data-open="docker"]', text: 'Open Docker Desktop to read both startup errors in the Logs tab.' },
+        { ping: '[data-open="vscode"]', text: `Open docker-compose.yml in VS Code and change "${V.docker.port}:${V.docker.port}" to "${V.docker.freePort}:${V.docker.port}".` },
+        { text: `Add ${V.docker.env}: local-dev (or - ${V.docker.env}=local-dev) under environment:, then click Rebuild & Up.` }
+      ],
+      defense: [
+        { q: `Why did changing "${V.docker.port}:${V.docker.port}" to "${V.docker.freePort}:${V.docker.port}" fix the port conflict without editing application code?`, options: [`The left value binds a free host port and forwards traffic to container port ${V.docker.port} where the server still listens.`, `Docker rewrites the application to listen on port ${V.docker.freePort}.`, 'Host and container ports cannot use the same number.'], answer: 0, wrong: ['', 'Docker forwards network ports; it does not modify application code.', `Matching ports such as ${V.docker.port}:${V.docker.port} work whenever host port ${V.docker.port} is free.`], explain: 'HOST:CONTAINER forwarding isolates external port choices from internal service code.' },
+        { q: 'Why inspect container logs and health checks even after status changes to Running?', options: ['A running process can still fail readiness checks, configuration validation, or live requests.', 'Docker labels crashed containers as Running.', 'Container logs are cleared if not opened immediately.'], answer: 0, wrong: ['', 'Crashed processes show Exited (1); the risk is a running but unhealthy process.', 'Inspecting logs and health checks verifies actual service readiness.'], explain: 'Running confirms the process started, not that it is healthy.' }
+      ]
+    },
+    {
+      id: 2, code: '#103', short: 'API', title: 'Broken Checkout API (Auth & Schema)',
+      pair: ['datadog', 'postman'],
+      requester: { name: 'Nina', role: 'QA Lead', avatar: 'N', color: '#7c3aed' },
+      desc: 'POST /orders returns HTTP 422. Inspect the correlated error log in Datadog, then repair the JSON payload in Postman.',
+      concept: {
+        title: 'Primer · HTTP Status Codes, JSON Types & Logs',
+        analogy: 'An <b>API</b> validates incoming <b>JSON</b> against a strict contract. Missing credentials return <b>401</b>; wrong data types (such as quoted text <code>"42"</code> instead of integer <code>42</code>) or missing nested keys return <b>422</b>.',
+        example: '{\n  "invoice_id": "INV-9",\n  "client": {\n    "id": 19,\n    "email": "ops@example.test"\n  }\n}',
+        lead: 'Select any request or response element to inspect its meaning:',
+        tokens: [
+          ['POST /orders', 'HTTP POST sends a JSON body to create a new record at the /orders endpoint.'],
+          ['401 vs 422', '401 indicates missing or invalid Authorization headers; 422 indicates invalid JSON schema or types.'],
+          ['"id": 42 vs "42"', 'In JSON, quotes denote strings ("42"). Bare digits denote numbers (42).'],
+          ['customer.email', 'Dot notation indicates an "email" key nested inside the "customer" object.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): The log states "customer.id must be an integer". Which JSON field satisfies this requirement?',
+          options: [
+            '"id": 42  (unquoted integer)',
+            '"id": "42"  (quoted string)'
+          ],
+          answer: 0,
+          explain: 'Correct. Removing the quotes sends a JSON integer rather than a text string.'
+        },
+        glossary: [
+          ['API Endpoint', 'A URL path and HTTP method (such as POST /orders) exposed by a service.'],
+          ['JSON', 'Structured key-value data format distinguishing strings ("42") from numbers (42).'],
+          ['Header', 'Request metadata such as Content-Type or Authorization tokens.'],
+          ['422 Unprocessable', 'The request was well-formed HTTP, but one or more JSON fields failed schema validation.']
+        ],
+        cta: 'Open Datadog & Postman for #103 →'
+      },
+      unlockMsg: `Order ${V.api.orderId} succeeded (200 OK) and is now visible in public.orders. Next: resolve a locked customer account in Supabase Studio (#104).`,
+      hints: [
+        { ping: '[data-open="datadog"]', text: 'Open Datadog and select the ERROR 422 log row to inspect the failing field paths.' },
+        { ping: '[data-open="postman"]', text: `In Postman Body (JSON), remove quotes around ${V.api.custId} and add "email": "nina@example.test" inside "customer".` },
+        { text: `Keep Authorization: Bearer ${V.api.token} in Headers, then click Send (or press Ctrl+Enter).` }
+      ],
+      defense: [
+        { q: 'Why did the API return 200 OK after your revision?', options: [`The Authorization header was valid, customer.id was an integer (${V.api.custId}), and customer.email was present inside customer.`, `JSON automatically converts quoted "${V.api.custId}" into an integer.`, 'A single 200 OK proves the endpoint has no edge-case defects.'], answer: 0, wrong: ['', 'Strict schema validators reject strings when an integer is required.', 'One passing request verifies that input case, not all edge cases.'], explain: 'Schema validation checks object nesting, required keys, and exact data types.' },
+        { q: 'Why return 400 or 422 for invalid client JSON instead of 500 Internal Server Error?', options: ['Identifies a client-correctable input error without triggering false server-outage alerts.', 'Browsers prevent scripts from reading 500 response bodies.', 'HTTP 422 automatically corrects the client payload.'], answer: 0, wrong: ['', '500 bodies are readable; 4xx vs 5xx separates client input errors from server faults.', '422 reports validation errors without altering input.'], explain: 'Accurate 4xx vs 5xx status codes keep monitoring and debugging reliable.' }
+      ]
+    },
+    {
+      id: 3, code: '#104', short: 'SQL', title: 'Locked Account Hotfix',
+      pair: ['chat', 'supabase'],
+      requester: { name: 'Maya', role: 'Customer Support', avatar: 'M', color: '#0284c7' },
+      desc: `Customer ${V.user.name} (${V.user.email}) is locked out. In Supabase Studio, verify their exact user ID with SELECT JOIN, then safely unlock only their row.`,
+      concept: {
+        title: 'Primer · Relational SQL, JOIN & Scoped UPDATE',
+        analogy: 'A <b>SQL database</b> stores linked tables. <b>SELECT ... JOIN</b> reads combined records without modifying data. <b>UPDATE</b> modifies live rows immediately — omitting <b>WHERE</b> alters every row in the table.',
+        example: 'SELECT a.id, a.email, p.tier\nFROM accounts a\nJOIN plans p ON p.account_id = a.id\nWHERE a.email = \'sam@example.com\';\n\nUPDATE accounts SET active = true WHERE id = 19;',
+        lead: 'Select any SQL clause to review its behavior:',
+        tokens: [
+          ['SELECT ... FROM users u', 'Read-only query retrieving columns from users (aliased as u) without changing data.'],
+          ['JOIN subscriptions s ON s.user_id = u.id', 'Links each user record to its matching subscription using the shared ID key.'],
+          ['UPDATE users SET locked = false', 'Write statement modifying only the specified column. Never alter unrelated fields.'],
+          [`WHERE id = ${V.user.id}`, 'Restricts the update to one primary key. Without WHERE, all customer rows are modified.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): What happens if you run "UPDATE users SET locked = false;" without a WHERE clause?',
+          options: [
+            'It modifies every row in the users table, causing a production incident.',
+            'It automatically limits the update to the row returned by your previous SELECT.'
+          ],
+          answer: 0,
+          explain: 'Correct. Every UPDATE executes independently and requires its own explicit WHERE filter.'
+        },
+        glossary: [
+          ['SELECT', 'Read-only statement used to inspect records safely before making changes.'],
+          ['JOIN ... ON', 'Combines rows from two tables where their key columns match.'],
+          ['Primary Key (PK / id)', 'A unique identifier guaranteeing at most one row matches.'],
+          ['WHERE', 'Condition filtering which rows a SELECT returns or an UPDATE modifies.']
+        ],
+        cta: 'Open Supabase Studio for #104 →'
+      },
+      unlockMsg: `${V.user.name} (id=${V.user.id}) is unlocked with zero unintended changes. Next: audit an AI-generated Pull Request in GitHub and VS Code (#105).`,
+      hints: [
+        { ping: '[data-open="supabase"]', text: `Open Supabase Studio. Order ${V.api.orderId} from #103 is also live in public.orders.` },
+        { text: `Step 1: Run SELECT u.id, u.email, s.status FROM users u JOIN subscriptions s ON s.user_id = u.id WHERE u.email = '${V.user.email}';` },
+        { text: `Step 2: Run UPDATE users SET locked = false WHERE id = ${V.user.id}; (never omit WHERE or modify email).` }
+      ],
+      defense: [
+        { q: 'Why execute a filtered SELECT JOIN before running an UPDATE?', options: [`Confirms the exact primary key (${V.user.id}) and subscription status first, since SELECT does not scope later writes.`, 'SQL automatically scopes the next UPDATE to the previous SELECT.', 'JOIN locks the table against accidental writes.'], answer: 0, wrong: ['', 'Each UPDATE requires its own explicit WHERE clause.', 'JOIN only combines read results; it does not prevent writes.'], explain: 'Confirm target rows with read-only queries, then scope writes explicitly.' },
+        { q: `Why is "WHERE id = ${V.user.id}" safer than "WHERE locked = true"?`, options: ['The unique primary key affects at most one account, whereas locked = true could unlock suspended or fraud-flagged accounts.', 'SQL rejects boolean values in WHERE clauses.', `WHERE id = ${V.user.id} automatically creates a table backup.`], answer: 0, wrong: ['', 'Booleans are valid SQL; the risk is matching unintended locked accounts.', 'WHERE restricts affected rows; backups are managed separately.'], explain: 'Targeting a verified primary key minimizes blast radius during production hotfixes.' }
+      ]
+    },
+    {
+      id: 4, code: '#105', short: 'AI PR', title: 'Multi-File Bug & AI PR #184',
+      pair: ['github', 'vscode'],
+      requester: { name: 'Ravi', role: 'Backend Dev', avatar: 'R', color: '#ea580c' },
+      desc: 'An AI agent opened PR #184 reporting that tests pass. Audit the diff in Browser (GitHub), strengthen tests/test_cart.py and fix src/cart.py in VS Code, then merge and deploy.',
+      concept: {
+        title: 'Primer · Pull Request Audits, Merge Conflicts & AI Test Gaps',
+        analogy: 'A <b>Pull Request (PR)</b> stages proposed changes for review before merging. Automated assistants can leave unresolved <b>conflict markers</b> or write a <b>single-call test</b> that misses state leaking across consecutive calls.',
+        example: 'def add_tag(tag, tags=None):\n    if tags is None:\n        tags = []\n    tags.append(tag)\n    return tags',
+        lead: 'Select any PR or Python concept to inspect the underlying risk:',
+        tokens: [
+          ['<<<<<<< / =======', 'Unresolved Git merge conflict markers; Python raises a SyntaxError until removed.'],
+          ['items=[] (Mutable Default)', 'Evaluated once at function definition and shared across omitted calls, leaking cart state.'],
+          ['items=None', 'Safe Python idiom: default to None and initialize a fresh list inside the function per call.'],
+          ['1-call AI Test', 'Passes on call 1 even when call 2 leaks state. Add an independent second-call assertion.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Why did the AI-generated test pass even though cart items leaked across customers?',
+          options: [
+            'The test invoked add_item() only once, so it never verified that a second call started with an empty list.',
+            'Pytest skips assertions written by automated assistants.'
+          ],
+          answer: 0,
+          explain: 'Correct. Passing tests only verify the behaviors they actually assert. Always review test coverage for edge cases.'
+        },
+        glossary: [
+          ['Pull Request (PR)', 'A reviewable change proposal showing file diffs and automated check results before merging.'],
+          ['Diff (- red / + green)', 'Line-by-line record of removed (red) and added (green) code.'],
+          ['Mutable Default Argument', 'Using [] as a Python default value causes callers to share a single list instance.'],
+          ['Pytest', 'Python test framework used to run automated behavioral checks.']
+        ],
+        cta: 'Open GitHub & VS Code for #105 →'
+      },
+      unlockMsg: 'You caught the weak test, fixed the mutable default, and deployed cleanly. Next: layered staging outage triage (#106).',
+      hints: [
+        { ping: '[data-open="github"]', text: 'Open Browser -> PR #184 -> Files changed to audit the diff, alongside VS Code.' },
+        { ping: '[data-open="vscode"]', text: 'In VS Code, add the 2nd-call test in tests/test_cart.py, fix src/cart.py (remove conflict markers and use items=None), then Run Pytest.' },
+        { text: 'In GitHub: Files changed -> Push local edit -> Approve -> Conversation -> Merge -> Confirm -> Deploy PR in VS Code.' }
+      ],
+      defense: [
+        { q: 'Why does items=[] leak state across calls while items=None prevents it?', options: ['Default expressions evaluate once when def runs; None allows each call to allocate a new list.', 'Python treats all local variables as global unless set to None.', 'Setting items=None resolves Git merge conflicts automatically.'], answer: 0, wrong: ['', 'Local variables inside a function are fresh per call; only default argument values are reused.', 'Python default arguments are unrelated to Git conflict markers.'], explain: 'Use None as the sentinel default and allocate mutable containers inside the function body.' },
+        { q: 'When a caller passes an existing list into add_item(item, my_list), how do "return items" and "return list(items)" differ?', options: ['Both append to my_list in place, but list(items) returns a shallow copy rather than the same list reference.', 'return list(items) prevents append() from mutating my_list.', 'Both return the exact same object identity.'], answer: 0, wrong: ['', 'items.append(item) mutates the list before the return statement executes.', 'list(items) allocates a distinct shallow copy.'], explain: 'Inspect small return-value differences carefully against caller expectations.' }
+      ]
+    },
+    {
+      id: 5, code: '#106', short: 'On-Call', title: 'Staging Outage Triage',
+      pair: ['terminal', 'postman'],
+      requester: { name: 'On-Call', role: 'Nina & Leo · Staging', avatar: '!', color: '#dc2626' },
+      desc: 'Staging checkout fails after a configuration update. Use Terminal, Datadog, and Postman to isolate the failing layer and restore HTTP 200.',
+      concept: {
+        title: 'Primer · Layered Outage Triage (Network → Auth → Data)',
+        analogy: 'Isolate outages systematically from the bottom up rather than restarting blindly: verify <b>DNS resolution</b> (<code>nslookup</code>), then <b>TCP reachability</b> (<code>Test-NetConnection</code>), then <b>application logs</b> (401/422 in Datadog).',
+        example: 'nslookup api.staging.local\nTest-NetConnection api.staging.local -Port 8081\ncat .env.example',
+        lead: 'Select any triage step to review what it confirms:',
+        tokens: [
+          ['nslookup <host>', 'Verifies DNS resolution from hostname to IP address.'],
+          ['Test-NetConnection -Port 8081', 'Confirms TCP connectivity to the target port (does not verify HTTP logic).'],
+          ['cat .env.example', 'Displays documented configuration keys to verify the expected staging token.'],
+          ['"zip": "94107"', 'Store postal codes as strings to preserve leading zeros (such as "02139") and alphanumeric formats.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Both nslookup (DNS) and Test-NetConnection (port 8081) succeed, yet checkout still fails. Where should you investigate next?',
+          options: [
+            'Application logs (Datadog) and request headers/body, since the network path is reachable.',
+            'Repeatedly restart the router until the HTTP response changes.'
+          ],
+          answer: 0,
+          explain: 'Correct. Once DNS and TCP succeed, focus immediately on application-layer HTTP errors.'
+        },
+        glossary: [
+          ['Staging', 'A pre-production environment used to verify changes before customer release.'],
+          ['DNS (nslookup)', 'Directory service mapping hostnames to IP addresses.'],
+          ['TCP Port Check', 'Confirms a network path reaches an open port; does not prove application health.'],
+          ['Bearer Token', 'Credential passed in the Authorization header to authenticate API requests.']
+        ],
+        cta: 'Start Staging Triage (#106) →'
+      },
+      unlockMsg: 'Staging checkout is healthy (200 OK). Next: investigate an authorization vulnerability (401 vs 403 IDOR) (#107).',
+      hints: [
+        { ping: '[data-open="terminal"]', text: `Open Terminal and run ipconfig, nslookup staging.orderflow.local, Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}, and cat .env.example.` },
+        { ping: '[data-open="datadog"]', text: 'In Datadog (orderflow-stg), check the 401 Bearer token warning and 422 numeric shipping.zip error.' },
+        { ping: '[data-open="postman"]', text: `In Postman ("POST /orders (Staging)"), set Authorization: Bearer ${V.stg.token} and "zip": "${V.stg.zip}".` }
+      ],
+      defense: [
+        { q: 'How did running nslookup and Test-NetConnection narrow down this outage?', options: ['They ruled out DNS and TCP port failures, directing attention to HTTP auth and validation errors in Datadog.', 'They proved the application and database had no defects.', 'They refreshed the expired Bearer token automatically.'], answer: 0, wrong: ['', 'TCP reachability does not guarantee HTTP 200 application health.', 'Diagnostic commands are read-only and never modify credentials.'], explain: 'Ruling out network layers quickly narrows investigation to the true root cause.' },
+        { q: 'Why represent postal/ZIP codes as JSON strings ("02139") instead of integers?', options: ['Integers drop leading zeros (02139 becomes 2139) and cannot store alphanumeric postal codes.', 'JSON integers cannot store five digits.', 'Strings transmit faster over HTTP.'], answer: 0, wrong: ['', 'JSON integers easily store five digits; formatting preservation is the concern.', 'Data types preserve identifier accuracy rather than transport speed.'], explain: 'Use strings for formatted identifiers and reserve numbers for arithmetic quantities.' }
+      ]
+    },
+    {
+      id: 6, code: '#107', short: 'Security', title: 'Auth vs Authorization (403 IDOR)',
+      pair: ['postman', 'vscode'],
+      requester: { name: 'Ravi', role: 'Security & Backend', avatar: 'R', color: '#be123c' },
+      desc: `GET /orders/${V.authz.orderId} allows authenticated user ${V.user.name} (id ${V.user.id}) to read ${V.owner.name}'s order (id ${V.owner.id}). Reproduce the leak in Postman, then enforce a 403 ownership check in VS Code.`,
+      concept: {
+        title: 'Primer · Authentication (401) vs Authorization (403 IDOR)',
+        analogy: 'Checking your employee badge at reception is <b>Authentication (401 if missing)</b>. Verifying that you actually own locker #901 before opening it is <b>Authorization (403 Forbidden)</b>. Skipping that check creates an <b>IDOR</b> data leak.',
+        example: 'if doc["owner_id"] != user["id"]:\n    return 403, {"error": "forbidden"}',
+        lead: 'Select any security concept to inspect how it protects user data:',
+        tokens: [
+          ['401 Unauthorized', 'Missing or invalid credentials — the server cannot identify the caller.'],
+          ['403 Forbidden', 'Caller is authenticated, but lacks permission to access the requested record.'],
+          ['IDOR Vulnerability', 'Insecure Direct Object Reference: changing a URL ID exposes another user\'s private record.'],
+          ['order["user_id"] != user["id"]', 'Explicit ownership guard ensuring only the record owner receives HTTP 200.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Authenticated user Maya requests Leo\'s private order #901. Which HTTP status should the API return?',
+          options: [
+            '403 Forbidden (identity is verified, but access to Leo\'s record is denied)',
+            '401 Unauthorized (treat her valid session as unauthenticated)'
+          ],
+          answer: 0,
+          explain: 'Correct. 401 means identity is unknown; 403 means identity is verified but permission is denied.'
+        },
+        glossary: [
+          ['Authentication (401)', 'Verifying who the caller is via a valid token or session.'],
+          ['Authorization (403)', 'Verifying whether an authenticated caller has permission for a specific resource.'],
+          ['IDOR', 'Insecure Direct Object Reference — unauthorized access by substituting another record ID.'],
+          ['Negative Test', 'A test verifying that unauthorized or invalid actions are properly rejected.']
+        ],
+        cta: 'Reproduce & Patch #107 →'
+      },
+      unlockMsg: `IDOR closed and verified for both ${V.user.name} (403) and ${V.owner.name} (200). Next: P1 incident triage and safe Git rollback (#108).`,
+      hints: [
+        { ping: '[data-open="postman"]', text: `In Postman ("GET /orders/${V.authz.orderId} (Authz)"), send as ${V.user.name} to reproduce the 200 OK leak.` },
+        { ping: '[data-open="vscode"]', text: 'Open src/orders_get.py in VS Code (and review src/auth.py & src/orders_repo.py).' },
+        { text: `Before return 200, order add: if order["user_id"] != user["id"]: return 403, {"error": "forbidden"} — then verify ${V.user.name} (403) and ${V.owner.name} (200).` }
+      ],
+      defense: [
+        { q: `Why return 403 Forbidden rather than 401 when ${V.user.name} requests ${V.owner.name}'s order #${V.authz.orderId}?`, options: [`${V.user.name} presented a valid token (authenticated), so 403 accurately signals insufficient permission for ${V.owner.name}'s record.`, '401 applies only to POST requests while 403 applies to GET.', '403 automatically deletes the exposed record.'], answer: 0, wrong: ['', 'Both status codes apply across all HTTP methods.', 'Status codes report access decisions without deleting records.'], explain: '401 = unauthenticated; 403 = authenticated but not authorized.' },
+        { q: 'Why did this IDOR defect pass an AI-generated test suite?', options: ['The generated tests only checked an owner reading their own order and omitted a cross-user negative test.', 'Python cannot compare numeric user IDs inside route handlers.', 'Bearer tokens enforce resource ownership automatically.'], answer: 0, wrong: ['', 'Ownership checks take two lines; the gap was missing cross-user test coverage.', 'Tokens establish identity; route logic must still verify ownership.'], explain: 'Always add cross-user negative security tests to AI-generated endpoints.' }
+      ]
+    },
+    {
+      id: 7, code: '#108', short: 'Incident', title: 'P1 Triage & Safe Git Revert',
+      pair: ['chat', 'terminal'],
+      requester: { name: 'Pager', role: 'Production On-Call', avatar: 'P', color: '#b91c1c' },
+      desc: `Two production alerts fired concurrently. Prioritize the customer-blocking P1 outage in TeamChat, then safely roll back commit ${V.git.sha} in Terminal using git revert.`,
+      concept: {
+        title: 'Primer · Incident Triage (P1 vs P3) & Safe Git Revert',
+        analogy: 'Triage incidents by customer impact: resolve revenue-blocking <b>P1 outages</b> before minor <b>P3 cosmetic issues</b>. On shared <code>main</code>, undo bad commits with <b>git revert</b> (an auditable correction entry) rather than <b>git reset --hard</b> (which rewrites shared history).',
+        example: 'git log --oneline\ngit diff HEAD~1\ngit revert a73f21',
+        lead: 'Select any incident-response tool to inspect its purpose:',
+        tokens: [
+          ['P1 vs P3 Alert', 'P1 blocks live customer transactions and requires immediate response; P3 is low-impact cosmetic noise.'],
+          ['git log --oneline', 'Lists recent commits and short hashes (such as c92a1e) deployed before errors began.'],
+          ['git revert c92a1e', 'Creates a new commit that safely reverses c92a1e while preserving shared audit history.'],
+          ['git reset --hard', 'Rewrites branch history; unsafe on shared main and disrupts teammates\' clones.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Commit c92a1e was pushed to shared main and broke checkout. Which rollback command is safest?',
+          options: [
+            'git revert c92a1e  (adds a clean, auditable undo commit)',
+            'git reset --hard HEAD~1  (rewrites shared history)'
+          ],
+          answer: 0,
+          explain: 'Correct. git revert restores production safely without altering shared commit history.'
+        },
+        glossary: [
+          ['P1 (Priority 1)', 'Critical production outage impacting live customers or revenue.'],
+          ['Commit Hash (c92a1e)', 'Unique identifier referencing a specific saved change in Git history.'],
+          ['git revert', 'Non-destructive rollback creating a new inverse commit on shared branches.'],
+          ['git reset --hard', 'Destructive history rewrite; avoid on shared branches like main.']
+        ],
+        cta: 'Start Incident Triage (#108) →'
+      },
+      unlockMsg: 'Week 1 (8/8) complete. Next, Week 2 begins with Browser DevTools (F12) & CORS debugging (#109).',
+      hints: [
+        { ping: '[data-open="chat"]', text: 'In TeamChat, prioritize Alert B (P1 Prod Checkout 500) over Alert A (P3 favicon 404).' },
+        { ping: '[data-open="terminal"]', text: 'Open Terminal and run git log --oneline and git diff HEAD~1.' },
+        { text: `Run git revert ${V.git.sha} (not git reset --hard), then click Verify Prod Checkout.` }
+      ],
+      defense: [
+        { q: `Why use "git revert ${V.git.sha}" instead of "git reset --hard HEAD~1" on shared main?`, options: ['Adds a safe, auditable undo commit without rewriting shared history or breaking teammates\' workspaces.', 'git reset --hard only operates on Python files.', 'git revert deletes and re-clones the repository.'], answer: 0, wrong: ['', 'The risk is rewriting shared history and requiring a destructive force-push.', 'git revert simply commits the inverse patch cleanly.'], explain: 'Reverting preserves full auditability and team stability during live rollbacks.' },
+        { q: 'Why address P1 checkout 500 errors before a P3 /favicon.ico 404?', options: ['P1 blocks live customer orders and revenue, whereas a missing icon is minor cosmetic impact.', 'HTTP 404 errors cannot be resolved.', 'Fixing the P1 error automatically generates a favicon.'], answer: 0, wrong: ['', 'Effective triage prioritizes strictly by customer blast radius.', 'The two issues are independent.'], explain: 'Calm prioritization by user impact is essential during production incidents.' }
+      ]
+    },
+    {
+      id: 8, code: '#109', short: 'DevTools', title: 'Browser DevTools, CORS & 404 Path',
+      pair: ['github', 'vscode'],
+      requester: { name: 'Nina', role: 'Frontend & QA · Week 2', avatar: 'N', color: '#7c3aed' },
+      desc: 'POST /orders succeeds in Postman but fails in the browser. Inspect the CORS and 404 errors in Browser DevTools (F12), then fix src/cors_config.py and web/checkout.js in VS Code.',
+      concept: {
+        title: 'Primer · Browser DevTools (F12), CORS & HTML-vs-JSON',
+        analogy: '<b>CORS</b> is a browser-enforced origin allow-list that Postman ignores. Your API must explicitly allow <code>http://shop.orderflow.local:3000</code>. Additionally, <code>Unexpected token "&lt;"</code> indicates <code>res.json()</code> received an HTML 404 page from a mistyped URL.',
+        example: '# Backend CORS allow-list\nALLOWED_ORIGINS = ["http://portal.local:3000"]\n\n// Frontend fetch\nfetch("http://localhost:8081/api/v1/invoices", { method: "POST" })',
+        lead: 'Select any DevTools clue to inspect its root cause:',
+        tokens: [
+          ['CORS Blocked', 'Browser blocked JS from reading the response because the web origin was missing from ALLOWED_ORIGINS.'],
+          ['Why Postman worked', 'CORS is enforced exclusively by web browsers, not Postman or curl.'],
+          ['Unexpected token "<"', 'res.json() attempted to parse an HTML 404 error page returned by a mistyped endpoint (/ordres).'],
+          ['DevTools Network Tab', 'Shows exact request URL, HTTP status, headers, and raw response body.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): An API call returns 200 OK in Postman but fails in Chrome with a CORS error. Where should you apply the fix?',
+          options: [
+            'Allow the frontend origin (http://shop.orderflow.local:3000) in the backend CORS configuration.',
+            'Instruct users to send requests through Postman instead of a browser.'
+          ],
+          answer: 0,
+          explain: 'Correct. Browsers enforce CORS; the backend must explicitly authorize trusted frontend origins.'
+        },
+        glossary: [
+          ['CORS', 'Cross-Origin Resource Sharing — browser rule requiring the API to whitelist trusted web origins.'],
+          ['Origin', 'Scheme + hostname + port (for example, http://shop.orderflow.local:3000).'],
+          ['DevTools (F12)', 'Browser inspector providing Console error logs and Network request details.'],
+          ['Unexpected token "<"', 'Common JSON parse error triggered when an endpoint returns HTML (such as a 404 page) instead of JSON.']
+        ],
+        cta: 'Open Browser DevTools for #109 →'
+      },
+      unlockMsg: 'Browser checkout now returns 200 OK JSON with valid CORS headers. Next: pre-push secret and package hygiene (#110).',
+      hints: [
+        { ping: '[data-open="github"]', text: 'Open Browser -> "OrderFlow Web + DevTools" and click "Place Test Order" to reproduce Console and Network errors.' },
+        { ping: '[data-open="vscode"]', text: 'In src/cors_config.py, add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS.' },
+        { text: 'In web/checkout.js, correct /api/v1/ordres to /api/v1/orders (or /orders), then re-test in Browser.' }
+      ],
+      defense: [
+        { q: 'Why did POST /orders succeed in Postman while failing with a CORS error in Chrome?', options: ['CORS is a browser security check comparing page origin against API headers; Postman does not enforce browser CORS.', 'Postman automatically updates backend CORS rules.', 'Chrome blocks all POST requests by default.'], answer: 0, wrong: ['', 'Postman is an HTTP client and does not modify server configuration.', 'Chrome permits POST requests once the API allows the page origin.'], explain: 'Browsers enforce CORS to protect user sessions; APIs must whitelist trusted origins.' },
+        { q: 'When Chrome Console reports "SyntaxError: Unexpected token \'<\', is not valid JSON", what should you check first in the Network tab?', options: ['Inspect the request URL, status code (often 404 or 500), and raw response body to check if HTML was returned instead of JSON.', 'Reinstall Chrome to restore JSON parsing.', 'Remove the Content-Type header from the request.'], answer: 0, wrong: ['', 'The "<" character is typically the start of an HTML error page from a wrong URL or server error.', 'Checking Network -> Response immediately reveals the HTML error body.'], explain: 'Unexpected "<" almost always signals an HTML 404/502 response parsed as JSON.' }
+      ]
+    },
+    {
+      id: 9, code: '#110', short: 'Secrets', title: 'Secret Hygiene & AI Package Trap',
+      pair: ['vscode', 'terminal'],
+      requester: { name: 'Ravi', role: 'Security & Platform · Week 2', avatar: 'R', color: '#be123c' },
+      desc: 'Before pushing, git status shows an untracked .env secret file and requirements.txt contains an AI-suggested typosquatted package ("reqeusts"). Fix both files in VS Code and verify in Terminal.',
+      concept: {
+        title: 'Primer · .gitignore, Secret Rotation & Package Verification',
+        analogy: '<b>.gitignore</b> keeps local credentials (<code>.env</code>) out of Git. If a secret is ever pushed, deleting it later leaves it in Git history — you must <b>revoke and rotate</b> the key. Always verify AI-suggested dependency names to avoid <b>typosquatting</b>.',
+        example: '# .gitignore\n.env\n\n# requirements.txt\nrequests==2.31.0',
+        lead: 'Select any security hygiene practice to inspect why it matters:',
+        tokens: [
+          ['.env in .gitignore', 'Prevents Git from tracking or staging local credential files.'],
+          ['Secret Rotation', 'Revoking and regenerating any pushed credential is mandatory because Git retains prior commits.'],
+          ['reqeusts (Typosquat)', 'Lookalike package misspelled by one letter from "requests"; attackers register common AI typos.'],
+          ['pip check / git status', 'Pre-push checks confirming no secrets are staged and dependencies resolve cleanly.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): A real API key was pushed to GitHub and deleted in a follow-up commit. Is the credential safe?',
+          options: [
+            'No. Prior commits remain in Git history; the key must be revoked and rotated immediately.',
+            'Yes. Deleting the line in the latest commit removes all earlier copies.'
+          ],
+          answer: 0,
+          explain: 'Correct. Automated scanners scrape pushed keys rapidly and Git preserves history — always rotate leaked secrets.'
+        },
+        glossary: [
+          ['.gitignore', 'File listing path patterns (such as .env and .venv/) that Git excludes from tracking.'],
+          ['Secret Rotation', 'Revoking an exposed key and issuing a replacement credential immediately.'],
+          ['Typosquatting / Slopsquatting', 'Malicious or nonexistent packages named closely after legitimate libraries (for example, reqeusts).'],
+          ['requirements.txt', 'Pinned dependency list installed locally and in CI pipelines.']
+        ],
+        cta: 'Start Security Audit (#110) →'
+      },
+      unlockMsg: 'Secrets are properly ignored and dependencies verified. Next: repair the failing GitHub Actions CI pipeline (#111).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open .gitignore in VS Code and add .env on its own line.' },
+        { text: 'Open requirements.txt in VS Code and replace "reqeusts" with "requests".' },
+        { ping: '[data-open="terminal"]', text: 'In Terminal, run git status and pip check, then click Verify Pre-Push Hygiene.' }
+      ],
+      defense: [
+        { q: 'If a real API key is accidentally pushed to a remote repository, why is deleting it in a new commit insufficient?', options: ['Git retains prior commits in history and automated scanners capture pushed secrets quickly; the key must be revoked and rotated.', 'Git cannot delete lines from .env files.', 'Adding .env to .gitignore automatically removes past remote commits.'], answer: 0, wrong: ['', 'Deleting the file removes it from HEAD, not from historical commits.', '.gitignore applies only to untracked files going forward.'], explain: 'Treat any pushed credential as compromised and rotate it immediately.' },
+        { q: 'Why verify AI-suggested packages in requirements.txt or package.json before installing?', options: ['Assistants can hallucinate or misspell library names ("slopsquatting"), risking installation of malicious lookalike packages.', 'pip blocks packages recommended by automated tools.', 'Pinning package versions degrades Python performance.'], answer: 0, wrong: ['', 'Package managers install any matching registry name, including attacker-registered typos.', 'Verifying package names and pinning versions protects supply-chain integrity.'], explain: 'Always confirm dependency names against official registries before installing.' }
+      ]
+    },
+    {
+      id: 10, code: '#111', short: 'CI / CD', title: 'Fix Red GitHub Actions Pipeline',
+      pair: ['github', 'vscode'],
+      requester: { name: 'Leo', role: 'DevOps & CI · Week 2', avatar: 'L', color: '#0d9488' },
+      desc: 'Tests pass locally but fail on GitHub Actions. Review the failed job steps in Browser (Actions CI), repair .github/workflows/ci.yml in VS Code, and re-run the pipeline.',
+      concept: {
+        title: 'Primer · CI/CD Pipelines (GitHub Actions)',
+        analogy: '<b>Continuous Integration (CI)</b> runs every PR on a clean virtual machine with none of your local packages or environment variables. Your <code>ci.yml</code> workflow must explicitly install dependencies and supply safe test configuration.',
+        example: '- name: Install dependencies\n  run: pip install -r requirements.txt\n- name: Run tests\n  env:\n    API_TOKEN: ci-test-token\n  run: pytest -q',
+        lead: 'Select any workflow element in .github/workflows/ci.yml:',
+        tokens: [
+          ['runs-on: ubuntu-latest', 'Provisions a fresh Linux runner for every workflow run with no local workstation state.'],
+          ['pip install -r requirements.txt', 'Installs project dependencies and pytest on the runner before tests execute.'],
+          ['env: SERVICE_TOKEN: ...', 'Provides safe dummy test configuration so tests do not fail with KeyError.'],
+          ['run: pytest -q', 'Executes the test suite and reports exit code 0 (pass) or non-zero (fail).']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Pytest passes locally, but GitHub Actions fails with "No module named pytest". What is the cause?',
+          options: [
+            'CI runs on a clean runner, so ci.yml must execute pip install -r requirements.txt before running pytest.',
+            'GitHub Actions does not support Python test runners.'
+          ],
+          answer: 0,
+          explain: 'Correct. Clean CI runners expose undeclared local dependencies; every setup step belongs in ci.yml.'
+        },
+        glossary: [
+          ['CI (Continuous Integration)', 'Automated build and test pipeline executed on every push or pull request.'],
+          ['Workflow YAML (ci.yml)', 'Declarative pipeline specification defining triggers, runner OS, setup steps, and checks.'],
+          ['Ephemeral Runner', 'A fresh temporary VM spun up per job without any files from your local laptop.'],
+          ['Exit Code 0 vs Non-Zero', 'Shell convention where 0 indicates success and any non-zero value marks a CI step failed.']
+        ],
+        cta: 'Open GitHub Actions for #111 →'
+      },
+      unlockMsg: 'CI pipeline is green (4/4 steps). Next: patch a critical SQL Injection vulnerability (#112).',
+      hints: [
+        { ping: '[data-open="github"]', text: 'Open Browser -> "Actions CI" and inspect the failed step logs.' },
+        { ping: '[data-open="vscode"]', text: 'In .github/workflows/ci.yml, add a step running "pip install -r requirements.txt" before pytest.' },
+        { text: `Add env: ${V.docker.env}: ci-test-token to the job or test step, then click Re-run CI Pipeline.` }
+      ],
+      defense: [
+        { q: 'Why did pytest pass locally yet fail in GitHub Actions with ModuleNotFoundError and KeyError?', options: ['CI runs on a clean machine without local installed packages or environment variables, so ci.yml must declare both.', 'GitHub Actions removes Python files during checkout.', 'Pytest runs only on Windows, not Ubuntu.'], answer: 0, wrong: ['', 'actions/checkout clones the repository cleanly; dependency install and env configuration were missing.', 'Pytest runs reliably on ubuntu-latest once installed.'], explain: 'Clean CI runners catch hidden workstation assumptions before deployment.' },
+        { q: 'Why use a dummy token (ci-test-token) or encrypted GitHub Secrets in ci.yml rather than a real production key?', options: ['ci.yml is committed to Git history; hardcoding production keys exposes them to anyone with repository access.', 'YAML values are limited to 10 characters.', 'GitHub Actions disallows env: blocks in workflow files.'], answer: 0, wrong: ['', 'YAML supports arbitrary string lengths; the issue is credential security.', 'env: blocks are standard in CI — reserve real secrets for encrypted secret stores.'], explain: 'Keep CI deterministic with non-production test values and store real credentials in secret managers.' }
+      ]
+    },
+    {
+      id: 11, code: '#112', short: 'SQLi', title: 'SQL Injection & Parameterized Queries',
+      pair: ['postman', 'vscode'],
+      requester: { name: 'Ravi', role: 'AppSec & Backend · Hiring Bar', avatar: 'R', color: '#be123c' },
+      desc: 'GET /users/search dumps every customer row when sent \' OR \'1\'=\'1. Reproduce the breach in Postman, then replace string interpolation with a parameterized query in src/user_search.py.',
+      concept: {
+        title: 'Primer · SQL Injection & Parameterized Queries',
+        analogy: 'Building SQL with string formatting (<code>f"... \'{email}\'"</code>) lets untrusted input rewrite the query itself. A <b>parameterized query</b> passes SQL structure and user data separately so the database treats input strictly as literal text.',
+        example: 'cursor.execute(\n    "SELECT id, title FROM docs WHERE slug = %s",\n    (slug,)\n)',
+        lead: 'Select any element to see why parameterization stops SQL injection:',
+        tokens: [
+          ['f"... \'{email}\'"', 'Unsafe string interpolation: quotes inside user input break out and inject SQL clauses.'],
+          ['\' OR \'1\'=\'1', 'Classic SQLi payload making WHERE always evaluate to true, leaking every row.'],
+          ['%s or ? placeholder', 'Parameter placeholder telling the DB driver to bind user input strictly as data, never SQL syntax.'],
+          ['(email,) tuple', 'Passes the raw user value safely as the second argument to cursor.execute().']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Why do parameterized queries prevent SQL injection reliably?',
+          options: [
+            'The database compiles the SQL structure separately from parameter values, so input can never execute as SQL syntax.',
+            'Parameterized queries automatically delete quotes from user passwords.'
+          ],
+          answer: 0,
+          explain: 'Correct. Separating SQL syntax from bound data values prevents untrusted input from altering query logic.'
+        },
+        glossary: [
+          ['SQL Injection (SQLi)', 'Vulnerability where untrusted input alters a SQL statement to leak or modify unauthorized data.'],
+          ['Parameterized Query', 'Prepared statement using placeholders (%s or ?) with separate bound parameters.'],
+          ['String Interpolation', 'Inserting variables directly into SQL text (f"..." or +) — unsafe for user input.']
+        ],
+        cta: 'Reproduce & Patch #112 →'
+      },
+      unlockMsg: 'SQL injection is closed and verified against attack and normal inputs. Next: fix a payment double-charge (Idempotency) & 429 rate-limit ticket (#113).',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'Open Postman -> select "GET /users/search (SQLi)" and send the attack payload \' OR \'1\'=\'1 to reproduce the breach.' },
+        { ping: '[data-open="vscode"]', text: 'Open src/user_search.py in VS Code. Remove the f-string query.' },
+        { text: `Use cursor.execute("SELECT id, email FROM users WHERE email = %s", (email,)) (or ? placeholder), then verify both attacker (0 rows) and ${V.user.email} (1 row) in Postman.` }
+      ],
+      defense: [
+        { q: 'Why is a parameterized query safer than stripping single quotes from user input manually?', options: ['Parameterization separates SQL grammar from data at the driver/DB layer, whereas manual escaping misses encoding and edge-case bypasses.', 'Single quotes are not valid in email addresses or names.', 'Parameterized queries encrypt the entire database table.'], answer: 0, wrong: ['', 'Names like O\'Connor legitimately contain apostrophes; manual filtering breaks valid data and misses bypasses.', 'Parameterization protects query parsing, separate from encryption.'], explain: 'Always rely on parameterized queries or ORM bindings instead of ad-hoc string sanitization.' },
+        { q: 'Why did the attack string \' OR \'1\'=\'1 return every customer in the users table?', options: ['The injected OR \'1\'=\'1 clause evaluated true for every row after breaking out of the interpolated string literal.', 'SQL treats single quotes as wildcards like *.', 'cursor.execute() ignores WHERE clauses on SELECT.'], answer: 0, wrong: ['', 'Single quotes delimit string literals in SQL; breaking out let the attacker inject OR \'1\'=\'1.', 'WHERE ran normally — the injected condition simply matched every row.'], explain: 'Any tautology (1=1) injected via OR bypasses the intended WHERE filter completely.' }
+      ]
+    },
+    {
+      id: 12, code: '#113', short: 'Reliability', title: 'Double-Charge (Idempotency) & 429',
+      pair: ['postman', 'vscode'],
+      requester: { name: 'Maya', role: 'Customer Support & API · Hiring Bar', avatar: 'M', color: '#0284c7' },
+      desc: 'Retrying POST /payments with the same Idempotency-Key charges customers twice, and rapid retries trigger HTTP 429. Reproduce in Postman, patch src/payments.py in VS Code, and handle customer comms cleanly.',
+      concept: {
+        title: 'Primer · API Idempotency Keys & HTTP 429 Rate Limits',
+        analogy: 'Network retries happen constantly. An <b>Idempotency-Key</b> acts like a unique receipt number so retrying the same payment returns the original receipt instead of charging twice. <b>HTTP 429</b> signals rate limiting and includes a <b>Retry-After</b> wait time.',
+        example: 'if key in PROCESSED_KEYS:\n    return 200, PROCESSED_KEYS[key]\nPROCESSED_KEYS[key] = receipt\nreturn 200, receipt',
+        lead: 'Select any reliability concept to inspect how it prevents duplicate charges:',
+        tokens: [
+          ['Idempotency-Key', 'Client-generated unique ID per logical payment so retries never execute a second charge.'],
+          ['PROCESSED_KEYS cache', 'Stores the first completed receipt by key and replays it cleanly on duplicate requests.'],
+          ['429 Too Many Requests', 'Rate-limit response indicating too many calls in a short window — back off using Retry-After.'],
+          ['Customer Update', 'Support engineers confirm facts, avoid guessing root causes, and provide an honest status update.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): A mobile client times out after sending POST /payments and retries with the same Idempotency-Key. What should the API do?',
+          options: [
+            'Return the original saved receipt (200 OK) without charging the card a second time.',
+            'Create a second charge so both requests succeed independently.'
+          ],
+          answer: 0,
+          explain: 'Correct. Idempotent payment endpoints replay the stored result for matching keys to prevent double-billing.'
+        },
+        glossary: [
+          ['Idempotency', 'Property ensuring repeating the exact same request produces the same state change once, never twice.'],
+          ['429 Too Many Requests', 'HTTP status enforcing rate limits; clients should wait per Retry-After with exponential backoff.'],
+          ['Escalation Note', 'Concise engineering handoff containing request_id, reproduction steps, and observed impact.']
+        ],
+        cta: 'Inspect Payments & Patch #113 →'
+      },
+      unlockMsg: 'Duplicate charges eliminated and rate-limit handling verified. Final ticket: resolve an N+1 slow endpoint with SQL CTE & Window Functions (#114).',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'Open Postman -> select "POST /payments (Idempotency)" and click Send twice with the same key to reproduce the duplicate charge.' },
+        { ping: '[data-open="vscode"]', text: 'Open src/payments.py in VS Code. Check if key in PROCESSED_KEYS before creating a new charge, and store PROCESSED_KEYS[key] = receipt.' },
+        { text: 'Re-send twice in Postman with the same key to verify 0 duplicate charges (idempotent replay), then complete defense in TeamChat.' }
+      ],
+      defense: [
+        { q: 'Why do payment APIs require an Idempotency-Key on POST /payments?', options: ['Allows clients to safely retry timed-out requests without accidentally charging the customer multiple times.', 'Replaces the need for Authorization headers.', 'Prevents the server from returning HTTP 429.'], answer: 0, wrong: ['', 'Idempotency prevents duplicate writes; authentication is still enforced separately.', 'Rate limiting (429) is enforced independently of idempotency keys.'], explain: 'Idempotency keys make network retries safe for financial and state-changing operations.' },
+        { q: 'When an API returns HTTP 429 with Retry-After: 5, what should a well-behaved client do?', options: ['Wait at least 5 seconds (using backoff) before retrying instead of hammering the endpoint in a tight loop.', 'Immediately send 10 parallel requests to get through faster.', 'Treat 429 as a successful 200 OK response.'], answer: 0, wrong: ['', 'Tight retry loops create retry storms that worsen outages.', '429 means the request was rejected due to rate limiting, not processed.'], explain: 'Honoring Retry-After and exponential backoff protects both client reliability and server stability.' }
+      ]
+    },
+    {
+      id: 13, code: '#114', short: 'SQL Pro', title: 'Slow Endpoint (N+1) & SQL Window / CTE',
+      pair: ['datadog', 'supabase'],
+      requester: { name: 'Leo', role: 'SRE & Data · Hiring Bar', avatar: 'L', color: '#0d9488' },
+      desc: 'Datadog flags GET /reports/latest-orders taking 3,840 ms due to an N+1 loop query. Replace it in Supabase Studio with one fast SQL query using WITH (CTE) and ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC).',
+      concept: {
+        title: 'Primer · N+1 Query Bottlenecks, CTEs (WITH) & Window Functions',
+        analogy: 'An <b>N+1 query</b> runs 1 query to list users and then N separate queries in a loop — causing seconds of network latency. A <b>CTE (WITH)</b> plus <b>ROW_NUMBER() OVER (PARTITION BY ...)</b> ranks each user\'s orders inside Postgres in a single fast round-trip.',
+        example: 'WITH ranked AS (\n  SELECT id, account_id,\n         ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY id DESC) AS rn\n  FROM invoices\n)\nSELECT * FROM ranked WHERE rn = 1;',
+        lead: 'Select any SQL performance concept to inspect how it eliminates N+1 latency:',
+        tokens: [
+          ['N+1 Queries', '1 parent query + N loop queries (101 round-trips = 3,840 ms) instead of 1 set-based query (14 ms).'],
+          ['WITH ranked AS (...)', 'Common Table Expression (CTE): a readable named temporary result set scoped to one query.'],
+          ['ROW_NUMBER() OVER (...)', 'Window function assigning rank 1, 2, 3... within each PARTITION BY group without collapsing rows.'],
+          ['WHERE rn = 1', 'Selects only the single latest order per user cleanly in one query.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Why does fetching 100 users and querying each user\'s latest order inside a Python for-loop cause severe latency?',
+          options: [
+            'It triggers 101 sequential database round-trips (N+1) instead of 1 set-based SQL query.',
+            'Python for-loops cannot execute SQL queries.'
+          ],
+          answer: 0,
+          explain: 'Correct. Network round-trip overhead multiplies linearly with N; consolidating into one CTE/window query fixes latency.'
+        },
+        glossary: [
+          ['N+1 Query Problem', 'Performance anti-pattern executing 1 query to fetch N records followed by N individual queries in a loop.'],
+          ['CTE (WITH)', 'Common Table Expression — named intermediate subquery improving readability and enabling filtering on window outputs.'],
+          ['Window Function', 'Function like ROW_NUMBER(), RANK(), or LAG() computing values across partitions without GROUP BY collapse.']
+        ],
+        cta: 'Optimize #114 in Datadog & Supabase →'
+      },
+      unlockMsg: 'All 14/14 Zero-to-Hirable OrderFlow tickets are complete. Open Shift Debrief to review your full Job-Readiness Score and export your Interview Report.',
+      hints: [
+        { ping: '[data-open="datadog"]', text: 'Check Datadog (switch to orderflow-api or inspect the N+1 slow trace warning) and review src/order_report.py.' },
+        { ping: '[data-open="supabase"]', text: 'Open Supabase Studio. Use the preloaded WITH ranked_orders CTE template.' },
+        { text: 'Finish the query with SELECT order_id, user_id, status FROM ranked_orders WHERE rn = 1; and press Ctrl+Enter.' }
+      ],
+      defense: [
+        { q: 'Why did replacing the Python loop with a single WITH + ROW_NUMBER() query cut latency from 3,840 ms to ~14 ms?', options: ['Eliminated 100 separate network round-trips (N+1) and let the database rank and filter all rows in one set-based execution.', 'CTE queries disable database security checks.', 'Window functions skip reading the orders table.'], answer: 0, wrong: ['', 'CTEs follow standard permissions; the speedup comes from eliminating N+1 round-trips.', 'The database still reads orders efficiently in one pass rather than N separate round-trips.'], explain: 'Set-based SQL eliminates N+1 round-trip latency and scales cleanly.' },
+        { q: 'Why wrap ROW_NUMBER() inside a CTE (WITH ranked_orders AS ...) before filtering WHERE rn = 1?', options: ['Standard SQL evaluates WHERE before window functions, so a CTE lets the outer query filter on the computed rn column.', 'ROW_NUMBER() can only run inside a CTE, never in a plain SELECT.', 'CTEs automatically create permanent database tables.'], answer: 0, wrong: ['', 'ROW_NUMBER() runs in plain SELECTs, but you cannot reference its alias directly in the same query\'s WHERE clause.', 'CTEs exist only for the duration of that single statement.'], explain: 'CTEs make window-function filtering clean, readable, and standard across Postgres/SQL dialects.' }
+      ]
+    }
+  ];
+
+  const CLARIFY = {
+    3: {
+      prompt: 'Ask Support before touching SQL:',
+      options: [
+        { label: '"Confirm exact customer email & subscription status?"', good: true, reply: `✓ Support: "${V.user.email}, Pro (active). Please unlock only their row."` },
+        { label: '"Unlock all locked users right now?"', good: false, reply: '✗ Sam: "Never broaden prod scope—other accounts may be locked for fraud."' }
+      ]
+    },
+    5: {
+      prompt: 'Ask On-Call before touching staging:',
+      options: [
+        { label: '"Did the push change DNS/ports or auth/validation?"', good: true, reply: '✓ Leo: "Updated API validation & staging token (see .env.example). Verify DNS/TCP first."' },
+        { label: '"Restart staging 3 times first?"', good: false, reply: '✗ Sam: "Blind restarts erase live clues and won\'t fix auth/schema bugs."' }
+      ]
+    },
+    12: {
+      prompt: 'Customer asks for an immediate update on the duplicate charge:',
+      options: [
+        { label: '"Acknowledge the duplicate charge, share we are reproducing with request IDs, and confirm refund/fix once verified."', good: true, reply: '✓ Maya: "Clear, calm, and honest — no premature promises, and engineering gets the exact request_id."' },
+        { label: '"Tell the customer it is probably their bank\'s fault without checking logs."', good: false, reply: '✗ Sam: "Never blame the customer or guess before verifying logs and reproducing the bug."' }
+      ]
+    }
+  };
+
+  const RUNBOOK_DOCS = [
+    { id: 'api', title: '1. API & Status Codes', tags: '401 403 422 500 json idor auth', body: '<h4>HTTP &amp; Security Standards</h4><ul><li><b>401 Unauthorized:</b> Missing/invalid login token.</li><li><b>403 Forbidden:</b> Logged in, but not owner of resource (prevents IDOR).</li><li><b>422 Unprocessable:</b> Invalid JSON or schema type/key (never return 500 for client input).</li><li><b>Identifiers:</b> Keep ZIP codes (<code>"02139"</code>) as strings to preserve leading zeros.</li></ul>' },
+    { id: 'sql', title: '2. SQL Hotfix Policy', tags: 'select join where update begin rollback null', body: '<h4>Safe Production Writes</h4><ul><li>Preview targets with <code>SELECT ... JOIN ... WHERE</code> first.</li><li>Always scope <code>UPDATE</code> with a unique primary key (<code>WHERE id = 42</code>).</li><li>Test dry-runs with <code>BEGIN; ... ROLLBACK;</code> and check missing values with <code>IS NULL</code>.</li></ul>' },
+    { id: 'git', title: '3. Git & AI PR Review', tags: 'branch revert reset mutable none pytest diff', body: '<h4>Branching, AI Audits &amp; Rollbacks</h4><ul><li>Work on feature branches (<code>git switch -c fix/...</code>), never directly on <code>main</code>.</li><li>Audit AI diffs line-by-line and check whether AI-written tests actually test edge cases (like 2 independent calls).</li><li>Rollback bad commits on shared <code>main</code> with <code>git revert &lt;sha&gt;</code>, never <code>git reset --hard</code>.</li></ul>' },
+    { id: 'ops', title: '4. Docker & Triage', tags: 'docker compose 8081 8080 service_token nslookup tcp p1', body: '<h4>Runtime &amp; On-Call</h4><ul><li>Compose ports map <code>HOST:CONTAINER</code>; change only host port when busy.</li><li>Both mapping (<code>KEY: val</code>) and list (<code>- KEY=val</code>) env forms are valid.</li><li>Triage P1 revenue outages before P3 cosmetic noise; isolate DNS → TCP → HTTP logs.</li></ul>' },
+    { id: 'web', title: '5. DevTools & CORS', tags: 'cors devtools f12 console network 404 html json origin', body: '<h4>Browser Debugging &amp; CORS</h4><ul><li><b>CORS:</b> Enforced by web browsers, NOT Postman. Backend <code>ALLOWED_ORIGINS</code> must include the exact frontend origin (protocol + host + port).</li><li><b>Unexpected token "&lt;":</b> Usually means a URL typo returned an HTML 404/500 page instead of JSON. Always inspect Network → Response.</li></ul>' },
+    { id: 'ci', title: '6. Secrets, Packages & CI', tags: 'gitignore env secret rotate typosquat requirements github actions ci yaml', body: '<h4>Security Hygiene &amp; CI/CD</h4><ul><li>Add <code>.env</code> to <code>.gitignore</code>; if a real key is ever pushed, <b>rotate it immediately</b> (Git history keeps past commits).</li><li>Verify AI-suggested package names in <code>requirements.txt</code> to avoid typosquatting.</li><li>CI runners start blank: always declare <code>pip install -r requirements.txt</code> and safe dummy test <code>env:</code> vars in <code>ci.yml</code>.</li></ul>' },
+    { id: 'sqli', title: '7. SQLi, Idempotency & 429', tags: 'sqli injection parameterized idempotency double charge 429 retry-after support', body: '<h4>AppSec &amp; API Reliability</h4><ul><li><b>SQL Injection:</b> Never interpolate user input into SQL strings; always use parameterized queries (<code>%s</code> or <code>?</code>).</li><li><b>Idempotency:</b> Require an <code>Idempotency-Key</code> on payment/write endpoints so network retries replay the first receipt instead of charging twice.</li><li><b>429 Rate Limits:</b> Honor <code>Retry-After</code> with exponential backoff; never retry in tight loops.</li></ul>' },
+    { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' }
+  ];
+
+  const DRILLS = [
+    ['API · Types', 'Log: customer.id expected integer; payload has {"customer":{"id":"42"}}. Fix?', ['Send 42 without quotes', 'Rename id to name', 'Restart API'], 0, 'JSON quotes make a string; 42 without quotes is a number.', 'Plain English: In JSON data, quotes ("42") mean text. Removing quotes (42) makes it a real number (integer).'],
+    ['API · 401 vs 403', 'Maya is logged in with a valid token but requests Leo\'s private order. Status?', ['401 Unauthorized', '403 Forbidden', '200 OK'], 1, '401 = unauthenticated; 403 = authenticated but forbidden (IDOR protection).', 'Plain English: 401 means "Who are you? Sign in." 403 means "I know who you are, but you cannot open someone else\'s record."'],
+    ['SQL · NULL', 'Find rows where deleted_at is missing:', ['deleted_at = NULL', 'deleted_at IS NULL', 'deleted_at = 0'], 1, 'SQL requires IS NULL to match NULL values.', 'Plain English: In SQL databases, NULL means "blank / unknown" — not zero. You must check blanks using IS NULL, never = NULL.'],
+    ['Python · Default', 'Why does def f(x, acc=[]): leak state?', ['Default list is created once at def time', 'Python lists are always global', 'append() mutates bytecode'], 0, 'Use acc=None and initialize inside the function.', 'Plain English: Putting an empty list [] in a Python function\'s header creates ONE shared basket reused by every future call.'],
+    ['Git · Rollback', 'Safest way to undo a bad commit already pushed to shared main?', ['git reset --hard HEAD~1 && push -f', 'git revert <commit>', 'Delete the repo'], 1, 'git revert adds an auditable undo commit without rewriting shared history.', 'Plain English: git revert writes a new "undo" entry (safe for teams); git reset --hard rips pages out of shared history.'],
+    ['Docker · Ports', 'Host 8080 is busy; app listens on 8080 inside container. Mapping?', ['8080:8081', '8081:8080', '8080:8080'], 1, 'Compose maps HOST:CONTAINER.', 'Plain English: Docker ports are always OUTSIDE(your laptop) : INSIDE(the app container). Only change the left side when busy.']
+  ];
+
+  const HANDSON_DRILLS = [
+    { title: 'Fix 1 · JSON Integer & ZIP String', plainTip: 'Plain English: Bare digits (88) are numbers. Quotes ("02139") keep text intact so leading zeros don\'t get erased.', prompt: 'Make id an integer (88) and zip a 5-digit string preserving leading zero "02139":', starter: '{\n  "customer": {\n    "id": "88",\n    "zip": 2139\n  }\n}', check: s => { try { const c = JSON.parse(s).customer; if (!Number.isInteger(c?.id)) return { ok: false, msg: '✗ customer.id must be an integer without quotes.' }; if (c?.zip !== '02139') return { ok: false, msg: '✗ customer.zip must be string "02139".' }; return { ok: true, msg: '✓ Clean! Integer id and string ZIP preserved.' }; } catch (e) { return { ok: false, msg: '✗ Invalid JSON: ' + e.message }; } } },
+    { title: 'Fix 2 · SQL IS NULL', plainTip: 'Plain English: In SQL, NULL means "empty/unknown". Comparing "= NULL" never matches — replace it with "IS NULL".', prompt: 'Fix the query to find users where deleted_at is NULL:', starter: 'SELECT id, email FROM users WHERE deleted_at = NULL;', check: s => /\bdeleted_at\s+is\s+null\b/i.test(s) && !/=\s*null/i.test(s) ? { ok: true, msg: '✓ Correct! IS NULL checks for missing SQL values.' } : { ok: false, msg: '✗ Replace = NULL with IS NULL.' } },
+    { title: 'Fix 3 · Python Mutable Default', plainTip: 'Plain English: Change "tags=[]" to "tags=None", then inside the function write "if tags is None: tags = []" so every call gets a fresh list.', prompt: 'Prevent shared state across calls to append_tag:', starter: 'def append_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags', check: s => /tags\s*=\s*None/.test(s) && /if\s+tags\s+is\s+None/.test(s) ? { ok: true, msg: '✓ Fixed! Fresh list per omitted call.' } : { ok: false, msg: '✗ Default tags=None and initialize tags = [] inside.' } },
+    { title: 'Fix 4 · Docker Port Mapping', plainTip: 'Plain English: Docker ports read LEFT(your laptop):RIGHT(container). Change only the left number to 3001.', prompt: 'Host 3000 is busy; container listens on 3000. Map host 3001:', starter: 'ports:\n  - "3000:3000"', check: s => /["']?3001:3000["']?/.test(s) ? { ok: true, msg: '✓ Right! Host 3001 -> container 3000.' } : { ok: false, msg: '✗ Use HOST:CONTAINER format: "3001:3000".' } }
+  ];
+

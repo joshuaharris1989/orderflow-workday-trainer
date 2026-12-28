@@ -1,0 +1,175 @@
+  /* =========================================================================
+   * 8. SWITCHING, EVENTS, CLOCK & INIT
+   * ========================================================================= */
+  function switchMission(idx, showConcept) {
+    S.mission = Math.max(0, Math.min(MISSIONS.length - 1, idx));
+    S.boardSel = S.mission;
+    S.incident = '';
+    if (S.mission === 1) S.vscFile = 'docker-compose.yml';
+    else if (S.mission === 4) { S.vscFile = 'src/cart.py'; S.browser.tab = 'pr'; }
+    else if (S.mission === 6) S.vscFile = 'src/orders_get.py';
+    else if (S.mission === 8) { S.vscFile = 'src/cors_config.py'; S.browser.tab = 'web'; }
+    else if (S.mission === 9) S.vscFile = '.gitignore';
+    else if (S.mission === 10) { S.vscFile = '.github/workflows/ci.yml'; S.browser.tab = 'ci'; }
+    else if (S.mission === 11) { S.vscFile = 'src/user_search.py'; S.api.activeReq = 'sqli'; }
+    else if (S.mission === 12) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
+    else if (S.mission === 13) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
+    if (S.mission === 2) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
+    if (S.mission === 5) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
+    if (S.mission === 6) S.api.activeReq = 'security';
+    saveStorage();
+    openApp('chat');
+    renderAll();
+    if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);
+  }
+
+  function renderAll() {
+    renderRibbon();
+    renderOpenApps();
+    updateCoachmark();
+  }
+
+  $('startBtn').onclick = () => {
+    const sm = $('startMenu'); sm.hidden = !sm.hidden;
+    $('startBtn').setAttribute('aria-expanded', String(!sm.hidden));
+    if (!sm.hidden) renderStartMenu();
+  };
+  function renderPrefsPopover() {
+    const pop = $('prefsPopover');
+    pop.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Display &amp; Audio</b><button type="button" class="btn sm ghost" id="prefClose" style="padding:1px 6px">✕</button></div><div class="pref-row"><span>UI Text Size</span><div class="seg">${[['sm', 'S'], ['md', 'M'], ['lg', 'L']].map(([k, l]) => `<button type="button" class="${PREFS.uiSize === k ? 'on' : ''}" data-pui="${k}">${l}</button>`).join('')}</div></div><div class="pref-row"><span>Code &amp; Terminal</span><div class="seg">${[['sm', '12'], ['md', '13'], ['lg', '15'], ['xl', '17']].map(([k, l]) => `<button type="button" class="${PREFS.codeSize === k ? 'on' : ''}" data-pcode="${k}">${l}px</button>`).join('')}</div></div><div class="pref-row"><span>Wide Line Spacing</span><button type="button" class="btn sm" id="prefWide" aria-pressed="${PREFS.wideLines}">${PREFS.wideLines ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Volume (${Math.round(PREFS.volume * 100)}%)</span><input type="range" id="prefVol" class="vol-range" min="0" max="100" step="5" value="${Math.round(PREFS.volume * 100)}"></div><div class="pref-row"><span>UI &amp; Feedback Chimes</span><button type="button" class="btn sm" id="prefSfx" aria-pressed="${PREFS.sfx}">${PREFS.sfx ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Soft Keystroke Taps</span><button type="button" class="btn sm" id="prefKeys" aria-pressed="${PREFS.keys}">${PREFS.keys ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Quiet Focus Hum</span><button type="button" class="btn sm" id="prefAmb" aria-pressed="${PREFS.ambient}">${PREFS.ambient ? 'On' : 'Off'}</button></div><div class="row" style="justify-content:space-between;margin-top:8px"><button type="button" class="btn sm" id="prefTestBtn">Test Chime</button><span class="small muted">Ctrl+K for Quick Palette</span></div>`;
+    pop.querySelector('#prefClose').onclick = () => { pop.hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); };
+    pop.querySelectorAll('[data-pui]').forEach(b => { b.onclick = () => { PREFS.uiSize = b.dataset.pui; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); }; });
+    pop.querySelectorAll('[data-pcode]').forEach(b => { b.onclick = () => { PREFS.codeSize = b.dataset.pcode; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); }; });
+    pop.querySelector('#prefWide').onclick = () => { PREFS.wideLines = !PREFS.wideLines; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); };
+    pop.querySelector('#prefVol').oninput = e => { PREFS.volume = Number(e.target.value) / 100; savePrefs(); syncAmbientHum(); pop.querySelector('.pref-row:nth-of-type(4) span').textContent = `Volume (${e.target.value}%)`; };
+    pop.querySelector('#prefSfx').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); renderPrefsPopover(); };
+    pop.querySelector('#prefKeys').onclick = () => { PREFS.keys = !PREFS.keys; savePrefs(); renderPrefsPopover(); };
+    pop.querySelector('#prefAmb').onclick = () => { PREFS.ambient = !PREFS.ambient; savePrefs(); syncAmbientHum(); renderPrefsPopover(); };
+    pop.querySelector('#prefTestBtn').onclick = () => playChime('good');
+  }
+
+  let cmdSel = 0, cmdItems = [];
+  function getCommandEntries() {
+    const acts = [
+      { cat: 'Action', title: 'Snap Mission App Pair Side-by-Side', run: snapMissionPair },
+      { cat: 'Action', title: 'Open Interview & Outlier AI Eval Arena', run: () => { renderDrills(); $('drillsModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Open Shift Debrief & Readiness Report', run: () => { renderDebrief(); $('debriefModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Open Engineering Runbook', run: () => { renderRunbook(); $('runbookModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Display, Font Size & Audio Settings', run: () => { $('prefsPopover').hidden = false; $('prefsBtn').setAttribute('aria-expanded', 'true'); renderPrefsPopover(); } },
+      { cat: 'Action', title: 'Toggle Focus Mode', run: () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); } },
+      { cat: 'Action', title: 'Start New Randomized Shift / Reset', run: openResetModal },
+      { cat: 'Display', title: 'Increase Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.min(3, ord.indexOf(PREFS.codeSize) + 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } },
+      { cat: 'Display', title: 'Decrease Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.max(0, ord.indexOf(PREFS.codeSize) - 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } }
+    ];
+    const apps = APPS.map(a => ({ cat: 'App', title: `Open ${a.label} (${a.title})`, run: () => openApp(a.key) }));
+    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); if (i > 0 && !S.seenConcepts[i] && !S.closed[i]) showMissionBriefingCard(i); } }));
+    return [...acts, ...apps, ...tix];
+  }
+
+  function renderCmdList() {
+    const q = ($('cmdIn').value || '').trim().toLowerCase();
+    cmdItems = getCommandEntries().filter(x => !q || (x.title + ' ' + x.cat + ' ' + (x.kw || '')).toLowerCase().includes(q)).slice(0, 12);
+    cmdSel = Math.max(0, Math.min(cmdItems.length - 1, cmdSel));
+    $('cmdList').innerHTML = cmdItems.length
+      ? cmdItems.map((x, i) => `<button type="button" class="cmd-item ${i === cmdSel ? 'sel' : ''}" data-ci="${i}"><span>${esc(x.title)}</span><span class="cmd-cat">${esc(x.cat)}</span></button>`).join('')
+      : '<div class="small muted" style="padding:10px">No matching commands.</div>';
+    $('cmdList').querySelectorAll('[data-ci]').forEach(b => {
+      b.onclick = () => { const it = cmdItems[Number(b.dataset.ci)]; closeCmdPalette(); if (it) it.run(); };
+    });
+    const selEl = $('cmdList').querySelector('.cmd-item.sel');
+    if (selEl && selEl.scrollIntoView) selEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openCmdPalette() {
+    $('startMenu').hidden = true; $('prefsPopover').hidden = true;
+    $('cmdPaletteBg').classList.add('open');
+    $('cmdIn').value = ''; cmdSel = 0; renderCmdList();
+    setTimeout(() => $('cmdIn').focus(), 10);
+  }
+  function closeCmdPalette() { $('cmdPaletteBg').classList.remove('open'); }
+
+  $('cmdBtn').onclick = openCmdPalette;
+  $('cmdPaletteBg').addEventListener('pointerdown', e => { if (e.target === $('cmdPaletteBg')) closeCmdPalette(); });
+  $('cmdIn').addEventListener('input', () => { cmdSel = 0; renderCmdList(); });
+  $('cmdIn').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdSel = (cmdSel + 1) % Math.max(1, cmdItems.length); renderCmdList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cmdSel = (cmdSel - 1 + Math.max(1, cmdItems.length)) % Math.max(1, cmdItems.length); renderCmdList(); }
+    else if (e.key === 'Enter' && cmdItems[cmdSel]) { e.preventDefault(); const it = cmdItems[cmdSel]; closeCmdPalette(); it.run(); }
+  });
+
+  $('prefsBtn').onclick = () => {
+    const pop = $('prefsPopover'); pop.hidden = !pop.hidden;
+    $('prefsBtn').setAttribute('aria-expanded', String(!pop.hidden));
+    if (!pop.hidden) { $('startMenu').hidden = true; renderPrefsPopover(); }
+  };
+
+  $('desktop').addEventListener('pointerdown', () => {
+    $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
+    $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
+  });
+  $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
+  $('conceptBtn').onclick = () => showConceptPopup(S.mission);
+  $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); updateCoachmark(); };
+  $('closeTransBtn').onclick = () => $('transitionModal').classList.remove('open');
+  $('focusBtn').onclick = () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); showToast(S.focusMode ? 'Focus Mode ON' : 'Focus Mode OFF'); };
+  $('runbookBtn').onclick = () => { renderRunbook(); $('runbookModal').classList.add('open'); };
+  $('closeRbBtn').onclick = () => $('runbookModal').classList.remove('open');
+  $('drillsBtn').onclick = () => { renderDrills(); $('drillsModal').classList.add('open'); };
+  $('closeDrBtn').onclick = () => $('drillsModal').classList.remove('open');
+  $('debriefBtn').onclick = () => { renderDebrief(); $('debriefModal').classList.add('open'); };
+  $('closeDbBtn').onclick = () => $('debriefModal').classList.remove('open');
+  $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
+  function resetToShift(nextSeed) {
+    try {
+      [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
+      localStorage.setItem(SEED_KEY, String(nextSeed));
+      location.reload();
+    } catch (_) {}
+  }
+
+  function openResetModal() {
+    const nextN = SHIFT_SEED + 1;
+    const nxt = getShiftVariant(nextN);
+    $('rsBody').innerHTML = `<div class="small muted" style="margin-bottom:8px">Current run: <b style="color:#e2e8f0">${esc(V.label)}</b> · Port <code>${V.docker.port}</code> · Customer <code>${esc(V.user.email)}</code> (id ${V.user.id}) · SHA <code>${V.git.sha}</code></div><p style="margin:0 0 10px;font-size:13.5px;color:#cbd5e1">Starting a new shift clears saved ticket progress in this browser. Choose a <b>Randomized Variant Shift</b> to practice with fresh ports, env vars, customer IDs, ZIPs, commit SHAs, and payment keys — locked consistently until your next reset.</p><div class="chat-msg" style="margin-bottom:10px"><div class="small" style="color:#93c5fd;font-weight:700;margin-bottom:4px">Preview · Shift #${nextN + 1} (Fresh Values)</div><div class="small muted">Docker: <code>${nxt.docker.port}→${nxt.docker.freePort}</code> &amp; <code>${nxt.docker.env}</code> · SQL/Authz: <code>${esc(nxt.user.email)}</code> (id ${nxt.user.id}) · Staging ZIP: <code>"${nxt.stg.zip}"</code> · Git SHA: <code>${nxt.git.sha}</code> · Payment Key: <code>${nxt.pay.key}</code></div></div><div class="row" style="justify-content:space-between"><button type="button" class="btn primary" id="rsRandBtn">🎲 New Randomized Shift (Shift #${nextN + 1})</button><button type="button" class="btn sm" id="rsCanonBtn">↺ Reset to Shift #1 (Default)</button></div>`;
+    $('rsRandBtn').onclick = () => resetToShift(nextN);
+    $('rsCanonBtn').onclick = () => resetToShift(0);
+    $('resetModal').classList.add('open');
+  }
+
+  $('closeRsBtn').onclick = () => $('resetModal').classList.remove('open');
+  $('newShiftBtn').onclick = openResetModal;
+
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if ($('cmdPaletteBg').classList.contains('open')) closeCmdPalette();
+      else openCmdPalette();
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+      playKeyClick();
+    }
+    if (e.key !== 'Escape') return;
+    if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
+    if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
+    if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
+    for (const id of ['conceptModal', 'transitionModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
+      if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
+    }
+    if (!$('startMenu').hidden) { $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); }
+  });
+  document.addEventListener('click', e => {
+    if (!PREFS.sfx || e.target.id === 'soundBtn') return;
+    const t = e.target.closest('button,summary'); if (t && !t.disabled) tick();
+  }, true);
+
+  const updateClock = () => { $('tbClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · SIM'; };
+  updateClock(); setInterval(updateClock, 30000);
+  addEventListener('resize', updateCoachmark);
+
+  applyDisplayPrefs();
+  buildDesktopShell();
+  loadStorage();
+  openApp('chat');
+  renderAll();
+  if (!S.resumed && !S.seenConcepts[0]) showWelcomeStackCard();

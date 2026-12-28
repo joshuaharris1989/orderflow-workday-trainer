@@ -22,8 +22,8 @@ class TestOfflineBuild(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, f"build.py failed:\n{proc.stderr}")
         after = INDEX_HTML.read_text(encoding="utf-8")
-        self.assertGreater(len(after), 800_000, "index.html unexpectedly small")
-        self.assertIn("Three.js Authors", after)
+        self.assertGreater(len(after), 150_000, "index.html unexpectedly small")
+        self.assertLess(len(after), 600_000, "index.html unexpectedly bloated")
         self.assertTrue(after.rstrip().endswith("</html>"))
         if before:
             self.assertEqual(

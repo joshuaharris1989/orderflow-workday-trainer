@@ -1,0 +1,92 @@
+<div id="os">
+  <!-- Slim Top Shift Ribbon -->
+  <header class="ribbon">
+    <span class="ribbon-brand">ORDERFLOW</span>
+    <span class="badge info" id="ribbonTicket">#101 Setup</span>
+    <div class="step-pills" id="stepPills" aria-label="Current ticket steps"></div>
+    <div class="ribbon-right">
+      <span class="small muted">Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b></span>
+      <span class="small muted">Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
+      <button type="button" class="btn sm ghost" id="cmdBtn" title="Quick Command Palette (Ctrl+K)">Ctrl+K</button>
+      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/14</b></button>
+      <button type="button" class="btn sm" id="snapPairBtn" title="Open and snap this ticket's apps side-by-side">◫ Snap Pair</button>
+      <button type="button" class="btn sm" id="conceptBtn" title="Show 10-second concept card & spotlight">Guide</button>
+    </div>
+  </header>
+  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="14" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+
+  <!-- Windows-like Desktop -->
+  <main id="desktop" aria-label="OrderFlow simulated Windows desktop">
+    <div class="desk-grid" id="deskGrid"></div>
+    <div id="windowsHost"></div>
+  </main>
+
+  <!-- Start Menu / Ticket Switcher -->
+  <section id="startMenu" hidden aria-label="Start menu and ticket queue"></section>
+
+  <!-- Display & Audio Preferences Popover -->
+  <section id="prefsPopover" hidden aria-label="Display, font size, and audio settings"></section>
+
+  <!-- Ctrl+K Quick Command Palette -->
+  <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
+    <div id="cmdPalette">
+      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#114), or action... (↑/↓ Enter · Esc)">
+      <div id="cmdList"></div>
+    </div>
+  </div>
+
+  <!-- Windows 11-Style Bottom Taskbar -->
+  <footer class="taskbar" aria-label="Workstation taskbar">
+    <div class="tb-left">
+      <button type="button" class="tb-btn" id="startBtn" aria-expanded="false" title="Start · Tickets & Apps"><b>⊞</b><span class="tb-lbl">Start / Tickets</span></button>
+    </div>
+    <div class="tb-center" id="taskbarApps"></div>
+    <div class="tb-right">
+      <button type="button" class="btn sm ghost" id="focusBtn" aria-pressed="false" title="Focus mode: hide extra icons">Focus</button>
+      <button type="button" class="btn sm ghost" id="runbookBtn" title="OrderFlow Team Runbook">Runbook</button>
+      <button type="button" class="btn sm ghost" id="drillsBtn" title="Endless On-Call Queue, Outlier/DA AI Eval Arena, Bug Hunt &amp; Drills">Interview</button>
+      <button type="button" class="btn sm ghost" id="soundBtn" aria-pressed="true" title="Mute / unmute all sounds">🔊</button>
+      <button type="button" class="btn sm ghost" id="prefsBtn" aria-expanded="false" title="Display, Font Size & Audio Settings">⚙</button>
+      <button type="button" class="btn sm ghost" id="newShiftBtn" title="Reset local shift progress">Reset</button>
+      <div class="tb-clock" id="tbClock">11:40 · SIM</div>
+    </div>
+  </footer>
+</div>
+
+<!-- Anchored Spotlight Coachmark -->
+<aside id="coachmark" hidden aria-label="Guided step coachmark"></aside>
+
+<!-- Non-Blocking Live Desktop Welcome / Stack Chain Transition Card -->
+<aside id="stackCard" hidden aria-label="OrderFlow live stack notification"></aside>
+
+<!-- 10-Second Interactive Concept Pop-Up Modal -->
+<div class="modal-bg" id="conceptModal" role="dialog" aria-modal="true" aria-labelledby="conceptTitle">
+  <div class="modal">
+    <div class="modal-hdr"><span id="conceptTitle">Quick Concept</span><button type="button" class="btn sm" id="closeConceptBtn">Skip</button></div>
+    <div class="modal-body" id="conceptBody"></div>
+  </div>
+</div>
+
+<!-- Between-Ticket Transition Pop-Up -->
+<div class="modal-bg" id="transitionModal" role="dialog" aria-modal="true" aria-labelledby="transTitle">
+  <div class="modal">
+    <div class="modal-hdr"><span id="transTitle">Ticket Complete</span><button type="button" class="btn sm" id="closeTransBtn">Close</button></div>
+    <div class="modal-body" id="transBody"></div>
+  </div>
+</div>
+
+<!-- Runbook, Drills, Debrief Modals -->
+<div class="modal-bg" id="runbookModal" role="dialog" aria-modal="true" aria-labelledby="rbTitle">
+  <div class="modal"><div class="modal-hdr"><span id="rbTitle">OrderFlow Engineering Runbook</span><button type="button" class="btn sm" id="closeRbBtn">Close (Esc)</button></div><div class="modal-body" id="rbBody"></div></div>
+</div>
+<div class="modal-bg" id="drillsModal" role="dialog" aria-modal="true" aria-labelledby="drTitle">
+  <div class="modal" style="width:min(760px,96vw)"><div class="modal-hdr"><span id="drTitle">Practice · Endless On-Call Queue &amp; Mock Interview</span><button type="button" class="btn sm" id="closeDrBtn">Close (Esc)</button></div><div class="modal-body" id="drBody"></div></div>
+</div>
+<div class="modal-bg" id="debriefModal" role="dialog" aria-modal="true" aria-labelledby="dbTitle">
+  <div class="modal"><div class="modal-hdr"><span id="dbTitle">Shift Debrief &amp; Interview Study Sheet</span><button type="button" class="btn sm" id="closeDbBtn">Close (Esc)</button></div><div class="modal-body" id="dbBody"></div></div>
+</div>
+<div class="modal-bg" id="resetModal" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+  <div class="modal" style="width:min(490px,94vw)"><div class="modal-hdr"><span id="rsTitle">Start a New Shift</span><button type="button" class="btn sm" id="closeRsBtn">Cancel (Esc)</button></div><div class="modal-body" id="rsBody"></div></div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
