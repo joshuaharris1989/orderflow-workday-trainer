@@ -36,20 +36,20 @@
     box.className = 'viz-strip';
     const isHidden = !!vizState.hidden[mIdx];
     const titles = {
-      0: 'Visual Map · How Git Clone & Branches Work (click any node)',
-      1: `Interactive Port Map · Click to compare ${V.docker.port} vs ${V.docker.freePort}`,
-      2: `Interactive JSON Check · Click to compare "${V.api.custId}" vs ${V.api.custId}`,
-      3: 'Interactive SQL Scope · Click to preview blast radius',
-      4: 'Interactive Cart Leak · Click to test 2 shoppers',
-      5: 'Quick Reference · 3-Layer Outage Triage',
-      6: 'Quick Reference · 401 Login vs 403 Ownership Lock',
-      7: 'Quick Reference · Safe git revert vs Unsafe reset',
-      8: 'Interactive Browser Debug · Click CORS vs HTML 404 Trap',
-      9: 'Interactive Security Hygiene · Click .gitignore vs Typosquat',
-      10: 'Interactive CI Runner · Click Why Clean Runners Fail',
-      11: 'Interactive SQLi Check · Click f-string vs Parameterized %s',
-      12: 'Interactive Idempotency · Click Duplicate Charge vs Safe Replay',
-      13: 'Interactive Latency Map · Click N+1 Loop vs Single CTE Query'
+      0: 'Visual Hint · Git Clone & Feature Branches',
+      1: 'Visual Hint · Docker Port Mapping (HOST:CONTAINER)',
+      2: 'Visual Hint · JSON Types (String vs Number)',
+      3: 'Visual Hint · SQL SELECT vs UPDATE Blast Radius',
+      4: 'Visual Hint · Python Mutable Default Leak',
+      5: 'Visual Hint · 3-Layer Outage Triage',
+      6: 'Visual Hint · 401 Authentication vs 403 Ownership',
+      7: 'Visual Hint · Safe git revert vs git reset --hard',
+      8: 'Visual Hint · Browser CORS vs HTML 404 Trap',
+      9: 'Visual Hint · .gitignore & Dependency Hygiene',
+      10: 'Visual Hint · Why Clean CI Runners Fail',
+      11: 'Visual Hint · SQL String Interpolation vs Parameters',
+      12: 'Visual Hint · Idempotency Keys & Safe Replay',
+      13: 'Visual Hint · N+1 Loop vs Single Set-Based Query'
     };
     const render = () => {
       if (vizState.hidden[mIdx]) {
@@ -584,8 +584,10 @@
   function renderDocker() {
     const host = $('body-docker'), dk = S.docker, up = dk.status === 'Running';
     host.innerHTML = `<div class="dk-shell"><div class="dk-nav"><div class="dk-nav-item active">▣ Containers</div><div class="dk-nav-item">◫ Images</div><div class="dk-nav-item">▤ Volumes</div><div class="dk-nav-item">⚙ Builds</div></div><div class="dk-main"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Containers</b><span class="badge ${up ? 'good' : 'bad'}">Engine: ${up ? 'Healthy' : 'Attention needed'}</span></div><table class="dk-tbl" data-tour="dk-table"><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Port(s)</th><th>Actions</th></tr></thead><tbody><tr><td><span class="dot ${up ? 'good' : 'bad'}"></span> <b>orderflow-api</b></td><td class="small muted">local/orderflow-api</td><td><span class="badge ${up ? 'good' : 'bad'}">${esc(dk.status)}</span></td><td><code>${esc(dk.port)}</code></td><td><button type="button" class="btn primary sm" id="dkEditBtn" data-tour="dk-edit">Edit Compose →</button></td></tr><tr><td><span class="dot good"></span> <span class="muted">orderflow-db</span></td><td class="small muted">postgres:16-sim</td><td><span class="badge good">Running</span></td><td><code>5432:5432</code></td><td><span class="small muted">Healthy</span></td></tr></tbody></table><div class="subtabs" style="margin-bottom:8px"><button type="button" class="subtab ${dk.tab === 'logs' ? 'active' : ''}" data-dkt="logs">Logs</button><button type="button" class="subtab ${dk.tab === 'env' ? 'active' : ''}" data-dkt="env">Environment</button><button type="button" class="subtab ${dk.tab === 'inspect' ? 'active' : ''}" data-dkt="inspect">Health</button></div><pre class="term-out" data-tour="dk-logs" style="height:200px;border:1px solid #2b3746;border-radius:6px">${esc(dk.tab === 'logs' ? dk.logs : dk.tab === 'env' ? (up ? `NODE_ENV=production\n${V.docker.env}=******** (set)` : `NODE_ENV=production\n${V.docker.env}=<missing — required!>`) : `Port: ${dk.port}\nInternal: 0.0.0.0:${V.docker.port}\nHealth: ${dk.health}`)}</pre></div></div>`;
-    host.querySelector('#dkEditBtn').onclick = () => { S.vscFile = 'docker-compose.yml'; openApp('vscode', 'right'); };
-    host.querySelectorAll('[data-dkt]').forEach(b => { b.onclick = () => { dk.tab = b.dataset.dkt; renderDocker(); }; });
+    host.querySelector('#dkEditBtn').onclick = () => { S.seenLogs.docker = true; S.vscFile = 'docker-compose.yml'; saveStorage(); openApp('vscode', 'right'); renderRibbon(); };
+    host.querySelectorAll('[data-dkt]').forEach(b => { b.onclick = () => { S.seenLogs.docker = true; dk.tab = b.dataset.dkt; saveStorage(); renderDocker(); renderRibbon(); }; });
+    const dkLogs = host.querySelector('[data-tour="dk-logs"]');
+    if (dkLogs) dkLogs.onclick = () => { if (!S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); renderRibbon(); } };
   }
 
   // --- APP 4: AUTHENTIC POSTMAN v11 (Local #103, Staging #106, Security #107, SQLi #112, Payments #113) ---
@@ -780,6 +782,7 @@
         if (e.target.dataset.hk !== undefined) hdrs[Number(e.target.dataset.hk)].k = e.target.value;
         if (e.target.dataset.hv !== undefined) hdrs[Number(e.target.dataset.hv)].v = e.target.value;
         saveStorage();
+        renderRibbon();
       });
     }
     main.querySelectorAll('[data-pst]').forEach(b => { b.onclick = () => { st.subtab = b.dataset.pst; renderPostman(); }; });
@@ -1012,7 +1015,7 @@
     }
     if (pr.ghNotice) slot.innerHTML += `<div class="fb ${pr.ghNotice.startsWith('✓') ? 'fb-good' : pr.ghNotice.startsWith('✗') ? 'fb-bad' : ''}">${esc(pr.ghNotice)}</div>`;
 
-    host.querySelectorAll('[data-ght]').forEach(b => { b.onclick = () => { pr.ghTab = b.dataset.ght; if (pr.ghTab === 'Files changed') pr.seenDiff = true; pr.ghNotice = ''; renderGitHub(); }; });
+    host.querySelectorAll('[data-ght]').forEach(b => { b.onclick = () => { pr.ghTab = b.dataset.ght; if (pr.ghTab === 'Files changed') { pr.seenDiff = true; saveStorage(); } pr.ghNotice = ''; renderGitHub(); renderRibbon(); }; });
     host.querySelectorAll('[data-gha]').forEach(b => {
       b.onclick = () => {
         const a = b.dataset.gha;

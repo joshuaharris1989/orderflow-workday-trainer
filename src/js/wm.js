@@ -212,7 +212,6 @@
     else if (snap === 'right') { w.classList.remove('maximized', 'snap-left'); w.classList.add('snap-right'); }
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
-    if (key === 'docker' && !S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); }
     if (!$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
@@ -569,32 +568,111 @@
         onCta: () => showConceptPopup(m)
       };
     }
-    // Granular 1-action-at-a-time What & Why for #101 (never clump git clone + cd orderflow!)
-    if (m === 0) {
-      if (WM.wins.vscode.hidden) {
-        return { cls: '', tag: 'STEP 1/4 · #101', text: 'Open VS Code to download ("clone") the OrderFlow repository to your workstation.', cta: 'Open VS Code →', onCta: () => openMissionWorkspace(0) };
-      }
-      if (!S.repo.cloned) {
-        return { cls: '', tag: 'STEP 1/4 · CLONE', text: 'In the bottom terminal, run git clone https://git.local/team/orderflow.git (or press Tab ↹ + Enter) to download the team codebase.', cta: 'Playbook', onCta: () => showConceptPopup(0) };
-      }
-      if (!S.repo.inDir) {
-        return { cls: '', tag: 'STEP 2/4 · ENTER FOLDER', text: 'You downloaded the orderflow/ folder — now run cd orderflow to step inside it so Git knows which project you are working in.', cta: 'Playbook', onCta: () => showConceptPopup(0) };
-      }
-      if (S.repo.branch === 'main') {
-        return { cls: '', tag: 'STEP 3/4 · SAFE BRANCH', text: `Never edit shared main directly — run git switch -c ${V.branch} to create your own isolated working branch.`, cta: 'Playbook', onCta: () => showConceptPopup(0) };
-      }
-      return { cls: '', tag: 'STEP 4/4 · CHECK STATUS', text: `Run git status to confirm you are on branch ${S.repo.branch} with a clean working tree.`, cta: 'Playbook', onCta: () => showConceptPopup(0) };
-    }
-    const pb = getPlaybook(m);
-    const curStep = pb.steps.find(st => !st.done) || pb.steps[pb.steps.length - 1];
+    // Granular 1-action-at-a-time What & Why across ALL 14 tickets (#101-#114)!
     const targetApp = nextTargetAppKey();
     const appMeta = targetApp ? APPS.find(a => a.key === targetApp) : null;
-    return {
-      cls: '', tag: `NEXT · ${mis.code}`,
-      text: curStep.lbl,
-      cta: appMeta ? `Open ${appMeta.label} →` : 'Playbook',
-      onCta: () => { if (appMeta) openApp(appMeta.key); else showConceptPopup(m); }
-    };
+    const stepObj = (tag, text, ctaOverride, onCtaOverride) => ({
+      cls: '',
+      tag,
+      text,
+      cta: ctaOverride !== undefined ? ctaOverride : (appMeta ? `Open ${appMeta.label} →` : 'Playbook'),
+      onCta: onCtaOverride || (() => { if (appMeta) openApp(appMeta.key); else showConceptPopup(m); })
+    });
+
+    if (m === 0) {
+      if (WM.wins.vscode.hidden) return stepObj('STEP 1/4 · #101', 'Open VS Code to download ("clone") the OrderFlow repository to your workstation.', 'Open VS Code →', () => openMissionWorkspace(0));
+      if (!S.repo.cloned) return stepObj('STEP 1/4 · CLONE', 'In the bottom terminal, run git clone https://git.local/team/orderflow.git (or press Tab ↹ + Enter) to download the team codebase.');
+      if (!S.repo.inDir) return stepObj('STEP 2/4 · ENTER FOLDER', 'You downloaded the orderflow/ folder — now run cd orderflow to step inside it so Git knows which project you are working in.');
+      if (S.repo.branch === 'main') return stepObj('STEP 3/4 · SAFE BRANCH', `Never edit shared main directly — run git switch -c ${V.branch} to create your own isolated working branch.`);
+      return stepObj('STEP 4/4 · CHECK STATUS', `Run git status to confirm you are on branch ${S.repo.branch} with a clean working tree.`);
+    }
+    if (m === 1) {
+      if (!S.seenLogs.docker) return stepObj('STEP 1/4 · READ LOGS', 'Docker Desktop (left): Read the 2 startup errors in Logs, then click Edit Compose → to open docker-compose.yml in VS Code.');
+      const dkRes = evalCompose(S.drafts.compose);
+      const portBad = dkRes.reasons.some(r => /port/i.test(r));
+      const envBad = dkRes.reasons.some(r => new RegExp(V.docker.env, 'i').test(r));
+      if (portBad) return stepObj('STEP 2/4 · FIX PORT', `VS Code (docker-compose.yml): Host port ${V.docker.port} is busy — remap the left HOST port while keeping container port :${V.docker.port} on the right.`);
+      if (envBad) return stepObj('STEP 3/4 · ADD ENV VAR', `Port mapping looks good! Now add a non-empty ${V.docker.env} under api-service.environment: so the server can start.`);
+      return stepObj('STEP 4/4 · REBUILD', 'Both port and env var are ready — click Rebuild & Up (Docker) in VS Code to boot orderflow-api and verify it turns Healthy.');
+    }
+    if (m === 2) {
+      if (!S.seenLogs.datadog) return stepObj('STEP 1/3 · READ ERROR LOG', 'Datadog (left): Click the red 422 ERROR log row to inspect the exact 2 JSON fields failing validation.');
+      let jsonOk = false;
+      try { const d = JSON.parse(S.drafts.apiBody); jsonOk = Number.isInteger(d?.customer?.id) && typeof d?.customer?.email === 'string' && !!d.customer.email.trim(); } catch (_) {}
+      if (!jsonOk) return stepObj('STEP 2/3 · FIX JSON BODY', 'Postman (right): Edit the preloaded failing checkout JSON in Body to fix both fields flagged in Datadog.');
+      return stepObj('STEP 3/3 · SEND REQUEST', 'JSON looks valid! Click Send (or Ctrl+Enter) in Postman to verify 200 OK and write the order to public.orders.');
+    }
+    if (m === 3) {
+      if (!S.sql.foundMaya) return stepObj('STEP 1/2 · PREVIEW WITH SELECT', `Supabase Studio: Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to verify their exact primary key id.`);
+      return stepObj('STEP 2/2 · SCOPED UPDATE', `${V.user.name} is verified (id = ${V.user.id}). Now run a primary-key scoped UPDATE users SET locked = false WHERE ... and click ▶ Run so only 1 row changes.`);
+    }
+    if (m === 4) {
+      const pyRes = evalPython(S.drafts.python, S.drafts.testCart);
+      const testedOk = S.pr.pytestPassed && S.pr.testedCode === S.drafts.python && S.pr.testedTestCode === S.drafts.testCart;
+      const synced = S.pr.pushed === S.drafts.python;
+      if (!S.pr.seenDiff) return stepObj('STEP 1/7 · AUDIT DIFF', 'Browser -> GitHub PR #184 (left): Click Files changed to inspect the AI diff and spot the conflict markers & bug.');
+      if (!pyRes.has2) return stepObj('STEP 2/7 · STRENGTHEN TEST', 'VS Code (right): Open tests/test_cart.py and add a 2nd independent add_item(...) assertion so tests can catch state leaks.');
+      if (!testedOk) return stepObj('STEP 3/7 · FIX & RUN PYTEST', 'VS Code (right): Open src/cart.py, remove conflict markers & mutable items=[], then click Run Pytest (expect 4/4 pass).');
+      if (!synced) return stepObj('STEP 4/7 · PUSH EDIT', 'GitHub PR #184 (left) -> Files changed: Click Push local edit so the PR reflects your exact tested revision.');
+      if (S.pr.review !== 'approved') return stepObj('STEP 5/7 · APPROVE PR', '4/4 checks match your pushed code! Click Approve in GitHub -> Files changed.');
+      if (!S.pr.merged) return stepObj('STEP 6/7 · MERGE PR', 'Switch to GitHub -> Conversation and click Merge pull request (then Confirm merge) to land the fix on main.');
+      return stepObj('STEP 7/7 · DEPLOY', 'PR #184 is merged! Back in VS Code (right), click Deploy PR to ship the verified revision.');
+    }
+    if (m === 5) {
+      if (!S.oncall.diagDone.dns) return stepObj('STEP 1/4 · CHECK DNS', 'Terminal (left): Run nslookup staging.orderflow.local first to verify DNS resolves before blaming the app.');
+      if (!S.oncall.diagDone.tcp) return stepObj('STEP 2/4 · CHECK TCP PORT', `DNS works! Run Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort} to verify the port (and cat .env.example for the staging token).`);
+      const stgAuth = (S.drafts.oncallHeaders.find(h => h.k.trim().toLowerCase() === 'authorization')?.v || '').trim();
+      if (stgAuth !== `Bearer ${V.stg.token}`) return stepObj('STEP 3/4 · SET AUTH HEADER', 'Network is up! In Postman (right) -> Headers, set Authorization to Bearer <STAGING_API_TOKEN> from .env.example.');
+      return stepObj('STEP 4/4 · FIX ZIP & SEND', 'In Postman (right) -> Body, ensure shipping.zip is a quoted 5-digit string (preserving leading zeros), then click Send for 200 OK.');
+    }
+    if (m === 6) {
+      if (!S.authz.reproSeen) return stepObj('STEP 1/4 · REPRODUCE LEAK', `Postman (left): Click Send as ${V.user.name} to reproduce the 200 OK IDOR leak on ${V.owner.name}'s private order #${V.authz.orderId}.`);
+      if (!evalAuthz(S.drafts.authzCode).ok) return stepObj('STEP 2/4 · ADD 403 GUARD', 'VS Code (right, src/orders_get.py): Return 403 Forbidden whenever the order\'s user_id does not match the logged-in user\'s id.');
+      if (!S.authz.mayaBlocked) return stepObj('STEP 3/4 · VERIFY BLOCK (403)', `Guard looks ready! In Postman (left), click Send as ${V.user.name} to confirm unauthorized access now returns 403 Forbidden.`);
+      return stepObj('STEP 4/4 · VERIFY OWNER (200)', `${V.user.name} is blocked! Switch Caller to ${V.owner.name} and click Send to confirm the real owner still receives 200 OK.`);
+    }
+    if (m === 7) {
+      if (S.triage.pickedAlert !== 'p1') return stepObj('STEP 1/4 · TRIAGE P1', 'TeamChat (left): Prioritize the customer-blocking P1 checkout 500 outage over the cosmetic P3 favicon 404.');
+      if (!S.triage.inspectedLog) return stepObj('STEP 2/4 · INSPECT GIT LOG', 'Terminal (right): Run git log --oneline to identify the bad commit deployed right before checkout broke.');
+      if (!S.triage.reverted) return stepObj('STEP 3/4 · SAFE REVERT', `Undo commit ${V.git.sha} safely on shared main with git revert ${V.git.sha} (never git reset --hard).`);
+      return stepObj('STEP 4/4 · VERIFY PROD', 'Revert committed! Click Verify Prod Checkout (top right of Terminal) to confirm live POST /orders returns 200 OK.');
+    }
+    if (m === 8) {
+      if (!S.browser.webAttempted) return stepObj('STEP 1/4 · REPRODUCE IN BROWSER', 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console & Network.');
+      const cw = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
+      if (!cw.corsOk) return stepObj('STEP 2/4 · ALLOW ORIGIN (CORS)', 'VS Code (right): Open src/cors_config.py and allow the frontend web origin (http://shop.orderflow.local:3000) so Chrome stops blocking requests.');
+      if (!cw.pathOk) return stepObj('STEP 3/4 · FIX URL TYPO', 'CORS is fixed! Now open web/checkout.js in VS Code and fix the mistyped endpoint path returning an HTML 404 page.');
+      return stepObj('STEP 4/4 · RE-TEST CHECKOUT', 'Both files are fixed! Click Place Test Order in Browser (left) to verify 200 OK JSON.');
+    }
+    if (m === 9) {
+      if (!S.secrets.checkedGit) return stepObj('STEP 1/5 · CHECK GIT STATUS', 'Terminal (right): Run git status to see the untracked secret file (.env) about to be committed.');
+      if (!S.secrets.checkedPip) return stepObj('STEP 2/5 · AUDIT PACKAGES', 'Terminal (right): Run pip check to spot the AI-hallucinated typosquatted package in requirements.txt.');
+      const sp = evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements);
+      if (!sp.envIgnored) return stepObj('STEP 3/5 · IGNORE .ENV', 'VS Code (left): Open .gitignore and add .env so local credentials are never tracked by Git.');
+      if (!sp.pkgOk) return stepObj('STEP 4/5 · FIX TYPOSQUAT', 'VS Code (left): Open requirements.txt and fix the misspelled dependency name.');
+      return stepObj('STEP 5/5 · VERIFY HYGIENE', 'Both files are clean! Click Verify Pre-Push Hygiene in Terminal (right) to pass the security audit.');
+    }
+    if (m === 10) {
+      const ci = evalCIYaml(S.drafts.ciYaml);
+      if (S.browser.ciRuns === 0 && !ci.hasInstallBeforeTest && !ci.hasToken) return stepObj('STEP 1/4 · INSPECT CI RUN', 'Browser -> Actions CI (left): Read the failed step logs (or click ▶ Re-run CI Pipeline) to see what is missing on the clean Linux runner.');
+      if (!ci.hasInstallBeforeTest) return stepObj('STEP 2/4 · INSTALL DEPS', 'VS Code (right, .github/workflows/ci.yml): Add a step installing requirements.txt before pytest runs.');
+      if (!ci.hasToken) return stepObj('STEP 3/4 · SET TEST ENV', `Deps install cleanly! Now provide a safe dummy ${V.docker.env} under env: for the job or pytest step (never a real prod secret).`);
+      return stepObj('STEP 4/4 · RE-RUN CI', 'Workflow looks solid! Click ▶ Re-run GitHub Actions CI to confirm all 4 pipeline steps turn green.');
+    }
+    if (m === 11) {
+      if (!S.sqli.reproSeen) return stepObj('STEP 1/4 · REPRODUCE BREACH', 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows dump.');
+      if (!evalSqli(S.drafts.sqliCode).ok) return stepObj('STEP 2/4 · PARAMETERIZE SQL', 'VS Code (right, src/user_search.py): Replace string interpolation with a parameterized cursor.execute(...) query.');
+      if (!S.sqli.attackSafe) return stepObj('STEP 3/4 · VERIFY ATTACK BLOCKED', 'Patch ready! In Postman (left), click Send with \' OR \'1\'=\'1 again to confirm 0 rows leak.');
+      return stepObj('STEP 4/4 · VERIFY NORMAL USER', `Attack blocked! Click Normal User (${V.user.email}) and Send to confirm normal lookups still return 1 row.`);
+    }
+    if (m === 12) {
+      if (!S.pay.reproDup) return stepObj('STEP 1/4 · REPRODUCE DOUBLE-CHARGE', 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce a duplicate charge (and try Simulate Burst 429).');
+      if (!evalIdempotency(S.drafts.payCode).ok) return stepObj('STEP 2/4 · CACHE BY KEY', 'VS Code (right, src/payments.py): Check PROCESSED_KEYS before creating a new charge, and store the first receipt by key.');
+      if (S.pay.count < 1) return stepObj('STEP 3/4 · SEND FIRST CHARGE', 'Patch ready! In Postman (left), click Send Payment once to create and cache the initial receipt.');
+      return stepObj('STEP 4/4 · VERIFY REPLAY', 'Click Send Payment a 2nd time with the same Idempotency-Key to confirm idempotent replay (0 duplicate charges).');
+    }
+    if (!S.seenLogs.perf) return stepObj('STEP 1/2 · INSPECT N+1 TRACE', 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to see why the Python report loop is slow.');
+    return stepObj('STEP 2/2 · WRITE 1 SET-BASED QUERY', 'Supabase Studio (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then click ▶ Run.');
   }
 
   function renderMissionBar() {
@@ -621,7 +699,7 @@
       { lbl: '4. Close', done: cl }
     ];
     if (m === 1) return [
-      { lbl: '1. Docker Logs', done: S.seenLogs.docker || !WM.wins.docker.hidden || S.verified[1] },
+      { lbl: '1. Docker Logs', done: S.seenLogs.docker || S.verified[1] },
       { lbl: '2. Fix & Rebuild', done: S.verified[1] },
       { lbl: '3. Defend', done: S.verified[1] && def },
       { lbl: '4. Close', done: cl }
