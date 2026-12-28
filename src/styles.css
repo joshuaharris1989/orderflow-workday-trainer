@@ -128,6 +128,7 @@ pre,textarea,input,.selectable{user-select:text}
 .win-ctrls button[data-wact="close"]:hover{background:#c42b1c;color:#fff}
 .win-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;container-type:inline-size;container-name:winbody}
 .win-rz{position:absolute;z-index:8;background:transparent}
+.win-rz-n{top:0;left:12px;right:12px;height:6px;cursor:ns-resize}
 .win-rz-w{top:36px;left:0;width:6px;bottom:12px;cursor:ew-resize}
 .win-rz-e{top:36px;right:0;width:6px;bottom:12px;cursor:ew-resize}
 .win-rz-s{left:12px;right:12px;bottom:0;height:6px;cursor:ns-resize}
@@ -339,7 +340,7 @@ textarea.handoff{width:100%;min-height:60px;resize:vertical;background:#0a111d;b
 .alert-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:10px}
 .alert-card{background:#0b111c;border:1px solid #2a3a52;border-radius:8px;padding:9px 11px}
 .alert-card.p1{border-color:#e11d48}.alert-card.picked{box-shadow:0 0 0 2px #60a5fa}
-.toast{position:fixed;left:50%;top:44px;z-index:950;padding:8px 14px;border-radius:8px;background:#0a2518;border:1px solid #22c55e;color:#bbf7d0;font-size:13px;font-weight:600;box-shadow:0 12px 32px #000a;opacity:0;transform:translate(-50%,-8px);pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:58px;z-index:950;padding:8px 14px;border-radius:8px;background:#0a2518;border:1px solid #22c55e;color:#bbf7d0;font-size:13px;font-weight:600;box-shadow:0 12px 32px #000a;opacity:0;transform:translate(-50%,8px);pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .desk-icon.locked-app,.tb-btn.locked-app{display:none!important}
 @keyframes popIn{0%{transform:scale(.82);opacity:0}100%{transform:scale(1);opacity:1}}
@@ -470,6 +471,15 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
 @keyframes sparkFly{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--tx),var(--ty)) scale(.2);opacity:0}}
 @media(prefers-reduced-motion:reduce){.spark,.spotlight-target{animation:none!important}}
 
+#drillsModal .subtabs{gap:2px}
+#drillsModal .subtab{padding:5px 8px;font-size:12px;white-space:nowrap}
+@media(max-width:1180px){
+  .ribbon{gap:6px;padding:0 8px}
+  .step-pills{gap:3px}
+  .step-pill{padding:2px 6px;font-size:11px}
+  .ribbon-right{gap:5px}
+  .ribbon-right .small{display:none}
+}
 @media(max-width:1420px){
   .tb-center .tb-btn .tb-lbl{display:none}
 }

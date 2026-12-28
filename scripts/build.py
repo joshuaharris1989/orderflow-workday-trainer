@@ -18,12 +18,21 @@ JS_MODULES = [
 ]
 
 
+def strip_esm_syntax(source: str) -> str:
+    """Strip ES module import/export wrappers when bundling into the offline file:// IIFE."""
+    out = re.sub(r"(?m)^[ \t]*import\s+[^\n]+;\s*\n?", "", source)
+    out = re.sub(r"(?m)^([ \t]*)export\s+(?=(?:function|const|let|var|class)\b)", r"\1", out)
+    out = re.sub(r"(?m)^[ \t]*export\s*\{[^}]*\}\s*;?\s*\n?", "", out)
+    return out
+
+
 def build() -> None:
     css = (SRC / "styles.css").read_text(encoding="utf-8").strip()
     shell = (SRC / "shell.html").read_text(encoding="utf-8").strip()
     js_parts = []
     for name in JS_MODULES:
-        body = (SRC / "js" / name).read_text(encoding="utf-8").rstrip()
+        raw = (SRC / "js" / name).read_text(encoding="utf-8").rstrip()
+        body = strip_esm_syntax(raw).rstrip()
         js_parts.append(f"  // --- module: src/js/{name} ---\n{body}")
     bundle_js = "\n\n".join(js_parts)
 

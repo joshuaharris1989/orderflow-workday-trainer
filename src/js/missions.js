@@ -12,11 +12,11 @@
         tokens: [
           ['git clone <url>', 'Downloads a local copy of the shared repository into a new folder.'],
           ['cd orderflow', 'Changes the terminal working directory into the cloned repository folder.'],
-          ['git switch -c fix/orders', 'Creates (-c) and switches to a dedicated feature branch, leaving main untouched.'],
+          [`git switch -c ${V.branch}`, 'Creates (-c) and switches to a dedicated feature branch, leaving main untouched.'],
           ['git status', 'Read-only check confirming your active branch and working tree state.']
         ],
         warmup: {
-          q: 'Warmup (ungraded): Why create a branch such as fix/orders instead of editing main directly?',
+          q: `Warmup (ungraded): Why create a branch such as ${V.branch} instead of editing main directly?`,
           options: [
             'It isolates unfinished changes while keeping main clean and deployable for the team.',
             'Git blocks local edits on main without administrator permissions.'
@@ -36,7 +36,7 @@
       hints: [
         { ping: '[data-open="vscode"]', text: 'Open VS Code from the desktop or bottom taskbar.' },
         { text: `Run these 4 commands in VS Code Terminal: git clone https://git.local/team/orderflow.git → cd orderflow → git switch -c ${V.branch} → git status` },
-        { text: 'Press Tab ↹ to autocomplete the active command, or expand "Stuck? Quick insert ▸".' }
+        { text: SHIFT_SEED === 0 ? 'Press Tab ↹ to autocomplete the active command, or expand "Stuck? Quick insert ▸".' : 'Recall Mode is active in Shift #2+: type each command directly, or expand "Stuck? Quick insert ▸" if stuck.' }
       ],
       defense: [
         { q: 'Why create a feature branch before editing code in a team repository?', options: ['Isolates in-progress changes so main remains stable and reviewable via pull request.', 'Git locks all files on main against local edits.', 'Creating a branch automatically runs unit tests.'], answer: 0, wrong: ['', 'Git allows local edits on main; teams branch as a workflow discipline.', 'Branches isolate code changes; tests run separately.'], explain: 'Feature branches keep main deployable and support peer review.' },
@@ -94,20 +94,20 @@
       desc: 'POST /orders returns HTTP 422. Inspect the correlated error log in Datadog, then repair the JSON payload in Postman.',
       concept: {
         title: 'Primer · HTTP Status Codes, JSON Types & Logs',
-        analogy: 'An <b>API</b> validates incoming <b>JSON</b> against a strict contract. Missing credentials return <b>401</b>; wrong data types (such as quoted text <code>"42"</code> instead of integer <code>42</code>) or missing nested keys return <b>422</b>.',
+        analogy: `An <b>API</b> validates incoming <b>JSON</b> against a strict contract. Missing credentials return <b>401</b>; wrong data types (such as quoted text <code>"${V.api.custId}"</code> instead of integer <code>${V.api.custId}</code>) or missing nested keys return <b>422</b>.`,
         example: '{\n  "invoice_id": "INV-9",\n  "client": {\n    "id": 19,\n    "email": "ops@example.test"\n  }\n}',
         lead: 'Select any request or response element to inspect its meaning:',
         tokens: [
           ['POST /orders', 'HTTP POST sends a JSON body to create a new record at the /orders endpoint.'],
           ['401 vs 422', '401 indicates missing or invalid Authorization headers; 422 indicates invalid JSON schema or types.'],
-          ['"id": 42 vs "42"', 'In JSON, quotes denote strings ("42"). Bare digits denote numbers (42).'],
+          [`"id": ${V.api.custId} vs "${V.api.custId}"`, `In JSON, quotes denote strings ("${V.api.custId}"). Bare digits denote numbers (${V.api.custId}).`],
           ['customer.email', 'Dot notation indicates an "email" key nested inside the "customer" object.']
         ],
         warmup: {
           q: 'Warmup (ungraded): The log states "customer.id must be an integer". Which JSON field satisfies this requirement?',
           options: [
-            '"id": 42  (unquoted integer)',
-            '"id": "42"  (quoted string)'
+            `"id": ${V.api.custId}  (unquoted integer)`,
+            `"id": "${V.api.custId}"  (quoted string)`
           ],
           answer: 0,
           explain: 'Correct. Removing the quotes sends a JSON integer rather than a text string.'
@@ -227,16 +227,16 @@
       concept: {
         title: 'Primer · Layered Outage Triage (Network → Auth → Data)',
         analogy: 'Isolate outages systematically from the bottom up rather than restarting blindly: verify <b>DNS resolution</b> (<code>nslookup</code>), then <b>TCP reachability</b> (<code>Test-NetConnection</code>), then <b>application logs</b> (401/422 in Datadog).',
-        example: 'nslookup api.staging.local\nTest-NetConnection api.staging.local -Port 8081\ncat .env.example',
+        example: `nslookup api.staging.local\nTest-NetConnection api.staging.local -Port ${V.docker.freePort}\ncat .env.example`,
         lead: 'Select any triage step to review what it confirms:',
         tokens: [
           ['nslookup <host>', 'Verifies DNS resolution from hostname to IP address.'],
-          ['Test-NetConnection -Port 8081', 'Confirms TCP connectivity to the target port (does not verify HTTP logic).'],
+          [`Test-NetConnection -Port ${V.docker.freePort}`, 'Confirms TCP connectivity to the target port (does not verify HTTP logic).'],
           ['cat .env.example', 'Displays documented configuration keys to verify the expected staging token.'],
-          ['"zip": "94107"', 'Store postal codes as strings to preserve leading zeros (such as "02139") and alphanumeric formats.']
+          [`"zip": "${V.stg.zip}"`, 'Store postal codes as strings to preserve leading zeros (such as "02139") and alphanumeric formats.']
         ],
         warmup: {
-          q: 'Warmup (ungraded): Both nslookup (DNS) and Test-NetConnection (port 8081) succeed, yet checkout still fails. Where should you investigate next?',
+          q: `Warmup (ungraded): Both nslookup (DNS) and Test-NetConnection (port ${V.docker.freePort}) succeed, yet checkout still fails. Where should you investigate next?`,
           options: [
             'Application logs (Datadog) and request headers/body, since the network path is reachable.',
             'Repeatedly restart the router until the HTTP response changes.'
@@ -270,7 +270,7 @@
       desc: `GET /orders/${V.authz.orderId} allows authenticated user ${V.user.name} (id ${V.user.id}) to read ${V.owner.name}'s order (id ${V.owner.id}). Reproduce the leak in Postman, then enforce a 403 ownership check in VS Code.`,
       concept: {
         title: 'Primer · Authentication (401) vs Authorization (403 IDOR)',
-        analogy: 'Checking your employee badge at reception is <b>Authentication (401 if missing)</b>. Verifying that you actually own locker #901 before opening it is <b>Authorization (403 Forbidden)</b>. Skipping that check creates an <b>IDOR</b> data leak.',
+        analogy: `Checking your employee badge at reception is <b>Authentication (401 if missing)</b>. Verifying that you actually own locker #${V.authz.orderId} before opening it is <b>Authorization (403 Forbidden)</b>. Skipping that check creates an <b>IDOR</b> data leak.`,
         example: 'if doc["owner_id"] != user["id"]:\n    return 403, {"error": "forbidden"}',
         lead: 'Select any security concept to inspect how it protects user data:',
         tokens: [
@@ -280,10 +280,10 @@
           ['order["user_id"] != user["id"]', 'Explicit ownership guard ensuring only the record owner receives HTTP 200.']
         ],
         warmup: {
-          q: 'Warmup (ungraded): Authenticated user Maya requests Leo\'s private order #901. Which HTTP status should the API return?',
+          q: `Warmup (ungraded): Authenticated user ${V.user.name} requests ${V.owner.name}'s private order #${V.authz.orderId}. Which HTTP status should the API return?`,
           options: [
-            '403 Forbidden (identity is verified, but access to Leo\'s record is denied)',
-            '401 Unauthorized (treat her valid session as unauthenticated)'
+            `403 Forbidden (identity is verified, but access to ${V.owner.name}'s record is denied)`,
+            '401 Unauthorized (treat a valid session as unauthenticated)'
           ],
           answer: 0,
           explain: 'Correct. 401 means identity is unknown; 403 means identity is verified but permission is denied.'
@@ -319,14 +319,14 @@
         lead: 'Select any incident-response tool to inspect its purpose:',
         tokens: [
           ['P1 vs P3 Alert', 'P1 blocks live customer transactions and requires immediate response; P3 is low-impact cosmetic noise.'],
-          ['git log --oneline', 'Lists recent commits and short hashes (such as c92a1e) deployed before errors began.'],
-          ['git revert c92a1e', 'Creates a new commit that safely reverses c92a1e while preserving shared audit history.'],
+          ['git log --oneline', `Lists recent commits and short hashes (such as ${V.git.sha}) deployed before errors began.`],
+          [`git revert ${V.git.sha}`, `Creates a new commit that safely reverses ${V.git.sha} while preserving shared audit history.`],
           ['git reset --hard', 'Rewrites branch history; unsafe on shared main and disrupts teammates\' clones.']
         ],
         warmup: {
-          q: 'Warmup (ungraded): Commit c92a1e was pushed to shared main and broke checkout. Which rollback command is safest?',
+          q: `Warmup (ungraded): Commit ${V.git.sha} was pushed to shared main and broke checkout. Which rollback command is safest?`,
           options: [
-            'git revert c92a1e  (adds a clean, auditable undo commit)',
+            `git revert ${V.git.sha}  (adds a clean, auditable undo commit)`,
             'git reset --hard HEAD~1  (rewrites shared history)'
           ],
           answer: 0,
@@ -334,7 +334,7 @@
         },
         glossary: [
           ['P1 (Priority 1)', 'Critical production outage impacting live customers or revenue.'],
-          ['Commit Hash (c92a1e)', 'Unique identifier referencing a specific saved change in Git history.'],
+          [`Commit Hash (${V.git.sha})`, 'Unique identifier referencing a specific saved change in Git history.'],
           ['git revert', 'Non-destructive rollback creating a new inverse commit on shared branches.'],
           ['git reset --hard', 'Destructive history rewrite; avoid on shared branches like main.']
         ],
@@ -452,7 +452,7 @@
         tokens: [
           ['runs-on: ubuntu-latest', 'Provisions a fresh Linux runner for every workflow run with no local workstation state.'],
           ['pip install -r requirements.txt', 'Installs project dependencies and pytest on the runner before tests execute.'],
-          ['env: SERVICE_TOKEN: ...', 'Provides safe dummy test configuration so tests do not fail with KeyError.'],
+          [`env: ${V.docker.env}: ...`, 'Provides safe dummy test configuration so tests do not fail with KeyError.'],
           ['run: pytest -q', 'Executes the test suite and reports exit code 0 (pass) or non-zero (fail).']
         ],
         warmup: {
@@ -660,8 +660,8 @@
 
   const HANDSON_DRILLS = [
     { title: 'Fix 1 · JSON Integer & ZIP String', plainTip: 'Plain English: Bare digits (88) are numbers. Quotes ("02139") keep text intact so leading zeros don\'t get erased.', prompt: 'Make id an integer (88) and zip a 5-digit string preserving leading zero "02139":', starter: '{\n  "customer": {\n    "id": "88",\n    "zip": 2139\n  }\n}', check: s => { try { const c = JSON.parse(s).customer; if (!Number.isInteger(c?.id)) return { ok: false, msg: '✗ customer.id must be an integer without quotes.' }; if (c?.zip !== '02139') return { ok: false, msg: '✗ customer.zip must be string "02139".' }; return { ok: true, msg: '✓ Clean! Integer id and string ZIP preserved.' }; } catch (e) { return { ok: false, msg: '✗ Invalid JSON: ' + e.message }; } } },
-    { title: 'Fix 2 · SQL IS NULL', plainTip: 'Plain English: In SQL, NULL means "empty/unknown". Comparing "= NULL" never matches — replace it with "IS NULL".', prompt: 'Fix the query to find users where deleted_at is NULL:', starter: 'SELECT id, email FROM users WHERE deleted_at = NULL;', check: s => /\bdeleted_at\s+is\s+null\b/i.test(s) && !/=\s*null/i.test(s) ? { ok: true, msg: '✓ Correct! IS NULL checks for missing SQL values.' } : { ok: false, msg: '✗ Replace = NULL with IS NULL.' } },
-    { title: 'Fix 3 · Python Mutable Default', plainTip: 'Plain English: Change "tags=[]" to "tags=None", then inside the function write "if tags is None: tags = []" so every call gets a fresh list.', prompt: 'Prevent shared state across calls to append_tag:', starter: 'def append_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags', check: s => /tags\s*=\s*None/.test(s) && /if\s+tags\s+is\s+None/.test(s) ? { ok: true, msg: '✓ Fixed! Fresh list per omitted call.' } : { ok: false, msg: '✗ Default tags=None and initialize tags = [] inside.' } },
-    { title: 'Fix 4 · Docker Port Mapping', plainTip: 'Plain English: Docker ports read LEFT(your laptop):RIGHT(container). Change only the left number to 3001.', prompt: 'Host 3000 is busy; container listens on 3000. Map host 3001:', starter: 'ports:\n  - "3000:3000"', check: s => /["']?3001:3000["']?/.test(s) ? { ok: true, msg: '✓ Right! Host 3001 -> container 3000.' } : { ok: false, msg: '✗ Use HOST:CONTAINER format: "3001:3000".' } }
+    { title: 'Fix 2 · SQL IS NULL', plainTip: 'Plain English: In SQL, NULL means "empty/unknown". Comparing "= NULL" never matches — replace it with "IS NULL".', prompt: 'Fix the query to find users where deleted_at is NULL:', starter: 'SELECT id, email FROM users WHERE deleted_at = NULL;', check: s => { const clean = (s || '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'[^']*'|"[^"]*"/g, ''); return /^\s*select\b[\s\S]*\bfrom\s+users\b[\s\S]*\bwhere\b[\s\S]*\bdeleted_at\s+is\s+null\b/i.test(clean) && !/=\s*null/i.test(clean) ? { ok: true, msg: '✓ Correct! IS NULL checks for missing SQL values.' } : { ok: false, msg: '✗ Replace = NULL with IS NULL inside the SELECT ... WHERE clause.' }; } },
+    { title: 'Fix 3 · Python Mutable Default', plainTip: 'Plain English: Change "tags=[]" to "tags=None", then inside the function write "if tags is None: tags = []" so every call gets a fresh list.', prompt: 'Prevent shared state across calls to append_tag:', starter: 'def append_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags', check: s => { const clean = (s || '').replace(/#[^\n]*/g, '').replace(/'[^']*'|"[^"]*"/g, ''); return /\bdef\s+append_tag\s*\(\s*tag\s*,\s*tags\s*=\s*None\s*\)\s*:/.test(clean) && /\bif\s+tags\s+is\s+None\b|\btags\s*=\s*tags\s+or\s*\[\s*\]/.test(clean) && /\breturn\b/.test(clean) ? { ok: true, msg: '✓ Fixed! Fresh list per omitted call.' } : { ok: false, msg: '✗ Default tags=None in def append_tag(...) and initialize a fresh list inside.' }; } },
+    { title: 'Fix 4 · Docker Port Mapping', plainTip: 'Plain English: Docker ports read LEFT(your laptop):RIGHT(container). Change only the left number to 3001.', prompt: 'Host 3000 is busy; container listens on 3000. Map host 3001:', starter: 'ports:\n  - "3000:3000"', check: s => { const clean = (s || '').replace(/#[^\n]*/g, ''); return /^\s*ports\s*:/m.test(clean) && /^\s*-\s*["']?3001:3000["']?\s*$/m.test(clean) && !/^\s*-\s*["']?3000:3000["']?\s*$/m.test(clean) ? { ok: true, msg: '✓ Right! Host 3001 -> container 3000.' } : { ok: false, msg: '✗ Replace "3000:3000" with HOST:CONTAINER format "3001:3000".' }; } }
   ];
 

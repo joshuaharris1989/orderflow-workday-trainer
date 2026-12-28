@@ -17,7 +17,7 @@
     return 0;
   }
 
-  function getShiftVariant(seed) {
+  export function getShiftVariant(seed) {
     const s = Math.max(0, Math.floor(seed || 0));
     const pick = (arr, salt) => {
       if (s === 0) return arr[0];

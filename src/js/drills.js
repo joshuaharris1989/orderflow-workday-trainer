@@ -437,13 +437,9 @@
         prompt: `Container listens internally on :${p}, but host port ${p} is occupied (remap host to ${p + 1}). Also add non-empty ${env} under environment: (mapping or list syntax).`,
         starter: `services:\n  worker:\n    image: local/orderflow-worker\n    ports:\n      - "${p}:${p}"\n    environment:\n      NODE_ENV: production`,
         check: s => {
-          const clean = s.replace(/\r/g, '').replace(/#[^\n]*/g, '');
-          const pm = clean.match(/^\s*-\s*["']?(\d+):(\d+)["']?\s*$/m);
-          const hp = pm ? Number(pm[1]) : 0, cp = pm ? Number(pm[2]) : 0;
-          const envRx = new RegExp(`(?:^\\s+${env}\\s*:\\s*\\S|^\\s+-\\s*["']?${env}\\s*=\\s*\\S)`, 'm');
-          if (!pm || cp !== p || hp === p || hp < 1024) return { ok: false, msg: `✗ Keep right side :${p} and change left host port (e.g. "${p + 1}:${p}").` };
-          if (!envRx.test(clean)) return { ok: false, msg: `✗ Add non-empty ${env} under environment: (e.g. ${env}: local-dev).` };
-          return { ok: true, msg: `✓ Container healthy on host :${hp} -> container :${p} with ${env} set!` };
+          const res = evalCompose(s, { service: 'worker', port: p, freePort: p + 1, env });
+          if (!res.ok) return { ok: false, msg: '✗ ' + res.reasons.join('; ') };
+          return { ok: true, msg: `✓ Container healthy on host :${res.hp} -> container :${p} with ${env} set!` };
         }
       };
     }
@@ -488,24 +484,46 @@
     if (drMode === 'aieval') {
       evPos = ((evPos % AI_EVALS.length) + AI_EVALS.length) % AI_EVALS.length;
       const ev = AI_EVALS[evPos];
-      if (!evState[ev.id]) evState[ev.id] = { win: '', flaw: -1, note: '', fb: null };
+      if (!evState[ev.id]) evState[ev.id] = { win: '', flaw: -1, note: '', unlocked: false, fb: null };
       const st = evState[ev.id];
       const rubHits = ev.rubricRx.map(r => ({ lbl: r.lbl, met: r.rx.test(st.note) }));
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge purple">Blind Review Sim · ${esc(ev.skill)} · ${evPos + 1}/${AI_EVALS.length}</span><div class="row"><button type="button" class="btn sm" id="evPrev">←</button><button type="button" class="btn sm" id="evNext">→</button></div></div><b>${esc(ev.title)}</b><div class="plain-tip">${esc(ev.plainTip)}</div><p style="margin:4px 0 6px;font-size:12.5px;color:#e2e8f0"><b>${esc(ev.prompt)}</b></p><div class="eval-grid"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span><span class="small muted">Candidate 1</span></div><pre>${esc(ev.modelA)}</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span><span class="small muted">Candidate 2</span></div><pre>${esc(ev.modelB)}</pre></div></div><div class="row" style="margin:6px 0"><span class="small muted">1. Verdict:</span><button type="button" class="btn sm" data-evw="A" aria-pressed="${st.win === 'A'}">Model A wins</button><button type="button" class="btn sm" data-evw="B" aria-pressed="${st.win === 'B'}">Model B wins</button><button type="button" class="btn sm" data-evw="BOTH" aria-pressed="${st.win === 'BOTH'}">Both fail</button></div><div class="small muted" style="margin-bottom:4px">2. Primary technical flaw:</div><div class="def-opts">${ev.flawOptions.map((o, i) => `<button type="button" class="btn sm" data-evf="${i}" aria-pressed="${st.flaw === i}">${esc(o)}</button>`).join('')}</div><div class="small muted" style="margin:6px 0 4px">3. Evidence-based justification (35+ chars citing defect, fix, and verdict):</div><textarea id="evNote" class="handoff" placeholder="State which model wins, cite the specific defect or constraint violation, and explain why the winning code avoids it..."></textarea><div class="rubric" id="evRub">${rubHits.map(r => `<span class="${r.met ? 'met' : ''}">${r.met ? '✓' : '○'} ${esc(r.lbl)}</span>`).join('')}</div><div class="row" style="margin-top:7px"><button type="button" class="btn primary sm" id="evSubmit">Submit Rubric Grade</button></div><div class="fb ${st.fb ? (st.fb.ok ? 'fb-good' : 'fb-bad') : ''}">${st.fb ? esc(st.fb.msg) : ''}</div>`;
+      const step2Html = st.unlocked
+        ? `<div class="chat-msg" style="margin-top:8px;border-color:#3b82f6"><div class="small" style="color:#93c5fd;font-weight:700;margin-bottom:5px">STEP 2 · CONFIRM PRIMARY TECHNICAL FLAW &amp; RUBRIC</div><div class="def-opts">${ev.flawOptions.map((o, i) => `<button type="button" class="btn sm" data-evf="${i}" aria-pressed="${st.flaw === i}">${esc(o)}</button>`).join('')}</div><div class="rubric" id="evRub" style="margin-top:7px">${rubHits.map(r => `<span class="${r.met ? 'met' : ''}">${r.met ? '✓' : '○'} ${esc(r.lbl)}</span>`).join('')}</div><div class="row" style="margin-top:7px"><button type="button" class="btn primary sm" id="evFinalSubmit">Confirm Final Grade</button></div></div>`
+        : `<div class="row" style="margin-top:7px"><button type="button" class="btn primary sm" id="evLockBtn">Lock Blind Verdict &amp; Check Rationale →</button><span class="small muted">Rubric &amp; root-cause choices stay hidden until you lock your verdict.</span></div>`;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge purple">Blind Review Sim · ${esc(ev.skill)} · ${evPos + 1}/${AI_EVALS.length}</span><div class="row"><button type="button" class="btn sm" id="evPrev">←</button><button type="button" class="btn sm" id="evNext">→</button></div></div><b>${esc(ev.title)}</b><div class="plain-tip">${esc(ev.plainTip)}</div><p style="margin:4px 0 6px;font-size:12.5px;color:#e2e8f0"><b>${esc(ev.prompt)}</b></p><div class="eval-grid"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span><span class="small muted">Candidate 1</span></div><pre>${esc(ev.modelA)}</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span><span class="small muted">Candidate 2</span></div><pre>${esc(ev.modelB)}</pre></div></div><div class="row" style="margin:6px 0"><span class="small muted">Step 1 · Blind Verdict:</span><button type="button" class="btn sm" data-evw="A" aria-pressed="${st.win === 'A'}">Model A wins</button><button type="button" class="btn sm" data-evw="B" aria-pressed="${st.win === 'B'}">Model B wins</button><button type="button" class="btn sm" data-evw="BOTH" aria-pressed="${st.win === 'BOTH'}">Both fail</button></div><div class="small muted" style="margin:4px 0">Evidence-based justification (35+ chars citing verdict, specific defect, and why the winner is better):</div><textarea id="evNote" class="handoff" placeholder="State which model wins, cite the specific defect or constraint violation, and explain why the winning code avoids it..."></textarea>${step2Html}<div class="fb ${st.fb ? (st.fb.ok ? 'fb-good' : 'fb-bad') : ''}">${st.fb ? esc(st.fb.msg) : ''}</div>`;
       const ta = $('evNote'); ta.value = st.note;
       ta.oninput = () => {
         st.note = ta.value;
-        $('evRub').innerHTML = ev.rubricRx.map(r => { const m = r.rx.test(st.note); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(r.lbl)}</span>`; }).join('');
+        const rubEl = $('evRub');
+        if (rubEl) rubEl.innerHTML = ev.rubricRx.map(r => { const m = r.rx.test(st.note); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(r.lbl)}</span>`; }).join('');
       };
       $('evPrev').onclick = () => { evPos--; renderDrills(); };
       $('evNext').onclick = () => { evPos++; renderDrills(); };
-      $('drBody').querySelectorAll('[data-evw]').forEach(b => { b.onclick = () => { st.win = b.dataset.evw; renderDrills(); }; });
+      $('drBody').querySelectorAll('[data-evw]').forEach(b => { b.onclick = () => { st.win = b.dataset.evw; st.unlocked = false; st.fb = null; renderDrills(); }; });
       $('drBody').querySelectorAll('[data-evf]').forEach(b => { b.onclick = () => { st.flaw = Number(b.dataset.evf); renderDrills(); }; });
-      $('evSubmit').onclick = () => {
-        const metCount = ev.rubricRx.filter(r => r.rx.test(st.note)).length;
-        if (st.win !== ev.winner) { st.fb = { ok: false, msg: '✗ Re-check both models against the prompt constraints, edge cases, and complexity.' }; playChime('bad'); }
-        else if (st.flaw !== ev.flawAns) { st.fb = { ok: false, msg: '✗ Right winner, but select the exact root technical flaw.' }; playChime('bad'); }
-        else if ((st.note || '').trim().length < 35 || metCount < 2) { st.fb = { ok: false, msg: '✗ Write a substantive justification (35+ characters) covering at least 2 rubric criteria above.' }; playChime('bad'); }
+      const checkStep1 = () => {
+        const note = (st.note || '').trim();
+        const loser = ev.winner === 'A' ? 'b' : 'a';
+        const contradicts = new RegExp(`\\b(model\\s*${loser}\\s+(?:wins|is\\s+(?:much\\s+)?better)|prefer\\s+(?:model\\s*)?${loser}|${loser}\\s+wins)\\b`, 'i').test(note);
+        const techHits = ev.rubricRx.slice(0, 2).filter(r => r.rx.test(note)).length;
+        const verdictHit = ev.rubricRx[2].rx.test(note);
+        if (st.win !== ev.winner) return { ok: false, msg: '✗ Re-check both models carefully against the prompt constraints, edge cases, and complexity.' };
+        if (contradicts) return { ok: false, msg: `✗ Your written justification contradicts your selected verdict (Model ${ev.winner}). State clearly why Model ${ev.winner} wins.` };
+        if (note.length < 35 || !verdictHit || techHits < 1) return { ok: false, msg: '✗ Write a substantive justification (35+ characters) naming the winning model and citing at least one concrete technical defect or fix.' };
+        return { ok: true };
+      };
+      const lockBtn = $('evLockBtn');
+      if (lockBtn) lockBtn.onclick = () => {
+        const r1 = checkStep1();
+        if (!r1.ok) { st.fb = r1; playChime('bad'); }
+        else { st.unlocked = true; st.fb = { ok: true, msg: '✓ Step 1 passed! Now confirm the primary technical flaw below to finalize your grade.' }; playChime('good'); }
+        renderDrills();
+      };
+      const finBtn = $('evFinalSubmit');
+      if (finBtn) finBtn.onclick = () => {
+        const r1 = checkStep1();
+        if (!r1.ok) { st.fb = r1; playChime('bad'); }
+        else if (st.flaw !== ev.flawAns) { st.fb = { ok: false, msg: '✗ Right verdict, but select the exact root technical flaw.' }; playChime('bad'); }
         else {
           st.fb = { ok: true, msg: '✓ Rubric Grade Passed! ' + ev.explain };
           playChime('good');
@@ -627,6 +645,3 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview Readiness Report (.md)');
     };
   }
-
-  // Lazy optional 3D Developer Workstation View (dual monitors, desk lamp, keyboard, coffee mug, clickable Sam + Monitor)
-  let deskReady = false, deskRunning = false;

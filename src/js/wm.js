@@ -42,7 +42,7 @@
       win.className = 'win'; win.id = 'win-' + app.key; win.hidden = true;
       win.setAttribute('aria-label', app.title);
       Object.assign(win.style, layouts[app.key]);
-      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
+      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-n" data-rz="n" aria-hidden="true"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
       host.append(win);
       WM.wins[app.key] = win;
 
@@ -59,6 +59,12 @@
           win.style.width = startW + 'px'; win.style.height = startH + 'px';
           hdl.setPointerCapture(e.pointerId);
           const mv = ev => {
+            if (dir === 'n') {
+              const dy = ev.clientY - startY;
+              const nt = Math.max(0, Math.min(offT + startH - 220, offT + dy));
+              win.style.top = nt + 'px';
+              win.style.height = (offT + startH - nt) + 'px';
+            }
             if (dir === 'w') {
               const dx = ev.clientX - startX;
               const nl = Math.max(0, Math.min(offL + startW - 300, offL + dx));
@@ -84,10 +90,14 @@
         if (e.button !== 0 || e.target.closest('button') || win.classList.contains('maximized')) return;
         win.classList.remove('snap-left', 'snap-right');
         const deskR = $('desktop').getBoundingClientRect(), r = win.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        const curW = Math.min(r.width, deskR.width - 8), curH = Math.min(r.height, deskR.height - 8);
+        win.style.width = curW + 'px'; win.style.height = curH + 'px';
         bar.setPointerCapture(e.pointerId);
         const mv = ev => {
-          win.style.left = Math.max(0, Math.min(deskR.width - 100, ev.clientX - deskR.left - dx)) + 'px';
-          win.style.top = Math.max(0, Math.min(deskR.height - 36, ev.clientY - deskR.top - dy)) + 'px';
+          const maxL = Math.max(0, deskR.width - Math.min(curW, 140));
+          const maxT = Math.max(0, deskR.height - curH);
+          win.style.left = Math.max(0, Math.min(maxL, ev.clientX - deskR.left - dx)) + 'px';
+          win.style.top = Math.max(0, Math.min(maxT, ev.clientY - deskR.top - dy)) + 'px';
         };
         const up = () => { bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); };
         bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
@@ -100,6 +110,25 @@
         else if (a === 'snapL') { win.classList.remove('maximized', 'snap-right'); win.classList.toggle('snap-left'); }
         else if (a === 'snapR') { win.classList.remove('maximized', 'snap-left'); win.classList.toggle('snap-right'); }
       });
+    });
+  }
+
+  function clampAllWindows() {
+    const desk = $('desktop'); if (!desk) return;
+    const deskR = desk.getBoundingClientRect();
+    if (deskR.width < 100 || deskR.height < 100) return;
+    APPS.forEach(a => {
+      const w = WM.wins[a.key];
+      if (!w || w.hidden || w.classList.contains('maximized') || w.classList.contains('snap-left') || w.classList.contains('snap-right')) return;
+      const r = w.getBoundingClientRect();
+      const nw = Math.min(r.width, Math.max(300, deskR.width - 8));
+      const nh = Math.min(r.height, Math.max(220, deskR.height - 8));
+      const nl = Math.max(0, Math.min(deskR.width - Math.min(nw, 140), r.left - deskR.left));
+      const nt = Math.max(0, Math.min(deskR.height - nh, r.top - deskR.top));
+      w.style.width = nw + 'px';
+      w.style.height = nh + 'px';
+      w.style.left = nl + 'px';
+      w.style.top = nt + 'px';
     });
   }
 
@@ -174,10 +203,16 @@
     else if (snap === 'right') { w.classList.remove('maximized', 'snap-left'); w.classList.add('snap-right'); }
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
+    if (key === 'docker' && !S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); }
+    if (key === 'datadog') {
+      if (S.mission === 13 && !S.seenLogs.perf) { S.seenLogs.perf = true; saveStorage(); }
+      else if (!S.seenLogs.datadog) { S.seenLogs.datadog = true; saveStorage(); }
+    }
     if (key !== 'chat' && !$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
     renderApp(key);
+    renderRibbon();
     focusApp(key);
     updateCoachmark();
   }
@@ -213,13 +248,13 @@
       { lbl: '4. Close', done: cl }
     ];
     if (m === 1) return [
-      { lbl: '1. Docker Logs', done: !WM.wins.docker.hidden || S.verified[1] },
+      { lbl: '1. Docker Logs', done: S.seenLogs.docker || !WM.wins.docker.hidden || S.verified[1] },
       { lbl: '2. Fix & Rebuild', done: S.verified[1] },
       { lbl: '3. Defend', done: S.verified[1] && def },
       { lbl: '4. Close', done: cl }
     ];
     if (m === 2) return [
-      { lbl: '1. Datadog Log', done: !WM.wins.datadog.hidden || S.verified[2] },
+      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || !WM.wins.datadog.hidden || S.verified[2] },
       { lbl: '2. Postman 200', done: S.verified[2] },
       { lbl: '3. Defend', done: S.verified[2] && def },
       { lbl: '4. Close', done: cl }
@@ -285,7 +320,7 @@
       { lbl: '4. Defend & Close', done: cl }
     ];
     return [
-      { lbl: '1. Inspect N+1', done: !WM.wins.datadog.hidden || S.verified[13] },
+      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || !WM.wins.datadog.hidden || S.verified[13] },
       { lbl: '2. Write CTE/RN', done: S.verified[13] },
       { lbl: '3. Defend', done: S.verified[13] && def },
       { lbl: '4. Close', done: cl }
@@ -310,7 +345,7 @@
       const labels = ['Step 1 of 3 · Plain-English Idea', 'Step 2 of 3 · Click-to-Translate Code', 'Step 3 of 3 · Zero-Penalty Warmup'];
       let body = `${dots}<div class="small muted" style="margin-bottom:6px;font-weight:700;letter-spacing:.04em">${labels[slide]}</div>`;
       if (slide === 0) {
-        body += `<div class="analogy-card">${c.analogy}</div><div class="plain-tip"><b>Your goal on ${m.code}:</b> ${esc(m.desc)}</div><div class="row" style="justify-content:space-between;margin-top:14px"><button type="button" class="btn sm ghost" id="primerSkip">I already know this — Skip</button><button type="button" class="btn primary" id="primerNext">Next: Translate the code →</button></div>`;
+        body += `<div class="analogy-card">${c.analogy}</div><div class="plain-tip"><b>Your goal on ${m.code}:</b> ${esc(m.desc)}</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" id="primerNext">Next: Translate the code →</button></div>`;
       } else if (slide === 1) {
         body += `<p style="margin:0 0 8px;font-size:14px">${c.lead}</p><div class="anatomy">${c.tokens.map((t, i) => `<button type="button" class="anat-tok ${i === sel ? 'active' : ''}" data-atok="${i}">${esc(t[0])}</button>`).join('')}</div><div class="fb fb-hint" style="margin:8px 0 10px"><b>${esc(c.tokens[sel][0])}:</b> ${esc(c.tokens[sel][1])}</div>${c.example ? `<details class="quick-drawer" style="margin-bottom:12px;border-radius:6px;border:1px solid #2b3a50"><summary>Worked example (parallel pattern)</summary><pre style="margin:6px 0 2px;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(c.example)}</pre></details>` : ''}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="primerBack">← Plain English</button><button type="button" class="btn primary" id="primerNext">Next: Warmup Check →</button></div>`;
       } else {
@@ -336,7 +371,7 @@
   }
 
   function getCoachStep() {
-    if (!S.coachActive || $('conceptModal').classList.contains('open') || $('transitionModal').classList.contains('open') || !$('stackCard').hidden) return null;
+    if (!S.coachActive || $('conceptModal').classList.contains('open') || !$('stackCard').hidden) return null;
     const m = S.mission;
     if (S.closed[m]) return null;
     if (S.verified[m] && defenseDone(m)) {
@@ -401,7 +436,9 @@
     let left = Math.max(12, Math.min(innerWidth - cw - 12, r.left));
     let top = r.top > ch + 20 ? r.top - ch - 12 : Math.min(innerHeight - ch - 58, r.bottom + 12);
     if (step.sel === '#closeTicketBtn') {
-      left = Math.min(innerWidth - cw - 12, r.right + 16);
+      const chatWin = WM.wins.chat;
+      const anchorR = chatWin && !chatWin.hidden ? chatWin.getBoundingClientRect() : r;
+      left = Math.min(innerWidth - cw - 12, anchorR.right + 12);
       top = Math.max(44, Math.min(innerHeight - ch - 58, r.top - 10));
     }
     cm.style.left = left + 'px';
@@ -420,7 +457,7 @@
     clearSpotlight();
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · Workspace Onboarding</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team. Open <b>VS Code</b> to clone the OrderFlow repository (<code>git clone</code>) and create your working branch.</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scPrimerBtn">3-Step Primer</button><button type="button" class="btn primary sm" id="scStartVsc">Open VS Code →</button></div>`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · New to Git? Start with the 30s Primer</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team. Your first ticket (<code>#101</code>) is open in TeamChat on the left — run a quick 3-step concept walkthrough or jump straight into VS Code.</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Start 3-Step Primer →</button></div>`;
     sc.querySelector('#scDismiss').onclick = () => { sc.hidden = true; S.seenConcepts[0] = true; saveStorage(); updateCoachmark(); };
     sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0); };
     sc.querySelector('#scStartVsc').onclick = () => {

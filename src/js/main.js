@@ -110,7 +110,6 @@
   $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
   $('conceptBtn').onclick = () => showConceptPopup(S.mission);
   $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); updateCoachmark(); };
-  $('closeTransBtn').onclick = () => $('transitionModal').classList.remove('open');
   $('focusBtn').onclick = () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); showToast(S.focusMode ? 'Focus Mode ON' : 'Focus Mode OFF'); };
   $('runbookBtn').onclick = () => { renderRunbook(); $('runbookModal').classList.add('open'); };
   $('closeRbBtn').onclick = () => $('runbookModal').classList.remove('open');
@@ -153,7 +152,7 @@
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
-    for (const id of ['conceptModal', 'transitionModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
+    for (const id of ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
       if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
     }
     if (!$('startMenu').hidden) { $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); }
@@ -165,7 +164,7 @@
 
   const updateClock = () => { $('tbClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · SIM'; };
   updateClock(); setInterval(updateClock, 30000);
-  addEventListener('resize', updateCoachmark);
+  addEventListener('resize', () => { clampAllWindows(); updateCoachmark(); });
 
   applyDisplayPrefs();
   buildDesktopShell();

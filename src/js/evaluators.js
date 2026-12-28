@@ -1,11 +1,33 @@
-  function evalCompose(src) {
+import { getShiftVariant } from './variants.js';
+
+  function getCtx(ctx) {
+    const v = (ctx && ctx.V) || (typeof V !== 'undefined' ? V : getShiftVariant(0));
+    const st = (ctx && ctx.S) || (typeof S !== 'undefined' ? S : null);
+    return { v, st };
+  }
+
+  export function evalCompose(src, opts) {
+    const { v } = getCtx(opts);
     const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
     const lines = clean.split('\n');
-    const dp = V.docker.port, df = V.docker.freePort, de = V.docker.env;
+    const svcName = (opts && opts.service) || 'api-service';
+    const dp = (opts && opts.port) || v.docker.port;
+    const df = (opts && opts.freePort) || v.docker.freePort;
+    const de = (opts && opts.env) || v.docker.env;
 
-    // Extract only the indented block belonging to api-service:
-    const svcIdx = lines.findIndex(l => /^([ \t]*)api-service\s*:\s*$/.test(l));
-    if (svcIdx === -1) return { ok: false, hp: 0, reasons: ['api-service missing'] };
+    // Require target service nested strictly under top-level services:
+    const servicesIdx = lines.findIndex(l => /^services\s*:\s*$/.test(l));
+    if (servicesIdx === -1) return { ok: false, hp: 0, reasons: ['top-level services: block missing'] };
+    let svcIdx = -1;
+    const svcRx = new RegExp(`^([ \\t]+)${svcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*$`);
+    for (let i = servicesIdx + 1; i < lines.length; i++) {
+      if (!lines[i].trim()) continue;
+      const ind = (lines[i].match(/^([ \t]*)/) || ['', ''])[1].length;
+      if (ind === 0) break;
+      if (svcRx.test(lines[i])) { svcIdx = i; break; }
+    }
+    if (svcIdx === -1) return { ok: false, hp: 0, reasons: [`${svcName} missing under services:`] };
+
     const svcIndent = (lines[svcIdx].match(/^([ \t]*)/) || ['', ''])[1].length;
     const svcLines = [];
     for (let i = svcIdx + 1; i < lines.length; i++) {
@@ -15,13 +37,13 @@
       svcLines.push(lines[i]);
     }
 
-    // Parse ports: block inside api-service (block list, flow array, host-bound IP, /tcp, or long syntax)
-    let hp = 0, cp = 0, foundPort = false;
+    // Parse ALL ports under api-service (block list, zero-indent YAML list, flow array, host-bound IP, /tcp, or long syntax)
     const parsePortSpec = spec => {
       const s = spec.trim().replace(/^["']|["']$/g, '').replace(/\/(?:tcp|udp)$/i, '');
       const m = s.match(/^(?:(?:\d{1,3}\.){3}\d{1,3}:)?(\d+):(\d+)$/);
       return m ? [Number(m[1]), Number(m[2])] : null;
     };
+    const ports = [];
     const pi = svcLines.findIndex(l => /^([ \t]*)ports\s*:/.test(l));
     if (pi !== -1) {
       const pLine = svcLines[pi];
@@ -29,57 +51,88 @@
       if (flowM) {
         for (const item of flowM[1].split(',')) {
           const pair = parsePortSpec(item);
-          if (pair) { [hp, cp] = pair; foundPort = true; break; }
+          if (pair) ports.push(pair);
         }
       } else {
         const pInd = (pLine.match(/^([ \t]*)/) || ['', ''])[1].length;
         let longPub = 0, longTgt = 0;
+        const flushLong = () => { if (longPub && longTgt) { ports.push([longPub, longTgt]); longPub = 0; longTgt = 0; } };
         for (let i = pi + 1; i < svcLines.length; i++) {
-          const ind = (svcLines[i].match(/^([ \t]*)/) || ['', ''])[1].length;
-          if (ind <= pInd) break;
-          const lm = svcLines[i].match(/^\s*-\s*(.+)$/);
+          const line = svcLines[i];
+          const ind = (line.match(/^([ \t]*)/) || ['', ''])[1].length;
+          const isSeq = /^\s*-\s+/.test(line);
+          if (ind < pInd || (ind === pInd && !isSeq)) break;
+          if (isSeq) flushLong();
+          const lm = line.match(/^\s*-\s*(.+)$/);
           if (lm) {
             const pair = parsePortSpec(lm[1]);
-            if (pair) { [hp, cp] = pair; foundPort = true; break; }
+            if (pair) { ports.push(pair); continue; }
           }
-          const pubM = svcLines[i].match(/^\s*-?\s*published\s*:\s*["']?(\d+)["']?/);
-          const tgtM = svcLines[i].match(/^\s*-?\s*target\s*:\s*["']?(\d+)["']?/);
+          const pubM = line.match(/^\s*-?\s*published\s*:\s*["']?(\d+)["']?/);
+          const tgtM = line.match(/^\s*-?\s*target\s*:\s*["']?(\d+)["']?/);
           if (pubM) longPub = Number(pubM[1]);
           if (tgtM) longTgt = Number(tgtM[1]);
         }
-        if (!foundPort && longPub && longTgt) { hp = longPub; cp = longTgt; foundPort = true; }
+        flushLong();
       }
     }
 
-    // Parse environment: block inside api-service
+    const busyClash = ports.some(([h]) => h === dp);
+    const goodPort = ports.find(([h, c]) => c === dp && h >= 1024 && h <= 65535 && h !== dp);
+    const hp = goodPort ? goodPort[0] : (ports[0] ? ports[0][0] : 0);
+    const cp = goodPort ? goodPort[1] : (ports[0] ? ports[0][1] : 0);
+
+    // Parse environment: block inside service (block map, block/zero-indent list, flow array, flow map)
+    const cleanVal = raw => {
+      const v = (raw || '').replace(/^["']|["']$/g, '').trim();
+      if (!v || /^(?:null|~)$/i.test(v)) return '';
+      return v;
+    };
     let tok = '';
-    const ei = svcLines.findIndex(l => /^([ \t]*)environment\s*:\s*$/.test(l));
+    const ei = svcLines.findIndex(l => /^([ \t]*)environment\s*:/.test(l));
     if (ei !== -1) {
-      const eInd = (svcLines[ei].match(/^([ \t]*)/) || ['', ''])[1].length;
-      const rxMap = new RegExp(`^\\s+${de}\\s*:\\s*(.+?)\\s*$`);
-      const rxList = new RegExp(`^\\s+-\\s*["']?${de}\\s*=\\s*(.+?)["']?\\s*$`);
-      for (let i = ei + 1; i < svcLines.length; i++) {
-        const ind = (svcLines[i].match(/^([ \t]*)/) || ['', ''])[1].length;
-        if (ind <= eInd) break;
-        const m1 = svcLines[i].match(rxMap), m2 = svcLines[i].match(rxList);
-        const raw = m1 ? m1[1] : m2 ? m2[1] : '';
-        const v = raw.replace(/^["']|["']$/g, '').trim();
-        if (v) { tok = v; break; }
+      const eLine = svcLines[ei];
+      const flowArr = eLine.match(/environment\s*:\s*\[([^\]]+)\]/);
+      const flowObj = eLine.match(/environment\s*:\s*\{([^}]+)\}/);
+      const rxEq = new RegExp(`^["']?${de}\\s*=\\s*(.+?)["']?$`);
+      const rxCol = new RegExp(`^["']?${de}["']?\\s*:\\s*(.+?)$`);
+      if (flowArr) {
+        for (const item of flowArr[1].split(',')) {
+          const m = item.trim().match(rxEq);
+          if (m) { const v = cleanVal(m[1]); if (v) { tok = v; break; } }
+        }
+      } else if (flowObj) {
+        for (const item of flowObj[1].split(',')) {
+          const m = item.trim().match(rxCol);
+          if (m) { const v = cleanVal(m[1]); if (v) { tok = v; break; } }
+        }
+      } else if (/^([ \t]*)environment\s*:\s*$/.test(eLine)) {
+        const eInd = (eLine.match(/^([ \t]*)/) || ['', ''])[1].length;
+        const rxMap = new RegExp(`^\\s+${de}\\s*:\\s*(.+?)\\s*$`);
+        const rxList = new RegExp(`^\\s*-\\s*["']?${de}\\s*=\\s*(.+?)["']?\\s*$`);
+        for (let i = ei + 1; i < svcLines.length; i++) {
+          const line = svcLines[i];
+          const ind = (line.match(/^([ \t]*)/) || ['', ''])[1].length;
+          const isSeq = /^\s*-\s+/.test(line);
+          if (ind < eInd || (ind === eInd && !isSeq)) break;
+          const m1 = line.match(rxMap), m2 = line.match(rxList);
+          const v = cleanVal(m1 ? m1[1] : m2 ? m2[1] : '');
+          if (v) { tok = v; break; }
+        }
       }
     }
 
-    const portOk = foundPort && cp === dp && hp >= 1024 && hp <= 65535 && hp !== dp;
     const reasons = [];
-    if (!foundPort) reasons.push('no HOST:CONTAINER port found under api-service.ports:');
-    else if (hp === dp) reasons.push(`host port ${dp} is busy (try ${df}:${dp})`);
-    else if (cp !== dp) reasons.push(`keep container port :${dp} on the right`);
-    else if (!portOk) reasons.push(`host port must be 1024-65535 (not ${dp})`);
-    if (!tok) reasons.push(`nonempty ${de} missing under api-service.environment:`);
+    if (!ports.length) reasons.push(`no HOST:CONTAINER port found under ${svcName}.ports:`);
+    else if (busyClash) reasons.push(`host port ${dp} is busy (replace with ${df}:${dp})`);
+    else if (!goodPort && cp !== dp) reasons.push(`keep container port :${dp} on the right`);
+    else if (!goodPort) reasons.push(`host port must be 1024-65535 (not ${dp})`);
+    if (!tok) reasons.push(`nonempty ${de} missing under ${svcName}.environment:`);
     return { ok: reasons.length === 0, hp, reasons };
   }
 
-  // Real In-Memory Relational SQL Engine (Pure JS: recursive WHERE with parens & LOWER/UPPER, INNER/LEFT/comma JOIN, WITH CTE, subqueries, DISTINCT ON, ROW_NUMBER() OVER, GROUP BY/HAVING, ORDER BY, LIMIT, BEGIN...ROLLBACK, UPDATE)
-  function evalWhereClause(row, expr, defaultTbl) {
+  // Real In-Memory Relational SQL Engine (Pure JS: recursive WHERE with parens, NOT, ILIKE, LOWER/UPPER, reversed comparisons; INNER/LEFT/comma JOIN with full ON predicates; single/multi WITH CTEs; subqueries; DISTINCT ON with leftmost ORDER BY check; ROW_NUMBER/RANK/DENSE_RANK; GROUP BY/HAVING; ORDER BY; LIMIT; BEGIN [TRANSACTION]...ROLLBACK; UPDATE)
+  export function evalWhereClause(row, expr, defaultTbl) {
     const getVal = ident => {
       const fnM = ident.trim().match(/^(lower|upper|trim)\s*\(\s*([^)]+)\s*\)$/i);
       if (fnM) {
@@ -98,17 +151,17 @@
       if (defaultTbl && row[defaultTbl + '.' + k] !== undefined) return row[defaultTbl + '.' + k];
       return undefined;
     };
-    const parseLit = raw => {
+    const parseTerm = raw => {
       const v = raw.trim();
-      const fnM = v.match(/^(lower|upper|trim)\s*\(\s*(['"])([\s\S]*)\2\s*\)$/i);
-      if (fnM) {
-        const s = fnM[3];
-        return fnM[1].toLowerCase() === 'lower' ? s.toLowerCase() : fnM[1].toLowerCase() === 'upper' ? s.toUpperCase() : s.trim();
+      const fnLit = v.match(/^(lower|upper|trim)\s*\(\s*(['"])([\s\S]*)\2\s*\)$/i);
+      if (fnLit) {
+        const s = fnLit[3];
+        return fnLit[1].toLowerCase() === 'lower' ? s.toLowerCase() : fnLit[1].toLowerCase() === 'upper' ? s.toUpperCase() : s.trim();
       }
       if (/^null$/i.test(v)) return null;
       if (/^true$/i.test(v)) return true;
       if (/^false$/i.test(v)) return false;
-      if (/^'.*'$|^".*"$/.test(v)) return v.slice(1, -1);
+      if (/^'[^']*'$|^"[^"]*"$/.test(v)) return v.slice(1, -1);
       if (/^-?\d+(?:\.\d+)?$/.test(v)) return Number(v);
       return getVal(v);
     };
@@ -156,69 +209,97 @@
       if (orParts.length > 1) return orParts.some(evalNode);
       const andParts = splitTopLevel(s, 'and');
       if (andParts.length > 1) return andParts.every(evalNode);
+      if (/^not\s+/i.test(s)) return !evalNode(s.slice(s.search(/\s+/) + 1));
       let m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+is\s+(not\s+)?null$/i);
       if (m) { const v = getVal(m[1]); return m[2] ? v !== null && v !== undefined : v === null || v === undefined; }
       m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+(not\s+)?in\s*\(([^)]+)\)$/i);
-      if (m) { const v = getVal(m[1]); const set = m[3].split(',').map(parseLit); const has = set.includes(v); return m[2] ? !has : has; }
-      m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+(not\s+)?like\s+('[^']*'|"[^"]*")$/i);
+      if (m) { const v = getVal(m[1]); const set = m[3].split(',').map(parseTerm); const has = set.includes(v); return m[2] ? !has : has; }
+      m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+(not\s+)?i?like\s+('[^']*'|"[^"]*")$/i);
       if (m) {
         const v = String(getVal(m[1]) ?? ''), pat = m[3].slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
         const hit = new RegExp('^' + pat + '$', 'i').test(v);
         return m[2] ? !hit : hit;
       }
-      m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s*(=|!=|<>|<=|>=|<|>)\s*(.+)$/i);
-      if (!m) throw new Error(`Unsupported WHERE expression: "${s}"`);
-      const lhs = getVal(m[1]), op = m[2], rhs = parseLit(m[3]);
-      if (lhs === null || lhs === undefined || rhs === null || rhs === undefined) return false;
-      if (op === '=') return lhs === rhs;
-      if (op === '!=' || op === '<>') return lhs !== rhs;
-      if (op === '<') return lhs < rhs;
-      if (op === '<=') return lhs <= rhs;
-      if (op === '>') return lhs > rhs;
-      return lhs >= rhs;
+      // Binary comparison supporting identifier OR literal on either side (e.g., 'maya@example.com' = u.email)
+      const cmpM = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|[a-z_][a-z0-9_.]*)\s*(=|!=|<>|<=|>=|<|>)\s*(.+)$/i);
+      if (cmpM) {
+        const lhs = parseTerm(cmpM[1]), op = cmpM[2], rhs = parseTerm(cmpM[3]);
+        if (lhs === null || lhs === undefined || rhs === null || rhs === undefined) return false;
+        if (op === '=') return lhs === rhs;
+        if (op === '!=' || op === '<>') return lhs !== rhs;
+        if (op === '<') return lhs < rhs;
+        if (op === '<=') return lhs <= rhs;
+        if (op === '>') return lhs > rhs;
+        return lhs >= rhs;
+      }
+      // Bare boolean column (e.g., WHERE locked / WHERE NOT u.locked)
+      if (/^[a-z_][a-z0-9_.]*$/i.test(s)) {
+        const bv = getVal(s);
+        if (typeof bv === 'boolean') return bv;
+      }
+      throw new Error(`Unsupported WHERE expression: "${s}"`);
     };
     return evalNode(expr);
   }
 
-  function evalSQL(rawSql, customTables) {
-    const db = { ...(customTables || { users: S.sql.users, subscriptions: S.sql.subs, orders: S.sql.orders }) };
+  function findMatchingParen(str, openPos) {
+    let depth = 0, inQ = '';
+    for (let i = openPos; i < str.length; i++) {
+      const ch = str[i];
+      if (inQ) { if (ch === inQ && str[i - 1] !== '\\') inQ = ''; continue; }
+      if (ch === "'" || ch === '"') { inQ = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+  }
+
+  export function evalSQL(rawSql, customTables, ctx) {
+    const { v, st } = getCtx(ctx);
+    const defaultTables = st && st.sql ? { users: st.sql.users, subscriptions: st.sql.subs, orders: st.sql.orders } : {};
+    const db = { ...(customTables || defaultTables) };
     let q = (rawSql || '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
-    const tx = /^begin\b[\s\S]*\brollback\s*;?$/i.test(q);
-    if (tx) q = q.replace(/^begin\s*;?/i, '').replace(/\brollback\s*;?$/i, '').trim();
+    const tx = /^begin(?:\s+transaction)?\b[\s\S]*\brollback(?:\s+transaction)?\s*;?$/i.test(q);
+    if (tx) q = q.replace(/^begin(?:\s+transaction)?\s*;?/i, '').replace(/\brollback(?:\s+transaction)?\s*;?$/i, '').trim();
     q = q.replace(/;+\s*$/, '').trim();
     if (!q) return { kind: 'err', msg: 'Enter a SELECT or UPDATE query.' };
 
-    // Support Common Table Expressions: WITH <name> AS (SELECT ...) SELECT ...
-    const cteM = q.match(/^with\s+([a-z_][a-z0-9_]*)\s+as\s*\(([\s\S]+?)\)\s+(select\b[\s\S]+)$/i);
-    if (cteM) {
-      const cteName = cteM[1].toLowerCase(), innerRes = evalSQL(cteM[2].trim(), db);
-      if (innerRes.kind !== 'select') return { kind: 'err', msg: '✗ CTE inner query error: ' + (innerRes.msg || 'invalid SELECT') };
-      db[cteName] = innerRes.rows;
-      return evalSQL(cteM[3].trim(), db);
+    // Support single and multi-CTE queries: WITH a AS (...), b AS (...) SELECT ...
+    if (/^with\b/i.test(q)) {
+      let pos = q.match(/^with\s+/i)[0].length;
+      while (pos < q.length) {
+        const head = q.slice(pos).match(/^([a-z_][a-z0-9_]*)\s+as\s*\(/i);
+        if (!head) return { kind: 'err', msg: '✗ Invalid CTE syntax. Expected WITH name AS (SELECT ...) SELECT ...' };
+        const cteName = head[1].toLowerCase();
+        const openPos = pos + head[0].length - 1;
+        const closePos = findMatchingParen(q, openPos);
+        if (closePos === -1) return { kind: 'err', msg: '✗ Unclosed parenthesis in WITH CTE.' };
+        const innerRes = evalSQL(q.slice(openPos + 1, closePos).trim(), db, ctx);
+        if (innerRes.kind !== 'select') return { kind: 'err', msg: '✗ CTE inner query error: ' + (innerRes.msg || 'invalid SELECT') };
+        db[cteName] = innerRes.rows;
+        pos = closePos + 1;
+        const sep = q.slice(pos).match(/^\s*,\s*/);
+        if (sep) { pos += sep[0].length; continue; }
+        const outer = q.slice(pos).trim();
+        return evalSQL(outer, db, ctx);
+      }
     }
 
     // Support derived-table subquery: SELECT ... FROM (SELECT ...) [AS] alias ... (balanced parens)
     const subHead = q.match(/^select\s+([\s\S]+?)\s+from\s*\(\s*(select\b[\s\S]*)$/i);
     if (subHead) {
       const openPos = q.indexOf('(', q.search(/\bfrom\s*\(/i));
-      let depth = 0, closePos = -1, inQ = '';
-      for (let i = openPos; i < q.length; i++) {
-        const ch = q[i];
-        if (inQ) { if (ch === inQ && q[i - 1] !== '\\') inQ = ''; continue; }
-        if (ch === "'" || ch === '"') { inQ = ch; continue; }
-        if (ch === '(') depth++;
-        else if (ch === ')') { depth--; if (depth === 0) { closePos = i; break; } }
-      }
+      const closePos = findMatchingParen(q, openPos);
       if (closePos !== -1) {
         const innerSql = q.slice(openPos + 1, closePos).trim();
         const after = q.slice(closePos + 1).trim();
         const alM = after.match(/^(?:as\s+)?([a-z_][a-z0-9_]*)([\s\S]*)$/i);
         if (alM) {
-          const innerRes = evalSQL(innerSql, db);
+          const innerRes = evalSQL(innerSql, db, ctx);
           if (innerRes.kind !== 'select') return { kind: 'err', msg: '✗ Subquery error: ' + (innerRes.msg || 'invalid SELECT') };
           const subName = alM[1].toLowerCase();
           db[subName] = innerRes.rows;
-          return evalSQL(`SELECT ${subHead[1]} FROM ${subName} ${alM[2]}`, db);
+          return evalSQL(`SELECT ${subHead[1]} FROM ${subName} ${alM[2]}`, db, ctx);
         }
       }
     }
@@ -232,28 +313,39 @@
         qWork = 'SELECT ' + donM[2];
       }
 
-      const mSel = qWork.match(/^select\s+(distinct\s+)?([\s\S]+?)\s+from\s+(?:public\.)?([a-z_]+)(?:\s+(?:as\s+)?([a-z_]+))?(?=\s|,|$)([\s\S]*)$/i);
+      const kw = new Set(['inner', 'left', 'right', 'full', 'cross', 'outer', 'join', 'where', 'group', 'having', 'order', 'limit', 'on', 'set', 'returning']);
+      const mSel = qWork.match(/^select\s+(distinct\s+)?([\s\S]+?)\s+from\s+(?:public\.)?([a-z_][a-z0-9_]*)([\s\S]*)$/i);
       if (!mSel) return { kind: 'err', msg: '✗ Syntax: SELECT <cols> FROM <table> [JOIN ...] [WHERE ...] [GROUP BY ...] [ORDER BY ...] [LIMIT n]' };
       const isDistinct = !!mSel[1], projRaw = mSel[2].trim(), baseName = mSel[3].toLowerCase();
-      const kw = new Set(['inner', 'left', 'join', 'where', 'group', 'order', 'limit']);
-      const baseAlias = (mSel[4] && !kw.has(mSel[4].toLowerCase())) ? mSel[4].toLowerCase() : baseName;
-      let rest = (mSel[4] && kw.has(mSel[4].toLowerCase())) ? (' ' + mSel[4] + mSel[5]) : mSel[5];
+      let rest = mSel[4];
+      let baseAlias = baseName;
+      const baseAlM = rest.match(/^\s+(?:as\s+)?([a-z_][a-z0-9_]*)(?=\s|,|$)/i);
+      if (baseAlM && !kw.has(baseAlM[1].toLowerCase())) {
+        baseAlias = baseAlM[1].toLowerCase();
+        rest = rest.slice(baseAlM[0].length);
+      }
       if (!db[baseName]) return { kind: 'err', msg: `✗ Unknown table "${baseName}". Available: ${Object.keys(db).join(', ')}.` };
 
       const prefixRow = (obj, tbl, alias) => {
         const out = {};
-        for (const [k, v] of Object.entries(obj)) { out[k] = v; out[tbl + '.' + k] = v; out[alias + '.' + k] = v; }
+        for (const [k, vVal] of Object.entries(obj)) { out[k] = vVal; out[tbl + '.' + k] = vVal; out[alias + '.' + k] = vVal; }
         return out;
       };
       let rows = db[baseName].map(r => prefixRow(r, baseName, baseAlias));
       const tablesUsed = new Set([baseName]);
 
-      // Support ANSI-89 comma joins: FROM users u, subscriptions s WHERE ...
-      const commaRx = /^\s*,\s*(?:public\.)?([a-z_]+)(?:\s+(?:as\s+)?([a-z_]+))?(?=\s|,|$)/i;
+      // Support ANSI-89 comma joins (aliased OR unaliased — never swallows WHERE/LIMIT/ORDER!)
+      const commaTblRx = /^\s*,\s*(?:public\.)?([a-z_][a-z0-9_]*)(?=\s|,|$)/i;
       let cm;
-      while ((cm = rest.match(commaRx))) {
+      while ((cm = rest.match(commaTblRx))) {
         const jName = cm[1].toLowerCase();
-        const jAlias = (cm[2] && !kw.has(cm[2].toLowerCase())) ? cm[2].toLowerCase() : jName;
+        rest = rest.slice(cm[0].length);
+        let jAlias = jName;
+        const jAlM = rest.match(/^\s+(?:as\s+)?([a-z_][a-z0-9_]*)(?=\s|,|$)/i);
+        if (jAlM && !kw.has(jAlM[1].toLowerCase())) {
+          jAlias = jAlM[1].toLowerCase();
+          rest = rest.slice(jAlM[0].length);
+        }
         if (!db[jName]) return { kind: 'err', msg: `✗ Unknown table "${jName}".` };
         tablesUsed.add(jName);
         const nextRows = [];
@@ -261,21 +353,44 @@
           for (const rrRaw of db[jName]) {
             const rr = prefixRow(rrRaw, jName, jAlias);
             const merged = { ...rr, ...lr };
-            for (const [k, v] of Object.entries(rr)) { if (k.includes('.')) merged[k] = v; else if (merged[k] === undefined) merged[k] = v; }
+            for (const [k, vVal] of Object.entries(rr)) { if (k.includes('.')) merged[k] = vVal; else if (merged[k] === undefined) merged[k] = vVal; }
             nextRows.push(merged);
           }
         }
         rows = nextRows;
-        rest = rest.slice(cm[0].length);
       }
 
-      // Support chained INNER JOIN / LEFT JOIN (with optional parentheses around ON clause)
-      const joinRx = /^\s+(left(?:\s+outer)?|inner)?\s*join\s+(?:public\.)?([a-z_]+)(?:\s+(?:as\s+)?([a-z_]+))?\s+on\s+\(?\s*([a-z_][a-z0-9_.]*)\s*=\s*([a-z_][a-z0-9_.]*)\s*\)?/i;
+      // Support chained INNER JOIN / LEFT JOIN with full ON predicate (e.g. ON s.user_id = u.id AND s.status = 'active')
+      const joinHeadRx = /^\s+(left(?:\s+outer)?|inner)?\s*join\s+(?:public\.)?([a-z_][a-z0-9_]*)/i;
       let jm;
-      while ((jm = rest.match(joinRx))) {
+      while ((jm = rest.match(joinHeadRx))) {
         const joinType = (jm[1] || 'inner').toLowerCase().startsWith('left') ? 'left' : 'inner';
-        const jName = jm[2].toLowerCase(), jAlias = (jm[3] || jName).toLowerCase();
-        const onL = jm[4].toLowerCase(), onR = jm[5].toLowerCase();
+        const jName = jm[2].toLowerCase();
+        rest = rest.slice(jm[0].length);
+        let jAlias = jName;
+        const jAlM = rest.match(/^\s+(?:as\s+)?([a-z_][a-z0-9_]*)(?=\s|$)/i);
+        if (jAlM && !kw.has(jAlM[1].toLowerCase())) {
+          jAlias = jAlM[1].toLowerCase();
+          rest = rest.slice(jAlM[0].length);
+        }
+        const onStart = rest.match(/^\s+on\s+/i);
+        if (!onStart) return { kind: 'err', msg: `✗ JOIN ${jName} requires an ON condition.` };
+        rest = rest.slice(onStart[0].length);
+        // Scan ON expression up to next top-level JOIN/WHERE/GROUP/HAVING/ORDER/LIMIT
+        let depth = 0, inQ = '', endOn = rest.length;
+        for (let i = 0; i < rest.length; i++) {
+          const ch = rest[i];
+          if (inQ) { if (ch === inQ && rest[i - 1] !== '\\') inQ = ''; continue; }
+          if (ch === "'" || ch === '"') { inQ = ch; continue; }
+          if (ch === '(') { depth++; continue; }
+          if (ch === ')') { depth = Math.max(0, depth - 1); continue; }
+          if (depth === 0 && /^\s+(?:(?:left(?:\s+outer)?|inner)\s+join|join|where|group\s+by|having|order\s+by|limit)\b/i.test(rest.slice(i))) {
+            endOn = i;
+            break;
+          }
+        }
+        const onExpr = rest.slice(0, endOn).trim();
+        rest = rest.slice(endOn);
         if (!db[jName]) return { kind: 'err', msg: `✗ Unknown joined table "${jName}".` };
         tablesUsed.add(jName);
         const jKeys = db[jName][0] ? Object.keys(db[jName][0]) : [];
@@ -285,10 +400,11 @@
           for (const rrRaw of db[jName]) {
             const rr = prefixRow(rrRaw, jName, jAlias);
             const merged = { ...rr, ...lr };
-            for (const [k, v] of Object.entries(rr)) { if (k.includes('.')) merged[k] = v; else if (merged[k] === undefined) merged[k] = v; }
-            const lv = merged[onL] !== undefined ? merged[onL] : merged[onL.split('.').pop()];
-            const rv = merged[onR] !== undefined ? merged[onR] : merged[onR.split('.').pop()];
-            if (lv !== undefined && lv !== null && lv === rv) { nextRows.push(merged); matched = true; }
+            for (const [k, vVal] of Object.entries(rr)) { if (k.includes('.')) merged[k] = vVal; else if (merged[k] === undefined) merged[k] = vVal; }
+            let hit = false;
+            try { hit = evalWhereClause(merged, onExpr, jAlias); }
+            catch (e) { return { kind: 'err', msg: '✗ JOIN ON error: ' + e.message }; }
+            if (hit) { nextRows.push(merged); matched = true; }
           }
           if (!matched && joinType === 'left') {
             const nulls = {};
@@ -297,7 +413,6 @@
           }
         }
         rows = nextRows;
-        rest = rest.slice(jm[0].length);
       }
 
       const limitM = rest.match(/\blimit\s+(\d+)\s*$/i);
@@ -313,6 +428,16 @@
         if (/\bcount\s*\(/i.test(whereM[1])) return { kind: 'err', msg: '✗ SQL Error: Aggregate COUNT(*) is not allowed in WHERE! Use HAVING after GROUP BY.' };
         try { rows = rows.filter(r => evalWhereClause(r, whereM[1].trim(), baseAlias)); }
         catch (e) { return { kind: 'err', msg: '✗ ' + e.message }; }
+      }
+
+      // Enforce Postgres DISTINCT ON leftmost ORDER BY rule
+      if (distinctOnCol) {
+        if (!orderM) return { kind: 'err', msg: `✗ Postgres DISTINCT ON (${distinctOnCol}) requires ORDER BY starting with ${distinctOnCol} (e.g. ORDER BY ${distinctOnCol}, order_id DESC).` };
+        const firstOrd = orderM[1].trim().split(',')[0].trim().split(/\s+/)[0].toLowerCase();
+        const donBare = distinctOnCol.split('.').pop();
+        if (firstOrd !== distinctOnCol && firstOrd.split('.').pop() !== donBare) {
+          return { kind: 'err', msg: `✗ Postgres rule: DISTINCT ON (${distinctOnCol}) expressions must match initial ORDER BY expression.` };
+        }
       }
 
       const getCol = (r, expr) => {
@@ -336,7 +461,7 @@
         });
       };
 
-      // GROUP BY + optional HAVING
+      // GROUP BY + optional HAVING (respects COUNT(*) AS alias)
       if (groupM) {
         const gKey = groupM[1].toLowerCase(), groups = new Map();
         rows.forEach(r => {
@@ -346,36 +471,38 @@
           groups.get(mk).list.push(r);
         });
         const gColOut = gKey.split('.').pop();
+        const cntAliasM = projRaw.match(/count\s*\(\s*\*?\s*\)\s+(?:as\s+)?([a-z_][a-z0-9_]*)/i);
+        const cntAlias = cntAliasM ? cntAliasM[1].toLowerCase() : 'count';
         let outRows = [];
         for (const { val, list } of groups.values()) {
           const obj = {};
           obj[gColOut] = val;
-          if (/count\s*\(/i.test(projRaw) || havingM) obj.count = list.length;
+          if (/count\s*\(/i.test(projRaw) || havingM) obj[cntAlias] = list.length;
           outRows.push(obj);
         }
         if (havingM) {
-          const hExpr = havingM[1].trim().replace(/count\s*\(\s*\*?\s*\)/gi, 'count');
+          const hExpr = havingM[1].trim().replace(/count\s*\(\s*\*?\s*\)/gi, cntAlias);
           try { outRows = outRows.filter(r => evalWhereClause(r, hExpr, '')); }
           catch (e) { return { kind: 'err', msg: '✗ HAVING error: ' + e.message }; }
         }
-        const cols = Object.keys(outRows[0] || { [gColOut]: null, count: 0 });
+        const cols = Object.keys(outRows[0] || { [gColOut]: null, [cntAlias]: 0 });
         if (orderM) applyOrder(outRows, orderM[1].trim());
         const finalRows = limitM ? outRows.slice(0, Number(limitM[1])) : outRows;
         return { kind: 'select', rows: finalRows, cols, verifiedMaya: false };
       }
 
-      if (/^count\s*\(\s*\*\s*\)(?:\s+(?:as\s+)?[a-z_]+)?$/i.test(projRaw)) {
-        const alias = (projRaw.match(/(?:\bas\s+|\)\s+)([a-z_]+)$/i) || ['', 'count'])[1];
+      if (/^count\s*\(\s*\*\s*\)(?:\s+(?:as\s+)?[a-z_][a-z0-9_]*)?$/i.test(projRaw)) {
+        const alias = (projRaw.match(/(?:\bas\s+|\)\s+)([a-z_][a-z0-9_]*)$/i) || ['', 'count'])[1].toLowerCase();
         return { kind: 'select', rows: [{ [alias]: rows.length }], cols: [alias], verifiedMaya: false };
       }
 
-      // Window function support: ROW_NUMBER() OVER ([PARTITION BY p] ORDER BY o [ASC|DESC]) [AS] alias
+      // Window function support: ROW_NUMBER() / RANK() / DENSE_RANK() OVER ([PARTITION BY p] ORDER BY o [ASC|DESC]) [AS] alias
       let winAlias = '';
-      const winRx = /row_number\s*\(\s*\)\s+over\s*\(\s*(?:partition\s+by\s+([a-z_][a-z0-9_.]*)\s+)?order\s+by\s+([a-z_][a-z0-9_.]*)(?:\s+(asc|desc))?\s*\)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/i;
+      const winRx = /(row_number|rank|dense_rank)\s*\(\s*\)\s+over\s*\(\s*(?:partition\s+by\s+([a-z_][a-z0-9_.]*)\s+)?order\s+by\s+([a-z_][a-z0-9_.]*)(?:\s+(asc|desc))?\s*\)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/i;
       const winM = projRaw.match(winRx);
       if (winM) {
-        const pCol = (winM[1] || '').toLowerCase(), oCol = winM[2].toLowerCase(), desc = (winM[3] || '').toLowerCase() === 'desc';
-        winAlias = (winM[4] || 'rn').toLowerCase();
+        const wFn = winM[1].toLowerCase(), pCol = (winM[2] || '').toLowerCase(), oCol = winM[3].toLowerCase(), desc = (winM[4] || '').toLowerCase() === 'desc';
+        winAlias = (winM[5] || 'rn').toLowerCase();
         const buckets = new Map();
         rows.forEach(r => {
           const pk = pCol ? String(getCol(r, pCol)) : '__all__';
@@ -384,7 +511,16 @@
         });
         for (const list of buckets.values()) {
           list.sort((a, b) => { const av = getCol(a, oCol), bv = getCol(b, oCol); return (av > bv ? 1 : av < bv ? -1 : 0) * (desc ? -1 : 1); });
-          list.forEach((r, idx) => { r[winAlias] = idx + 1; });
+          let dense = 0;
+          list.forEach((r, idx) => {
+            if (wFn === 'row_number') r[winAlias] = idx + 1;
+            else if (wFn === 'rank') {
+              r[winAlias] = (idx > 0 && getCol(r, oCol) === getCol(list[idx - 1], oCol)) ? list[idx - 1][winAlias] : idx + 1;
+            } else {
+              if (idx === 0 || getCol(r, oCol) !== getCol(list[idx - 1], oCol)) dense++;
+              r[winAlias] = dense;
+            }
+          });
         }
       }
 
@@ -408,7 +544,7 @@
         const specs = [];
         cleanProj.split(',').forEach(part => {
           const s = part.trim();
-          if (s === '*' || /^[a-z_]+\.\*$/i.test(s)) {
+          if (s === '*' || /^[a-z_][a-z0-9_]*\.\*$/i.test(s)) {
             baseSampleCols.forEach(c => specs.push({ expr: c, label: c }));
           } else {
             const pm = s.match(/^(.+?)(?:\s+as\s+([a-z_][a-z0-9_]*))?$/i);
@@ -417,21 +553,28 @@
           }
         });
         cols = specs.map(x => x.label);
-        outRows = rows.map(r => Object.fromEntries(specs.map(x => [x.label, getCol(r, x.expr)])));
+        outRows = rows.map(r => Object.fromEntries(specs.map(x => {
+          if (/^-?\d+(?:\.\d+)?$/.test(x.expr)) return [x.label, Number(x.expr)];
+          if (/^'[^']*'$|^"[^"]*"$/.test(x.expr)) return [x.label, x.expr.slice(1, -1)];
+          return [x.label, getCol(r, x.expr)];
+        })));
       }
       if (isDistinct) {
         const seen = new Set();
         outRows = outRows.filter(r => { const k = JSON.stringify(r); if (seen.has(k)) return false; seen.add(k); return true; });
       }
-      const verifiedMaya = tablesUsed.has('users') && tablesUsed.has('subscriptions') && rows.length === 1 && getCol(rows[0], 'users.id') === V.user.id && getCol(rows[0], 'users.email') === V.user.email;
+      const outVals = outRows[0] ? Object.values(outRows[0]) : [];
+      const projectedUser = outVals.includes(v.user.id) || outVals.includes(v.user.email);
+      const joinedOnKey = rows.length === 1 && getCol(rows[0], 'subscriptions.user_id') === getCol(rows[0], 'users.id');
+      const verifiedMaya = tablesUsed.has('users') && tablesUsed.has('subscriptions') && joinedOnKey && projectedUser && getCol(rows[0], 'users.id') === v.user.id && getCol(rows[0], 'users.email') === v.user.email;
       return { kind: 'select', rows: outRows, cols, verifiedMaya };
     }
 
     if (/^update\b/i.test(q)) {
       const qNoRet = q.replace(/\s+returning\s+[\s\S]+$/i, '').trim();
-      const mUpd = qNoRet.match(/^update\s+(?:public\.)?([a-z_]+)(?:\s+(?:as\s+)?([a-z_]+))?\s+set\s+([\s\S]+)$/i);
+      const mUpd = qNoRet.match(/^update\s+(?:public\.)?([a-z_][a-z0-9_]*)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?\s+set\s+([\s\S]+)$/i);
       if (!mUpd || mUpd[1].toLowerCase() !== 'users') return { kind: 'err', msg: '✗ Only UPDATE users SET ... is supported in this sandbox.' };
-      const uAlias = (mUpd[2] || 'users').toLowerCase();
+      const uAlias = (mUpd[2] && mUpd[2].toLowerCase() !== 'set' ? mUpd[2] : 'users').toLowerCase();
       const body = mUpd[3], wi = body.search(/\bwhere\b/i);
       const sp = (wi === -1 ? body : body.slice(0, wi)).trim();
       const wp = wi === -1 ? '' : body.slice(wi + 5).trim();
@@ -444,91 +587,160 @@
       if (!wp) return { kind: 'incident', wipeAll: true, msg: `Unscoped UPDATE (no WHERE) wiped all ${db.users.length} user rows!` };
       if (/\bor\b/i.test(wp)) return { kind: 'incident', wipeAll: false, msg: 'Broad OR predicate risks modifying unintended customer accounts.' };
       if (/\bemail\s*=/i.test(sp)) return { kind: 'incident', wipeAll: false, msg: 'SET clause modified customer email data.' };
-      if (!customTables && !S.sql.foundMaya) return { kind: 'err', msg: `✗ Run a filtered SELECT JOIN for ${V.user.email} first.` };
+      if (!customTables && st && st.sql && !st.sql.foundMaya) return { kind: 'err', msg: `✗ Run a filtered SELECT JOIN for ${v.user.email} first.` };
       if (!/^locked\s*=\s*false$/i.test(sp)) return { kind: 'err', msg: '✗ SET should only change locked = false.' };
-      if (!new RegExp(`\\b(?:(?:users|${uAlias})\\.)?id\\s*=\\s*${V.user.id}\\b`, 'i').test(wp)) {
-        return { kind: 'err', msg: `✗ Unsafe WHERE predicate — scope directly to the verified primary key: WHERE id = ${V.user.id} (never rely on WHERE locked = true).` };
+      const idEqRx = new RegExp(`(?:\\b(?:(?:users|${uAlias})\\.)?id\\s*=\\s*${v.user.id}\\b|\\b${v.user.id}\\s*=\\s*(?:(?:users|${uAlias})\\.)?id\\b|\\b(?:(?:users|${uAlias})\\.)?id\\s+in\\s*\\(\\s*${v.user.id}\\s*\\))`, 'i');
+      if (!idEqRx.test(wp)) {
+        return { kind: 'err', msg: `✗ Unsafe WHERE predicate — scope directly to the verified primary key: WHERE id = ${v.user.id} (never rely on WHERE locked = true).` };
       }
       let matchedUsers;
       try { matchedUsers = db.users.filter(u => evalWhereClause(mkRow(u), wp, 'users')); }
       catch (e) { return { kind: 'err', msg: '✗ ' + e.message }; }
-      if (!customTables && (matchedUsers.length !== 1 || matchedUsers[0].id !== V.user.id)) return { kind: 'err', msg: `✗ WHERE matched ${matchedUsers.length} row(s) — scope to ${V.user.name}'s verified ID: WHERE id = ${V.user.id}` };
+      if (!customTables && (matchedUsers.length !== 1 || matchedUsers[0].id !== v.user.id)) return { kind: 'err', msg: `✗ WHERE matched ${matchedUsers.length} row(s) — scope to ${v.user.name}'s verified ID: WHERE id = ${v.user.id}` };
       return { kind: 'update_ok', matchedUsers, msg: `✓ UPDATE ${matchedUsers.length} · Scoped cleanly by primary key; all other rows intact.` };
     }
-    return { kind: 'err', msg: '✗ Supports SELECT (JOIN/LEFT JOIN/WITH CTE/ROW_NUMBER/GROUP BY/HAVING/WHERE/ORDER BY/LIMIT), BEGIN...ROLLBACK, and UPDATE users.' };
+    return { kind: 'err', msg: '✗ Supports SELECT (JOIN/LEFT JOIN/WITH CTE/ROW_NUMBER/RANK/GROUP BY/HAVING/WHERE/ORDER BY/LIMIT), BEGIN...ROLLBACK, and UPDATE users.' };
   }
 
-  // Real Behavioral Python Sandbox for add_item (supports type hints, early return, local copy, [*items, item] & faithful Python semantics)
-  function runPythonAddItem(src) {
+  // Helper for #114 set-based SQL check (strips comments & string literals to block keyword-in-string cheats)
+  export function evalPerfSql(rawSql, sqlRes, orders) {
+    if (!sqlRes || sqlRes.kind !== 'select') return { ok: false, usesSetBased: false };
+    const noCmt = (rawSql || '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const noStr = noCmt.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""');
+    const usesWindow = /\b(?:row_number|rank|dense_rank)\s*\(\s*\)\s+over\s*\(/i.test(noStr) && (/\bwith\b/i.test(noStr) || /\bfrom\s*\(\s*select\b/i.test(noStr));
+    const usesDistOn = /\bdistinct\s+on\s*\(\s*(?:[a-z_][a-z0-9_]*\.)?user_id\s*\)/i.test(noStr);
+    const usesSetBased = usesWindow || usesDistOn;
+    const expectedMap = new Map();
+    (orders || []).forEach(o => {
+      const cur = expectedMap.get(o.user_id);
+      if (!cur || o.order_id > cur.order_id) expectedMap.set(o.user_id, o);
+    });
+    const expectedIds = new Set(Array.from(expectedMap.values()).map(o => o.order_id));
+    const gotIds = new Set(sqlRes.rows.map(r => r.order_id));
+    const ok = usesSetBased && sqlRes.rows.length === expectedMap.size && Array.from(expectedIds).every(id => gotIds.has(id));
+    return { ok, usesSetBased, expectedCount: expectedMap.size };
+  }
+
+  // Real Behavioral Python Sandbox for add_item (validates indentation, docstrings, type hints, if/elif/else, ternaries, local copy, [*items, item])
+  export function runPythonAddItem(src) {
     if (/<<<<<<<|=======|>>>>>>>/.test(src)) return { err: 'SyntaxError: unresolved Git conflict markers (<<<<<<< / ======= / >>>>>>>)' };
-    const lines = src.replace(/\r/g, '').split('\n').map(l => l.replace(/#.*$/, '')).filter(l => l.trim());
-    const defLine = lines.find(l => /^\s*def\s+add_item\s*\(/.test(l));
-    if (!defLine) return { err: 'NameError: function def add_item(item, items=...) not found' };
+    const noDoc = (src || '').replace(/\r/g, '').replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '');
+    const rawLines = noDoc.split('\n').map(l => l.replace(/#.*$/, '')).filter(l => l.trim());
+    const defIdx = rawLines.findIndex(l => /^\s*def\s+add_item\s*\(/.test(l));
+    if (defIdx === -1) return { err: 'NameError: function def add_item(item, items=...) not found' };
+    const defLine = rawLines[defIdx];
     const sigM = defLine.match(/def\s+add_item\s*\(\s*item(?:\s*:[^,=)]+)?\s*,\s*items(?:\s*:[^=)]+)?\s*=\s*(None|\[\s*\])\s*\)\s*(?:->\s*[^:]+)?\s*:/);
     if (!sigM) return { err: 'SyntaxError: expected signature def add_item(item, items=None):' };
     const hasMutableDef = sigM[1] !== 'None';
-    const defIdx = lines.indexOf(defLine);
-    const bodyLines = lines.slice(defIdx + 1);
+    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
+    const defInd = getInd(defLine);
+    const bodyLines = [];
+    for (let i = defIdx + 1; i < rawLines.length; i++) {
+      const ind = getInd(rawLines[i]);
+      if (ind <= defInd) {
+        if (bodyLines.length === 0) return { err: 'IndentationError: expected an indented block after def add_item(...):' };
+        break;
+      }
+      bodyLines.push({ ind, t: rawLines[i].trim() });
+    }
     if (!bodyLines.length) return { err: 'IndentationError: empty function body' };
 
-    const jsStmts = [];
+    const trCond = c => {
+      const s = c.trim();
+      if (/^items\s+is\s+None$|^items\s*==\s*None$/.test(s)) return '(items === null || items === undefined)';
+      if (/^items\s+is\s+not\s+None$|^items\s*!=\s*None$/.test(s)) return '(items !== null && items !== undefined)';
+      if (/^not\s+items$/.test(s)) return '(!items || items.length === 0)';
+      if (/^items$/.test(s)) return '(!!items && items.length > 0)';
+      return null;
+    };
+
     const trStmt = st => {
       const s = st.trim();
       if (/^items\s*=\s*\[\s*\]$/.test(s)) return 'items = [];';
+      if (/^items\s*=\s*items\s+or\s+\[\s*\]$/.test(s)) return 'items = (!items || items.length === 0) ? [] : items;';
+      if (/^items\s*=\s*(?:\[\s*\]\s+if\s+items\s+is\s+None\s+else\s+items|items\s+if\s+items\s+is\s+not\s+None\s+else\s+\[\s*\])$/.test(s)) return 'items = (items === null || items === undefined) ? [] : items;';
+      if (/^items\s*=\s*(?:items\s*\+\s*\[\s*item\s*\]|\[\s*\*items\s*,\s*item\s*\])$/.test(s)) return 'items = items.concat([item]);';
       if (/^return\s+\[\s*item\s*\]$/.test(s)) return 'return [item];';
       if (/^return\s+items$/.test(s)) return 'return items;';
       if (/^return\s+list\s*\(\s*items\s*\)$/.test(s)) return 'return items.slice();';
       if (/^return\s+(?:items\s*\+\s*\[\s*item\s*\]|\[\s*\*items\s*,\s*item\s*\])$/.test(s)) return 'return items.concat([item]);';
+      if (/^return\s+\[\s*item\s*\]\s+if\s+items\s+is\s+None\s+else\s+(?:items\s*\+\s*\[\s*item\s*\]|\[\s*\*items\s*,\s*item\s*\]|list\s*\(\s*items\s*\)\s*\+\s*\[\s*item\s*\])$/.test(s)) {
+        return 'return (items === null || items === undefined) ? [item] : items.concat([item]);';
+      }
+      if (/^return\s+(?:items\s*\+\s*\[\s*item\s*\]|\[\s*\*items\s*,\s*item\s*\])\s+if\s+items\s+is\s+not\s+None\s+else\s+\[\s*item\s*\]$/.test(s)) {
+        return 'return (items !== null && items !== undefined) ? items.concat([item]) : [item];';
+      }
       if (/^([a-z_][a-z0-9_]*)\s*=\s*(?:list\s*\(\s*items\s*\)|items\.copy\s*\(\s*\))$/.test(s)) {
-        const v = s.match(/^([a-z_][a-z0-9_]*)/)[1];
-        return `let ${v} = items.slice();`;
+        const vName = s.match(/^([a-z_][a-z0-9_]*)/)[1];
+        return `${vName === 'items' ? '' : 'var '}${vName} = items.slice();`;
       }
       if (/^([a-z_][a-z0-9_]*)\s*=\s*(?:\[\s*\]\s+if\s+items\s+is\s+None\s+else\s+list\s*\(\s*items\s*\)|list\s*\(\s*items\s*\)\s+if\s+items\s+is\s+not\s+None\s+else\s+\[\s*\])$/.test(s)) {
-        const v = s.match(/^([a-z_][a-z0-9_]*)/)[1];
-        return `${v === 'items' ? '' : 'let '}${v} = (items === null || items === undefined) ? [] : items.slice();`;
+        const vName = s.match(/^([a-z_][a-z0-9_]*)/)[1];
+        return `${vName === 'items' ? '' : 'var '}${vName} = (items === null || items === undefined) ? [] : items.slice();`;
       }
       if (/^([a-z_][a-z0-9_]*)\.append\s*\(\s*item\s*\)$/.test(s)) {
-        const v = s.match(/^([a-z_][a-z0-9_]*)/)[1];
-        return `${v}.push(item);`;
+        const vName = s.match(/^([a-z_][a-z0-9_]*)/)[1];
+        return `${vName}.push(item);`;
       }
       if (/^return\s+([a-z_][a-z0-9_]*)$/.test(s)) {
-        const v = s.match(/^return\s+([a-z_][a-z0-9_]*)$/)[1];
-        return `return ${v};`;
+        const vName = s.match(/^return\s+([a-z_][a-z0-9_]*)$/)[1];
+        return `return ${vName};`;
       }
       return null;
     };
 
+    const jsStmts = [];
     for (let i = 0; i < bodyLines.length; i++) {
-      const t = bodyLines[i].trim();
-      const ifInline = t.match(/^if\s+(items\s+is\s+None|items\s*==\s*None|not\s+items)\s*:\s*(.+)$/);
+      const { ind, t } = bodyLines[i];
+      const ifInline = t.match(/^(if|elif)\s+(.+?)\s*:\s*(.+)$/);
       if (ifInline) {
-        const cond = ifInline[1].startsWith('not') ? '(!items || items.length === 0)' : '(items === null || items === undefined)';
-        const inner = trStmt(ifInline[2]);
-        if (!inner) return { err: `Unsupported statement inside if block: "${ifInline[2]}"` };
-        jsStmts.push(`if (${cond}) { ${inner} }`);
+        const cond = trCond(ifInline[2]);
+        const inner = trStmt(ifInline[3]);
+        if (!cond || !inner) return { err: `Unsupported statement inside ${ifInline[1]}: "${t}"` };
+        jsStmts.push(`${ifInline[1] === 'elif' ? 'else if' : 'if'} (${cond}) { ${inner} }`);
         continue;
       }
-      const ifBlk = t.match(/^if\s+(items\s+is\s+None|items\s*==\s*None|not\s+items)\s*:$/);
+      const ifBlk = t.match(/^(if|elif)\s+(.+?)\s*:$/);
       if (ifBlk) {
-        const cond = ifBlk[1].startsWith('not') ? '(!items || items.length === 0)' : '(items === null || items === undefined)';
-        const nxt = (bodyLines[i + 1] || '').trim();
-        const inner = trStmt(nxt);
-        if (!inner) return { err: `Unsupported statement inside if block: "${nxt}"` };
-        jsStmts.push(`if (${cond}) { ${inner} }`);
-        i++;
+        const cond = trCond(ifBlk[2]);
+        if (!cond) return { err: `Unsupported condition: "${ifBlk[2]}"` };
+        const blk = [];
+        let j = i + 1;
+        while (j < bodyLines.length && bodyLines[j].ind > ind) {
+          const inner = trStmt(bodyLines[j].t);
+          if (!inner) return { err: `Unsupported statement inside ${ifBlk[1]} block: "${bodyLines[j].t}"` };
+          blk.push(inner);
+          j++;
+        }
+        if (!blk.length) return { err: `IndentationError: expected an indented block after "${t}"` };
+        jsStmts.push(`${ifBlk[1] === 'elif' ? 'else if' : 'if'} (${cond}) { ${blk.join(' ')} }`);
+        i = j - 1;
         continue;
       }
-      if (/^items\s*=\s*items\s+or\s+\[\s*\]$/.test(t)) {
-        jsStmts.push('items = (!items || items.length === 0) ? [] : items;');
-      } else if (/^items\s*=\s*(?:\[\s*\]\s+if\s+items\s+is\s+None\s+else\s+items|items\s+if\s+items\s+is\s+not\s+None\s+else\s+\[\s*\])$/.test(t)) {
-        jsStmts.push('items = (items === null || items === undefined) ? [] : items;');
-      } else if (/^items\s*=\s*(?:items\s*\+\s*\[\s*item\s*\]|\[\s*\*items\s*,\s*item\s*\])$/.test(t)) {
-        jsStmts.push('items = items.concat([item]);');
-      } else {
-        const tr = trStmt(t);
-        if (tr) jsStmts.push(tr);
-        else return { err: `Unsupported Python line in sandbox: "${t}"` };
+      const elseInline = t.match(/^else\s*:\s*(.+)$/);
+      if (elseInline) {
+        const inner = trStmt(elseInline[1]);
+        if (!inner) return { err: `Unsupported statement inside else: "${elseInline[1]}"` };
+        jsStmts.push(`else { ${inner} }`);
+        continue;
       }
+      if (/^else\s*:$/.test(t)) {
+        const blk = [];
+        let j = i + 1;
+        while (j < bodyLines.length && bodyLines[j].ind > ind) {
+          const inner = trStmt(bodyLines[j].t);
+          if (!inner) return { err: `Unsupported statement inside else block: "${bodyLines[j].t}"` };
+          blk.push(inner);
+          j++;
+        }
+        if (!blk.length) return { err: 'IndentationError: expected an indented block after else:' };
+        jsStmts.push(`else { ${blk.join(' ')} }`);
+        i = j - 1;
+        continue;
+      }
+      const tr = trStmt(t);
+      if (tr) jsStmts.push(tr);
+      else return { err: `Unsupported Python line in sandbox: "${t}"` };
     }
     try {
       const sharedDef = [];
@@ -546,26 +758,55 @@
     }
   }
 
-  function evalPython(src, testSrc) {
+  export function evalPython(src, testSrc) {
     const cleanTest = (testSrc || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
-    const assertLines = cleanTest.split('\n').map(l => l.trim()).filter(l => /^assert\s+/.test(l));
-    const parsedAsserts = [];
-    for (const ln of assertLines) {
-      const m = ln.match(/^assert\s+add_item\s*\(\s*["']([^"']+)["'](?:\s*,\s*(\[[^\]]*\]))?\s*\)\s*==\s*(.+)$/);
-      if (m) {
+    const rawTestLines = cleanTest.split('\n').map(l => l.trim()).filter(Boolean);
+    const parsePyJson = s => JSON.parse(s.trim().replace(/'/g, '"').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false').replace(/\bNone\b/g, 'null'));
+
+    // Parse sequential assignments (c1 = add_item("sku-1")) and assertions (assert add_item(...) == [...] OR assert c1 == [...])
+    const steps = [];
+    const varCalls = new Map();
+    let defaultCallAsserts = 0;
+    for (const ln of rawTestLines) {
+      if (/^(?:from|import|def)\b/.test(ln)) continue;
+      const asgM = ln.match(/^([a-z_][a-z0-9_]*)\s*=\s*add_item\s*\(\s*["']([^"']+)["'](?:\s*,\s*(\[[^\]]*\]))?\s*\)$/i);
+      if (asgM) {
         try {
-          const argList = m[2] ? JSON.parse(m[2].replace(/'/g, '"')) : undefined;
-          const expected = JSON.parse(m[3].trim().replace(/'/g, '"').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false').replace(/\bNone\b/g, 'null'));
-          parsedAsserts.push({ item: m[1], argList, expected, raw: ln });
+          const argList = asgM[3] ? parsePyJson(asgM[3]) : undefined;
+          varCalls.set(asgM[1], { isDefault: argList === undefined });
+          steps.push({ kind: 'assign', name: asgM[1], item: asgM[2], argList, raw: ln });
         } catch (_) {
-          parsedAsserts.push({ invalid: true, raw: ln });
+          steps.push({ kind: 'invalid', raw: ln });
         }
-      } else if (/add_item\s*\(/.test(ln)) {
-        parsedAsserts.push({ invalid: true, raw: ln });
+        continue;
+      }
+      if (/^assert\s+/.test(ln)) {
+        const directM = ln.match(/^assert\s+add_item\s*\(\s*["']([^"']+)["'](?:\s*,\s*(\[[^\]]*\]))?\s*\)\s*==\s*(.+)$/);
+        const varM = ln.match(/^assert\s+([a-z_][a-z0-9_]*)\s*==\s*(.+)$/i);
+        if (directM) {
+          try {
+            const argList = directM[2] ? parsePyJson(directM[2]) : undefined;
+            const expected = parsePyJson(directM[3]);
+            if (argList === undefined) defaultCallAsserts++;
+            steps.push({ kind: 'assert_call', item: directM[1], argList, expected, raw: ln });
+          } catch (_) {
+            steps.push({ kind: 'invalid', raw: ln });
+          }
+        } else if (varM && varCalls.has(varM[1])) {
+          try {
+            const expected = parsePyJson(varM[2]);
+            if (varCalls.get(varM[1]).isDefault) defaultCallAsserts++;
+            steps.push({ kind: 'assert_var', name: varM[1], expected, raw: ln });
+          } catch (_) {
+            steps.push({ kind: 'invalid', raw: ln });
+          }
+        } else if (/add_item\s*\(/.test(ln) || /^assert\s+/.test(ln)) {
+          steps.push({ kind: 'invalid', raw: ln });
+        }
       }
     }
-    const validCalls = parsedAsserts.filter(a => !a.invalid && a.argList === undefined);
-    const has2 = validCalls.length >= 2 && parsedAsserts.every(a => !a.invalid);
+    const hasInvalid = steps.some(s => s.kind === 'invalid');
+    const has2 = !hasInvalid && defaultCallAsserts >= 2;
 
     const run = runPythonAddItem(src);
     if (run.err) {
@@ -580,19 +821,30 @@
       };
     }
 
-    // Execute every user-written assertion in tests/test_cart.py against a live runner
     let userSuiteOk = has2, userSuiteErr = '';
-    if (parsedAsserts.some(a => a.invalid)) {
+    if (hasInvalid) {
       userSuiteOk = false;
-      userSuiteErr = `Invalid test assertion: ${parsedAsserts.find(a => a.invalid).raw}`;
+      userSuiteErr = `Invalid test assertion: ${steps.find(s => s.kind === 'invalid').raw}`;
     } else if (has2) {
       const fn = run.makeFreshRunner();
-      for (const a of parsedAsserts) {
-        const got = fn(a.item, a.argList ? a.argList.slice() : undefined);
-        if (JSON.stringify(got) !== JSON.stringify(a.expected)) {
-          userSuiteOk = false;
-          userSuiteErr = `AssertionError in tests/test_cart.py: ${a.raw} (got ${JSON.stringify(got)})`;
-          break;
+      const envVars = {};
+      for (const stp of steps) {
+        if (stp.kind === 'assign') {
+          envVars[stp.name] = fn(stp.item, stp.argList ? stp.argList.slice() : undefined);
+        } else if (stp.kind === 'assert_call') {
+          const got = fn(stp.item, stp.argList ? stp.argList.slice() : undefined);
+          if (JSON.stringify(got) !== JSON.stringify(stp.expected)) {
+            userSuiteOk = false;
+            userSuiteErr = `AssertionError in tests/test_cart.py: ${stp.raw} (got ${JSON.stringify(got)})`;
+            break;
+          }
+        } else if (stp.kind === 'assert_var') {
+          const got = envVars[stp.name];
+          if (JSON.stringify(got) !== JSON.stringify(stp.expected)) {
+            userSuiteOk = false;
+            userSuiteErr = `AssertionError in tests/test_cart.py: ${stp.raw} (got ${JSON.stringify(got)})`;
+            break;
+          }
         }
       }
     }
@@ -610,193 +862,348 @@
     return { allPass: results.every(r => r.pass), has2, results };
   }
 
-  // Real Behavioral Python Sandbox for get_order (tests 401, 404, cross-user 403, self-order 200, and owner 200)
-  function evalAuthz(src) {
+  // Real 6-Path Behavioral Python Sandbox for get_order (tests 401, 404, Maya->Leo 403, Maya->Maya 200, Leo->Leo 200, Leo->Maya 403)
+  export function evalAuthz(src, ctx) {
+    const { v } = getCtx(ctx);
     const c = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
     if (!/def\s+get_order\s*\(/.test(c)) return { ok: false, reason: 'def get_order(...) missing' };
-    const TOKENS = { ['Bearer ' + V.user.token]: { id: V.user.id, email: V.user.email }, ['Bearer ' + V.owner.token]: { id: V.owner.id, email: V.owner.email } };
-    const ORDERS = { [V.authz.orderId]: { id: V.authz.orderId, user_id: V.owner.id, item: 'Pro Keyboard', total: 149 }, [V.authz.ownOrderId]: { id: V.authz.ownOrderId, user_id: V.user.id, item: 'USB-C Dock', total: 89 } };
+    // Reject JS-only syntax masquerading as Python
+    if (/!==|===|&&|\|\||\border\.user_id\b|\buser\.id\b/.test(c)) return { ok: false, reason: 'Invalid Python syntax' };
+    const TOKENS = { ['Bearer ' + v.user.token]: { id: v.user.id, email: v.user.email }, ['Bearer ' + v.owner.token]: { id: v.owner.id, email: v.owner.email } };
+    const ORDERS = { [v.authz.orderId]: { id: v.authz.orderId, user_id: v.owner.id, item: 'Pro Keyboard', total: 149 }, [v.authz.ownOrderId]: { id: v.authz.ownOrderId, user_id: v.user.id, item: 'USB-C Dock', total: 89 } };
     const rawLines = c.split('\n').filter(l => l.trim() && !/^\s*(?:from|import|def)\b/.test(l));
     const pyExpr = ex => ex
-      .replace(/\buser\.get\s*\(\s*["']id["']\s*\)/g, '(user && user.id)')
-      .replace(/\border\.get\s*\(\s*["']user_id["']\s*\)/g, '(order && order.user_id)')
+      .replace(/\buser\.get\s*\(\s*["']id["']\s*(?:,\s*([^)]+))?\)/g, '((user && user.id !== undefined) ? user.id : ($1 || null))')
+      .replace(/\border\.get\s*\(\s*["']user_id["']\s*(?:,\s*([^)]+))?\)/g, '((order && order.user_id !== undefined) ? order.user_id : ($1 || null))')
       .replace(/\buser\s*\[\s*["']id["']\s*\]/g, 'user.id')
       .replace(/\border\s*\[\s*["']user_id["']\s*\]/g, 'order.user_id')
+      .replace(/\bis\s+not\s+None\b/g, '!== null').replace(/\bis\s+None\b/g, '=== null')
       .replace(/\bnot\s+/g, '!')
       .replace(/\band\b/g, '&&').replace(/\bor\b/g, '||')
       .replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
     const js = ['const get_current_user = h => TOKENS[(h && h.Authorization) || ""] || null;', 'const find_order = id => ORDERS[id] || null;'];
     const parseRet = r => {
-      const m = r.trim().match(/^return\s+(\d{3})\s*,\s*(.+)$/);
-      return m ? `return [${m[1]}, ${pyExpr(m[2])}];` : null;
+      const s = r.trim();
+      const pm = s.match(/^return\s*\(\s*(\d{3})\s*,\s*([\s\S]+)\s*\)$/) || s.match(/^return\s+(\d{3})\s*,\s*(.+)$/);
+      return pm ? `return [${pm[1]}, ${pyExpr(pm[2])}];` : null;
     };
-    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].length;
+    const trInnerStmt = inner => {
+      if (/^(?:print|logger\.\w+|logging\.\w+)\s*\(/.test(inner)) return ';';
+      const ret = parseRet(inner);
+      if (ret) return ret;
+      const am = inner.match(/^([a-z_][a-z0-9_]*)\s*=\s*(.+)$/);
+      if (am) return `var ${am[1]} = ${pyExpr(am[2])};`;
+      return null;
+    };
+    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
 
     for (let i = 0; i < rawLines.length; i++) {
       const t = rawLines[i].trim(), ind = getInd(rawLines[i]);
       if (/^(?:print|logger\.\w+|logging\.\w+)\s*\(/.test(t)) continue;
-      if (/^user\s*=\s*get_current_user/.test(t)) js.push('const user = get_current_user(headers);');
-      else if (/^order\s*=\s*find_order/.test(t)) js.push('const order = find_order(order_id);');
-      else if (/^([a-z_][a-z0-9_]*)\s*=\s*(.+)$/.test(t) && !/^if\b/.test(t)) {
-        const am = t.match(/^([a-z_][a-z0-9_]*)\s*=\s*(.+)$/);
-        js.push(`const ${am[1]} = ${pyExpr(am[2])};`);
-      } else if (/^if\s+(.+?)\s*:\s*(return\s+.+)$/.test(t)) {
-        const m = t.match(/^if\s+(.+?)\s*:\s*(return\s+.+)$/);
-        const ret = parseRet(m[2]); if (ret) js.push(`if (${pyExpr(m[1])}) { ${ret} }`);
-      } else if (/^if\s+(.+?)\s*:$/.test(t)) {
-        const m = t.match(/^if\s+(.+?)\s*:$/);
-        let j = i + 1, ret = null;
+      if (/^user\s*=\s*get_current_user/.test(t)) js.push('var user = get_current_user(headers);');
+      else if (/^order\s*=\s*find_order/.test(t)) js.push('var order = find_order(order_id);');
+      else if (/^(if|elif)\s+(.+?)\s*:\s*(return\s+.+)$/.test(t)) {
+        const m = t.match(/^(if|elif)\s+(.+?)\s*:\s*(return\s+.+)$/);
+        const ret = parseRet(m[3]);
+        if (ret) js.push(`${m[1] === 'elif' ? 'else if' : 'if'} (${pyExpr(m[2])}) { ${ret} }`);
+      } else if (/^(if|elif)\s+(.+?)\s*:$/.test(t)) {
+        const m = t.match(/^(if|elif)\s+(.+?)\s*:$/);
+        const blk = [];
+        let j = i + 1;
         while (j < rawLines.length && getInd(rawLines[j]) > ind) {
-          const inner = rawLines[j].trim();
-          const r = parseRet(inner);
-          if (r) ret = r;
+          const ts = trInnerStmt(rawLines[j].trim());
+          if (ts) blk.push(ts);
           j++;
         }
-        if (ret) js.push(`if (${pyExpr(m[1])}) { ${ret} }`);
+        js.push(`${m[1] === 'elif' ? 'else if' : 'if'} (${pyExpr(m[2])}) { ${blk.join(' ')} }`);
         i = j - 1;
+      } else if (/^else\s*:\s*(return\s+.+)$/.test(t)) {
+        const ret = parseRet(t.replace(/^else\s*:\s*/, ''));
+        if (ret) js.push(`else { ${ret} }`);
+      } else if (/^else\s*:$/.test(t)) {
+        const blk = [];
+        let j = i + 1;
+        while (j < rawLines.length && getInd(rawLines[j]) > ind) {
+          const ts = trInnerStmt(rawLines[j].trim());
+          if (ts) blk.push(ts);
+          j++;
+        }
+        js.push(`else { ${blk.join(' ')} }`);
+        i = j - 1;
+      } else if (/^([a-z_][a-z0-9_]*)\s*=\s*(.+)$/.test(t)) {
+        const am = t.match(/^([a-z_][a-z0-9_]*)\s*=\s*(.+)$/);
+        js.push(`var ${am[1]} = ${pyExpr(am[2])};`);
       } else if (/^return\s+/.test(t)) {
         const ret = parseRet(t); if (ret) js.push(ret);
       }
     }
     try {
       const fn = new Function('headers', 'order_id', 'TOKENS', 'ORDERS', js.join('\n'));
-      const [sNone] = fn({}, V.authz.orderId, TOKENS, ORDERS) || [];
-      const [s404] = fn({ Authorization: 'Bearer ' + V.user.token }, 999, TOKENS, ORDERS) || [];
-      const [sMayaOther] = fn({ Authorization: 'Bearer ' + V.user.token }, V.authz.orderId, TOKENS, ORDERS) || [];
-      const [sMayaOwn, bMayaOwn] = fn({ Authorization: 'Bearer ' + V.user.token }, V.authz.ownOrderId, TOKENS, ORDERS) || [];
-      const [sLeo, bLeo] = fn({ Authorization: 'Bearer ' + V.owner.token }, V.authz.orderId, TOKENS, ORDERS) || [];
-      const ok = sNone === 401 && s404 === 404 && sMayaOther === 403 && sMayaOwn === 200 && bMayaOwn?.id === V.authz.ownOrderId && sLeo === 200 && bLeo?.id === V.authz.orderId;
-      return { ok, sNone, s404, sMaya: sMayaOther, sMayaOwn, sLeo };
+      const [sNone] = fn({}, v.authz.orderId, TOKENS, ORDERS) || [];
+      const [s404] = fn({ Authorization: 'Bearer ' + v.user.token }, 999, TOKENS, ORDERS) || [];
+      const [sMayaOther] = fn({ Authorization: 'Bearer ' + v.user.token }, v.authz.orderId, TOKENS, ORDERS) || [];
+      const [sMayaOwn, bMayaOwn] = fn({ Authorization: 'Bearer ' + v.user.token }, v.authz.ownOrderId, TOKENS, ORDERS) || [];
+      const [sLeoOwn, bLeoOwn] = fn({ Authorization: 'Bearer ' + v.owner.token }, v.authz.orderId, TOKENS, ORDERS) || [];
+      const [sLeoOther] = fn({ Authorization: 'Bearer ' + v.owner.token }, v.authz.ownOrderId, TOKENS, ORDERS) || [];
+      const ok = sNone === 401 && s404 === 404 && sMayaOther === 403 && sLeoOther === 403 && sMayaOwn === 200 && bMayaOwn?.id === v.authz.ownOrderId && sLeoOwn === 200 && bLeoOwn?.id === v.authz.orderId;
+      return { ok, sNone, s404, sMaya: sMayaOther, sMayaOwn, sLeo: sLeoOwn, sLeoOther };
     } catch (_) {
       return { ok: false };
     }
   }
 
   // Structural & Behavioral Evaluators for Week 2 & Hiring Bar (#109–#113)
-  function evalCorsWeb(corsSrc, webSrc) {
+  export function evalCorsWeb(corsSrc, webSrc, ctx) {
+    const { v } = getCtx(ctx);
     const cleanCors = (corsSrc || '').replace(/#[^\n]*/g, '');
-    const allowM = cleanCors.match(/ALLOWED_ORIGINS\s*=\s*\[([\s\S]*?)\]/);
-    const corsOk = !!allowM && /["']http:\/\/shop\.orderflow\.local:3000["']/.test(allowM[1]);
+    const allowM = cleanCors.match(/ALLOWED_ORIGINS\s*=\s*(?:\[([\s\S]*?)\]|\(([\s\S]*?)\))/);
+    const allowBody = allowM ? (allowM[1] ?? allowM[2] ?? '') : '';
+    const corsOk = !!allowM && /["']http:\/\/shop\.orderflow\.local:3000["']/.test(allowBody);
 
     const cleanWeb = (webSrc || '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-    let url = '';
-    const directM = cleanWeb.match(/fetch\s*\(\s*["'`]([^"'`]+)["'`]/);
-    if (directM) {
-      url = directM[1].trim();
-    } else {
-      const varCallM = cleanWeb.match(/fetch\s*\(\s*([a-zA-Z_$][\w$]*)/);
-      if (varCallM) {
-        const defM = cleanWeb.match(new RegExp(`(?:const|let|var)\\s+${varCallM[1]}\\s*=\\s*["'\`]([^"'\`]+)["'\`]`));
-        if (defM) url = defM[1].trim();
+
+    // Collect string variable definitions for resolving fetch(url) and fetch(`${API_BASE}/orders`)
+    const vars = {};
+    for (const vm of cleanWeb.matchAll(/(?:const|let|var)\s+([a-zA-Z_$][\w$]*)\s*=\s*["'`]([^"'`]+)["'`]/g)) {
+      vars[vm[1]] = vm[2].trim();
+    }
+
+    // Find a real top-level fetch(...) call (skipping string literals so 'fetch("/orders")' is ignored)
+    let url = '', inQ = '';
+    for (let i = 0; i < cleanWeb.length; i++) {
+      const ch = cleanWeb[i];
+      if (inQ) { if (ch === inQ && cleanWeb[i - 1] !== '\\') inQ = ''; continue; }
+      if (ch === "'" || ch === '"' || ch === '`') { inQ = ch; continue; }
+      if (/^fetch\s*\(/.test(cleanWeb.slice(i)) && (i === 0 || !/[a-zA-Z0-9_$.]/.test(cleanWeb[i - 1]))) {
+        const rest = cleanWeb.slice(i);
+        const litM = rest.match(/^fetch\s*\(\s*["'`]([^"'`]+)["'`]/);
+        const varM = rest.match(/^fetch\s*\(\s*([a-zA-Z_$][\w$]*)\s*[,)]/);
+        if (litM) {
+          url = litM[1].trim().replace(/\$\{\s*([a-zA-Z_$][\w$]*)\s*\}/g, (_, k) => vars[k] || '');
+          break;
+        }
+        if (varM && vars[varM[1]]) {
+          url = vars[varM[1]].replace(/\$\{\s*([a-zA-Z_$][\w$]*)\s*\}/g, (_, k) => vars[k] || '');
+          break;
+        }
       }
     }
-    const portRx = new RegExp(`^(?:https?:\\/\\/localhost:(?:${V.docker.freePort}|8081))?(?:\\/api\\/v1)?\\/orders\\/?$`);
+    const portRx = new RegExp(`^(?:https?:\\/\\/(?:localhost|127\\.0\\.0\\.1):${v.docker.freePort})?(?:\\/api\\/v1)?\\/orders\\/?$`);
     const pathOk = portRx.test(url);
     return { corsOk, pathOk, url, ok: corsOk && pathOk };
   }
 
-  function evalSecretsAndPkg(giSrc, reqSrc) {
+  export function evalSecretsAndPkg(giSrc, reqSrc) {
+    // Respect top-to-bottom Git ignore/negation rules (!.env un-ignores .env)
     const giLines = (giSrc || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-    const envIgnored = giLines.some(l => /^\/?\.env\*?$|^\*\.env$/.test(l));
+    let envIgnored = false;
+    for (const l of giLines) {
+      if (/^!\/?(?:\*\*\/)?\.env\*?$|^!\*\.env$/.test(l)) envIgnored = false;
+      else if (/^(?:\*\*\/|\/)?\.env\*?$|^\*\.env$/.test(l)) envIgnored = true;
+    }
     const reqLines = (reqSrc || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
     const hasTypo = reqLines.some(l => /^reqeusts\b/i.test(l));
-    const hasRequests = reqLines.some(l => /^requests(?:\[[^\]]+\])?\s*(?:==|>=|<=|~=|!=|$)/i.test(l));
-    const hasFlask = reqLines.some(l => /^flask(?:\[[^\]]+\])?\s*(?:==|>=|<=|~=|!=|$)/i.test(l));
-    const hasPytest = reqLines.some(l => /^pytest(?:\[[^\]]+\])?\s*(?:==|>=|<=|~=|!=|$)/i.test(l));
+    const pepOp = '(?:==|>=|<=|~=|!=|>|<|$)';
+    const hasRequests = reqLines.some(l => new RegExp(`^requests(?:\\[[^\\]]+\\])?\\s*${pepOp}`, 'i').test(l));
+    const hasFlask = reqLines.some(l => new RegExp(`^flask(?:\\[[^\\]]+\\])?\\s*${pepOp}`, 'i').test(l));
+    const hasPytest = reqLines.some(l => new RegExp(`^pytest(?:\\[[^\\]]+\\])?\\s*${pepOp}`, 'i').test(l));
     return { envIgnored, hasTypo, hasRequests, pkgOk: !hasTypo && hasRequests && hasFlask && hasPytest, ok: envIgnored && !hasTypo && hasRequests && hasFlask && hasPytest };
   }
 
-  function evalCIYaml(src) {
+  export function evalCIYaml(src, ctx) {
+    const { v } = getCtx(ctx);
     const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
     const lines = clean.split('\n');
-    const de = V.docker.env;
+    const de = v.docker.env;
     const hasSteps = /^\s*steps\s*:\s*$/m.test(clean);
-    let hasCheckout = false, hasPy = false, instLine = -1, pytestLine = -1, hasToken = false;
-    let inEnv = false, envIndent = -1, inStepUses = '';
+    let hasCheckout = false, hasPy = false;
+    let instOrder = -1, pytestOrder = -1, cmdSeq = 0;
+    let globalEnvToken = false, pytestStepHasToken = false;
     const tokRx = new RegExp(`^\\s+${de}\\s*:\\s*\\S+`);
+    const inlineTokRx = new RegExp(`\\b${de}=\\S+`);
+    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
 
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i];
-      if (!l.trim()) continue;
-      const ind = (l.match(/^([ \t]*)/) || ['', ''])[1].length;
-      if (inEnv && ind <= envIndent) inEnv = false;
-      if (/^\s*-\s+/.test(l)) inStepUses = '';
-      const usesM = l.match(/^\s*(?:-\s+)?uses\s*:\s*(\S+)/);
-      if (usesM) {
-        inStepUses = usesM[1];
-        if (/actions\/checkout/i.test(usesM[1])) hasCheckout = true;
-        if (/setup-python/i.test(usesM[1])) hasPy = true;
+    const inspectCmdLine = (rawCmd, stepObj) => {
+      const segs = rawCmd.split(/\s*(?:&&|;)\s*/);
+      for (const seg of segs) {
+        const s = seg.trim();
+        if (!s) continue;
+        cmdSeq++;
+        if (inlineTokRx.test(s) && /\bpytest\b/i.test(s)) stepObj.hasEnvToken = true;
+        const stripped = s.replace(/^(?:[A-Z_][A-Z0-9_]*=\S+\s+)+/, '');
+        if (/^(?:python3?\s+-m\s+)?pip3?\s+install\b.*(?:-r\s+(?:\.\/)?requirements\.txt|\bpytest\b)/i.test(stripped)) {
+          if (instOrder === -1) instOrder = cmdSeq;
+        } else if (/^(?:python3?\s+-m\s+)?pytest\b/i.test(stripped)) {
+          pytestOrder = cmdSeq;
+          stepObj.runsPytest = true;
+        }
       }
-      const runM = l.match(/^\s*(?:-\s+)?run\s*:\s*(.+)$/);
-      if (runM) {
-        const cmd = runM[1];
-        if (/pip\s+install\b.*(?:-r\s+(?:\.\/)?requirements\.txt|\bpytest\b)/i.test(cmd) && instLine === -1) instLine = i;
-        if (/\bpytest\b/i.test(cmd) && !/pip\s+install/i.test(cmd)) pytestLine = i;
+    };
+
+    const stepsIdx = lines.findIndex(l => /^\s*steps\s*:\s*$/.test(l));
+    // Check workflow-level or job-level env: (anywhere outside steps:)
+    let inTopEnv = false, topEnvInd = -1;
+    const limitTop = stepsIdx === -1 ? lines.length : stepsIdx;
+    for (let i = 0; i < limitTop; i++) {
+      const l = lines[i]; if (!l.trim()) continue;
+      const ind = getInd(l);
+      if (inTopEnv && ind <= topEnvInd) inTopEnv = false;
+      if (/^\s*env\s*:\s*$/.test(l)) { inTopEnv = true; topEnvInd = ind; }
+      else if (inTopEnv && tokRx.test(l)) globalEnvToken = true;
+    }
+
+    // Parse steps array structurally
+    if (stepsIdx !== -1) {
+      const stepsInd = getInd(lines[stepsIdx]);
+      const stepBlocks = [];
+      let cur = null;
+      for (let i = stepsIdx + 1; i < lines.length; i++) {
+        const l = lines[i]; if (!l.trim()) continue;
+        const ind = getInd(l);
+        if (ind < stepsInd || (ind === stepsInd && !/^\s*-\s+/.test(l))) break;
+        if (/^\s*-\s+/.test(l) && (!cur || ind <= cur.ind)) {
+          cur = { ind, lines: [l], uses: '', runsPytest: false, hasEnvToken: false };
+          stepBlocks.push(cur);
+        } else if (cur) {
+          cur.lines.push(l);
+        }
       }
-      if (/^\s*(?:-\s+)?env\s*:\s*$/.test(l) && !/actions\/checkout/i.test(inStepUses)) {
-        inEnv = true;
-        envIndent = ind;
-      } else if (inEnv && tokRx.test(l)) {
-        hasToken = true;
+      for (const stp of stepBlocks) {
+        let inStepEnv = false, stepEnvInd = -1;
+        for (let i = 0; i < stp.lines.length; i++) {
+          const l = stp.lines[i], ind = getInd(l);
+          if (inStepEnv && ind <= stepEnvInd) inStepEnv = false;
+          const usesM = l.match(/^\s*(?:-\s+)?uses\s*:\s*(\S+)/);
+          if (usesM) {
+            stp.uses = usesM[1];
+            if (/actions\/checkout/i.test(usesM[1])) hasCheckout = true;
+            if (/setup-python/i.test(usesM[1])) hasPy = true;
+          }
+          const runBlockM = l.match(/^\s*(?:-\s+)?run\s*:\s*[|>][+-]?\s*$/);
+          if (runBlockM) {
+            const rInd = ind;
+            let j = i + 1;
+            while (j < stp.lines.length && getInd(stp.lines[j]) > rInd) {
+              inspectCmdLine(stp.lines[j].trim(), stp);
+              j++;
+            }
+            i = j - 1;
+            continue;
+          }
+          const runInlineM = l.match(/^\s*(?:-\s+)?run\s*:\s*(.+)$/);
+          if (runInlineM) inspectCmdLine(runInlineM[1], stp);
+          if (/^\s*(?:-\s+)?env\s*:\s*$/.test(l)) { inStepEnv = true; stepEnvInd = ind; }
+          else if (inStepEnv && tokRx.test(l)) stp.hasEnvToken = true;
+        }
+        if (stp.runsPytest && stp.hasEnvToken) pytestStepHasToken = true;
       }
     }
-    const hasInstallBeforeTest = hasSteps && instLine !== -1 && pytestLine !== -1 && instLine < pytestLine;
+
+    const hasToken = globalEnvToken || pytestStepHasToken;
+    const hasInstallBeforeTest = hasSteps && instOrder !== -1 && pytestOrder !== -1 && instOrder < pytestOrder;
     return { hasCheckout, hasPy, hasInstallBeforeTest, hasToken, ok: hasSteps && hasCheckout && hasPy && hasInstallBeforeTest && hasToken };
   }
 
-  function evalSqli(src) {
+  export function evalSqli(src) {
     const c = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
-    // Reject ANY f-string, concatenation, .format(), or % interpolation in SQL construction
-    const unsafe = /\bf["']|\+\s*[a-zA-Z_]|["']\s*%\s*[a-zA-Z_(]|\.format\s*\(/.test(c);
+    const lines = c.split('\n');
+    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
+    const defIdx = lines.findIndex(l => /^\s*def\s+search_user_by_email\s*\(/.test(l));
+    // Extract reachable code (stop at unconditional top-level return inside function body if present)
+    let activeCode = c;
+    if (defIdx !== -1) {
+      const defInd = getInd(lines[defIdx]);
+      const bodyLines = [];
+      for (let i = defIdx + 1; i < lines.length; i++) {
+        if (!lines[i].trim()) { bodyLines.push(''); continue; }
+        const ind = getInd(lines[i]);
+        if (ind <= defInd) break;
+        bodyLines.push(lines[i]);
+        if (ind === defInd + 4 && /^\s*return\b/.test(lines[i])) break;
+      }
+      activeCode = bodyLines.join('\n');
+    }
+
+    // Check unsafe interpolation ONLY on SQL-bearing lines (ignore unrelated print(f"...") / logger.info(f"..."))
+    const nonLogCode = activeCode.split('\n').filter(l => !/^\s*(?:print|logger\.\w+|logging\.\w+)\s*\(/.test(l)).join('\n');
+    const unsafe = /\bf(?:"""|'''|["'])|\+\s*[a-zA-Z_]|(?:"""|'''|["'])\s*%\s*[a-zA-Z_(]|\.format\s*\(/.test(nonLogCode);
     if (unsafe) return { ok: false, unsafe: true, hasParam: false };
 
-    // Resolve SQL string either inline in cursor.execute(...) or assigned to a variable like query = "..."
-    let sqlStr = '', hasArgs = false;
-    const inlineM = c.match(/cursor\.execute\s*\(\s*["']([\s\S]*?)["']\s*,\s*(\([\s\S]*?\)|\[[\s\S]*?\]|\{[\s\S]*?\})\s*\)/);
+    // Resolve SQL string (single, double, or triple quoted) + parameter container (inline OR params variable)
+    const strPat = '(?:"""([\\s\\S]*?)"""|\'\'\'([\\s\\S]*?)\'\'\'|"([^"\\n]*)"|\'([^\'\\n]*)\')';
+    const argPat = '(\\([\\s\\S]*?\\)|\\[[\\s\\S]*?\\]|\\{[\\s\\S]*?\\}|[a-zA-Z_]\\w*)';
+    let sqlStr = '', rawArg = '';
+    const inlineRx = new RegExp(`cursor\\.execute\\s*\\(\\s*${strPat}\\s*,\\s*${argPat}\\s*\\)`);
+    const inlineM = nonLogCode.match(inlineRx);
     if (inlineM) {
-      sqlStr = inlineM[1];
-      hasArgs = /\bemail\b/.test(inlineM[2]);
+      sqlStr = inlineM[1] ?? inlineM[2] ?? inlineM[3] ?? inlineM[4] ?? '';
+      rawArg = (inlineM[5] || '').trim();
     } else {
-      const varCallM = c.match(/cursor\.execute\s*\(\s*([a-zA-Z_]\w*)\s*,\s*(\([\s\S]*?\)|\[[\s\S]*?\]|\{[\s\S]*?\})\s*\)/);
+      const varCallM = nonLogCode.match(new RegExp(`cursor\\.execute\\s*\\(\\s*([a-zA-Z_]\\w*)\\s*,\\s*${argPat}\\s*\\)`));
       if (varCallM) {
         const vName = varCallM[1];
-        const defM = c.match(new RegExp(`\\b${vName}\\s*=\\s*["']([\\s\\S]*?)["']`));
-        if (defM) sqlStr = defM[1];
-        hasArgs = /\bemail\b/.test(varCallM[2]);
+        rawArg = (varCallM[2] || '').trim();
+        const defM = nonLogCode.match(new RegExp(`\\b${vName}\\s*=\\s*${strPat}`));
+        if (defM) sqlStr = defM[1] ?? defM[2] ?? defM[3] ?? defM[4] ?? '';
       }
     }
-    const validSelect = /^\s*select\b[\s\S]*\bfrom\s+users\b[\s\S]*\bwhere\s+email\s*=\s*(?:%s|\?|\$1|%\(email\)s|:email)\s*;?\s*$/i.test(sqlStr);
+
+    // If rawArg is a variable (e.g. params = (email,)), resolve its definition
+    if (rawArg && /^[a-zA-Z_]\w*$/.test(rawArg)) {
+      const pDef = nonLogCode.match(new RegExp(`\\b${rawArg}\\s*=\\s*(\\([\\s\\S]*?\\)|\\[[\\s\\S]*?\\]|\\{[\\s\\S]*?\\})`));
+      rawArg = pDef ? pDef[1].trim() : '';
+    }
+
+    // Strictly validate parameter container: 1-tuple MUST have trailing comma (email,), list [email], or dict {"email": email}
+    // Reject (email) without trailing comma (passes string iterable -> runtime bug!) and reject literal string ("email",)
+    const emailVar = 'email(?:\\.strip\\(\\)|\\.lower\\(\\))*';
+    const isValidTuple = new RegExp(`^\\(\\s*${emailVar}\\s*,\\s*\\)$`).test(rawArg);
+    const isValidList = new RegExp(`^\\[\\s*${emailVar}\\s*,?\\s*\\]$`).test(rawArg);
+    const isValidDict = new RegExp(`^\\{\\s*["']email["']\\s*:\\s*${emailVar}\\s*,?\\s*\\}$`).test(rawArg);
+    const hasArgs = isValidTuple || isValidList || isValidDict;
+
+    const validSelect = /^\s*select\b[\s\S]*\bfrom\s+(?:public\.)?users\b[\s\S]*\bwhere\s+(?:users\.)?email\s*=\s*(?:%s|\?|\$1|%\(email\)s|:email)(?:\s+limit\s+\d+)?\s*;?\s*$/i.test(sqlStr);
     return { ok: !unsafe && hasArgs && validSelect, unsafe, hasParam: hasArgs && validSelect };
   }
 
-  // Real 4-Call Behavioral Python Sandbox for charge_order (#113 Idempotency)
-  function evalIdempotency(src) {
+  // Real 4-Call Behavioral Python Sandbox for charge_order (#113 Idempotency — asserts ZERO duplicate charges c1=1, c2=1, c3=2!)
+  export function evalIdempotency(src, ctx) {
+    const { v } = getCtx(ctx);
     const c = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
     if (!/def\s+charge_order\s*\(/.test(c)) return { ok: false, checksCache: false, storesCache: false };
+    // Reject JS-only syntax or unquoted dict keys masquerading as Python
+    if (/!==|===|&&|\|\||\{\s*[a-zA-Z_]\w*\s*:/.test(c)) return { ok: false, checksCache: false, storesCache: false };
     const lines = c.split('\n');
     const defIdx = lines.findIndex(l => /^\s*def\s+charge_order\s*\(/.test(l));
     if (defIdx === -1) return { ok: false, checksCache: false, storesCache: false };
     const body = lines.slice(defIdx + 1).filter(l => l.trim());
-    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].length;
-    const js = [
-      'let __charges = 0;',
-      'const __makeReceipt = (k, amt) => { __charges++; return { ok: true, charge_id: "chg-" + k.slice(0, 6) + "-" + __charges, amount_cents: amt }; };'
-    ];
+    const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
+    const js = [];
+
     const trExpr = ex => {
       let s = ex.trim();
-      if (/\{\s*["']ok["']\s*:\s*True/.test(s)) return `__makeReceipt(key, (body && body.amount_cents) || ${V.pay.amount})`;
+      if (/\{[\s\S]*["']charge_id["']\s*:/.test(s)) return `__makeReceipt(key, (body && body.amount_cents) || ${v.pay.amount})`;
       return s
-        .replace(/headers\.get\s*\(\s*["']Idempotency-Key["']\s*,\s*["']["']\s*\)\.strip\s*\(\s*\)/g, 'String((headers && headers["Idempotency-Key"]) || "").trim()')
-        .replace(/PROCESSED_KEYS\.get\s*\(\s*([a-zA-Z_]\w*)\s*\)/g, 'PROCESSED_KEYS[$1]')
-        .replace(/PROCESSED_KEYS\.setdefault\s*\(\s*([a-zA-Z_]\w*)\s*,\s*([^)]+)\)/g, '(Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1) ? PROCESSED_KEYS[$1] : (PROCESSED_KEYS[$1] = $2))')
+        .replace(/\(\s*headers\.get\s*\(\s*["']Idempotency-Key["']\s*\)\s+or\s+["']["']\s*\)\.strip\s*\(\s*\)/g, 'String((headers && headers["Idempotency-Key"]) || "").trim()')
+        .replace(/headers\.get\s*\(\s*["']Idempotency-Key["']\s*(?:,\s*["']["']\s*)?\)\.strip\s*\(\s*\)/g, 'String((headers && headers["Idempotency-Key"]) || "").trim()')
+        .replace(/PROCESSED_KEYS\.get\s*\(\s*([a-zA-Z_]\w*)\s*(?:,\s*None\s*)?\)/g, '(Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1) ? PROCESSED_KEYS[$1] : null)')
+        .replace(/PROCESSED_KEYS\.setdefault\s*\(\s*([a-zA-Z_]\w*)\s*,\s*([^)]+)\)/g, '((__v => Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1) ? PROCESSED_KEYS[$1] : (PROCESSED_KEYS[$1] = __v))($2))')
         .replace(/body\.get\s*\(\s*["']amount_cents["']\s*,\s*(\d+)\s*\)/g, '((body && body.amount_cents) || $1)')
+        .replace(/\bis\s+not\s+None\b/g, '!== null').replace(/\bis\s+None\b/g, '=== null')
         .replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false').replace(/\bNone\b/g, 'null')
-        .replace(/\bnot\s+/g, '!');
+        .replace(/\bnot\s+/g, '!')
+        .replace(/\band\b/g, '&&').replace(/\bor\b/g, '||');
     };
+    const trCond = rawC => trExpr(
+      rawC
+        .replace(/([a-zA-Z_]\w*)\s+not\s+in\s+PROCESSED_KEYS/, '!Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)')
+        .replace(/([a-zA-Z_]\w*)\s+in\s+PROCESSED_KEYS/, 'Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)')
+    );
     const trRet = r => {
-      const m = r.trim().match(/^return\s+(\d{3})\s*,\s*(.+)$/);
+      const s = r.trim();
+      const m = s.match(/^return\s*\(\s*(\d{3})\s*,\s*([\s\S]+)\s*\)$/) || s.match(/^return\s+(\d{3})\s*,\s*(.+)$/);
       return m ? `return [${m[1]}, ${trExpr(m[2])}];` : null;
     };
     const trStmt = st => {
@@ -835,26 +1242,27 @@
         i = j - 1;
         continue;
       }
-      const ifIn = t.match(/^if\s+(.+?)\s*:\s*(.+)$/);
+      const ifIn = t.match(/^(if|elif)\s+(.+?)\s*:\s*(.+)$/);
       if (ifIn) {
-        const cond = ifIn[1].replace(/([a-zA-Z_]\w*)\s+not\s+in\s+PROCESSED_KEYS/, '!Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)')
-          .replace(/([a-zA-Z_]\w*)\s+in\s+PROCESSED_KEYS/, 'Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)');
-        const inner = trStmt(ifIn[2]);
-        if (inner) js.push(`if (${trExpr(cond)}) { ${inner} }`);
+        const inner = trStmt(ifIn[3]);
+        if (inner) js.push(`${ifIn[1] === 'elif' ? 'else if' : 'if'} (${trCond(ifIn[2])}) { ${inner} }`);
         continue;
       }
-      const ifBlk = t.match(/^if\s+(.+?)\s*:$/);
+      const ifBlk = t.match(/^(if|elif)\s+(.+?)\s*:$/);
       if (ifBlk) {
-        const cond = ifBlk[1].replace(/([a-zA-Z_]\w*)\s+not\s+in\s+PROCESSED_KEYS/, '!Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)')
-          .replace(/([a-zA-Z_]\w*)\s+in\s+PROCESSED_KEYS/, 'Object.prototype.hasOwnProperty.call(PROCESSED_KEYS, $1)');
         const blk = [];
         let j = i + 1;
         while (j < body.length && getInd(body[j]) > ind) {
           const ts = trStmt(body[j].trim()); if (ts) blk.push(ts);
           j++;
         }
-        js.push(`if (${trExpr(cond)}) { ${blk.join(' ')} }`);
+        js.push(`${ifBlk[1] === 'elif' ? 'else if' : 'if'} (${trCond(ifBlk[2])}) { ${blk.join(' ')} }`);
         i = j - 1;
+        continue;
+      }
+      if (/^else\s*:\s*(.+)$/.test(t)) {
+        const inner = trStmt(t.replace(/^else\s*:\s*/, ''));
+        if (inner) js.push(`else { ${inner} }`);
         continue;
       }
       if (/^else\s*:$/.test(t)) {
@@ -877,27 +1285,28 @@
         let __charges = 0;
         const __makeReceipt = (k, amt) => { __charges++; return { ok: true, charge_id: "chg-" + k.slice(0, 6) + "-" + __charges, amount_cents: amt }; };
         function charge_order(headers, body) {
-          ${js.slice(2).join('\n')}
+          ${js.join('\n')}
         }
         return { charge_order, charges: () => __charges };
       `);
       const cache = {};
       const env = runner(cache);
       const [s0] = env.charge_order({}, {}) || [];
-      const [s1, r1] = env.charge_order({ 'Idempotency-Key': 'k-1' }, { amount_cents: V.pay.amount }) || [];
+      const [s1, r1] = env.charge_order({ 'Idempotency-Key': 'k-1' }, { amount_cents: v.pay.amount }) || [];
       const c1 = env.charges();
-      const [s2, r2] = env.charge_order({ 'Idempotency-Key': 'k-1' }, { amount_cents: V.pay.amount }) || [];
+      const [s2, r2] = env.charge_order({ 'Idempotency-Key': 'k-1' }, { amount_cents: v.pay.amount }) || [];
       const c2 = env.charges();
-      const [s3, r3] = env.charge_order({ 'Idempotency-Key': 'k-2' }, { amount_cents: V.pay.amount }) || [];
+      const [s3, r3] = env.charge_order({ 'Idempotency-Key': 'k-2' }, { amount_cents: v.pay.amount }) || [];
       const c3 = env.charges();
-      const ok = s0 === 400 && s1 === 200 && s2 === 200 && s3 === 200 && !!r1?.charge_id && r1.charge_id === r2?.charge_id && r3?.charge_id !== r1.charge_id && Object.keys(cache).length === 2;
-      return { ok, checksCache: !!r1?.charge_id && r1.charge_id === r2?.charge_id, storesCache: Object.keys(cache).length >= 2 };
+      const noDoubleCharge = c1 === 1 && c2 === 1 && c3 === 2;
+      const ok = s0 === 400 && s1 === 200 && s2 === 200 && s3 === 200 && noDoubleCharge && !!r1?.charge_id && r1.charge_id === r2?.charge_id && r3?.charge_id !== r1.charge_id && Object.keys(cache).length === 2;
+      return { ok, checksCache: noDoubleCharge && !!r1?.charge_id && r1.charge_id === r2?.charge_id, storesCache: Object.keys(cache).length >= 2, charges: { c1, c2, c3 } };
     } catch (_) {
       return { ok: false, checksCache: false, storesCache: false };
     }
   }
 
-  function diffLines(aTxt, bTxt) {
+  export function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -910,9 +1319,10 @@
     return out;
   }
 
-  function rubricOf(t) {
+  export function rubricOf(t, ctx) {
+    const { v } = getCtx(ctx);
     const s = (t || '').toLowerCase();
-    const uidRx = new RegExp(`\\b(401|403|422|429|500|200|log|trace|error|exit|port|status|nslookup|tcp|select|id\\s*=?\\s*${V.user.id}|conflict|leak|fail|p1|${V.git.sha})\\b`);
+    const uidRx = new RegExp(`\\b(401|403|422|429|500|200|log|trace|error|exit|port|status|nslookup|tcp|select|id\\s*=?\\s*${v.user.id}|conflict|leak|fail|p1|${v.git.sha})\\b`);
     return {
       evidence: uidRx.test(s),
       cause: /\b(because|cause|missing|string|integer|number|type|mutable|default|busy|occupied|unscoped|token|header|zip|branch|shared|idor|owner|revert|sqli|injection|idempoten|n\+1)\b/.test(s),

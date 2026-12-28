@@ -25,14 +25,14 @@ The simulator includes **14 connected tickets** across three stages:
 ### Workstation & Practice Modes
 - **9 Desktop Apps:** TeamChat, Sprint Board (Kanban), VS Code (with repo search and terminal), Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal.
 - **Interview & Practice Suite:** Procedural Endless On-Call queue, blind side-by-side AI code evaluation drills (mixed Model A/B winners with rubric grading), line-level Bug Hunts, operational step ordering, and an exportable Markdown readiness report.
-- **Per-Shift Randomization:** Starting a randomized variant shift (`Shift #2`, `Shift #3`, ...) generates fresh ports, environment variables, customer IDs/emails, leading-zero ZIPs, commit SHAs, and payment keys that persist across reloads until the next reset — and automatically disables `#101` ghost-typing training wheels for true recall.
+- **Per-Shift Randomization:** Starting a randomized variant shift (`Shift #2`, `Shift #3`, ...) generates fresh ports, environment variables, customer IDs/emails, leading-zero ZIPs, commit SHAs, and payment keys that persist across reloads until the next reset — and automatically disables `#101` & Windows Terminal ghost-typing training wheels for true recall.
 - **Ergonomics & Modular Audio:** Edge/corner resizable windows with per-window `@container` responsive layouts, independent UI/code font scaling and wide line spacing (`⚙`), `Ctrl+K` quick command palette, and modular Web Audio feedback (chimes, soft keystroke taps, and an optional quiet focus hum).
 
 ## Project Structure
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~360 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~449 KB, 0 external deps)
 ├── src/
 │   ├── styles.css              # Desktop, app themes, container queries, typography scaling
 │   ├── shell.html              # Semantic desktop shell & modal markup
@@ -49,7 +49,7 @@ orderflow-workday-trainer/
 │   └── build.py                # Bundles src/ into standalone offline index.html (LF newlines)
 ├── tests/
 │   ├── test_build.py           # Build reproducibility & zero-external-asset checks
-│   └── test_engines.mjs        # Positive & adversarial evaluator tests (Node.js)
+│   └── test_engines.mjs        # Native ES-module positive & adversarial evaluator tests (Node.js)
 ├── .github/workflows/ci.yml    # Automated Python + Node.js CI on every push & PR
 └── LICENSE                     # MIT License
 ```
@@ -66,7 +66,7 @@ node --test tests/test_engines.mjs
 
 Everything in OrderFlow runs locally in JavaScript for safe, zero-setup practice:
 
-- **Behavioral sandboxes:** The in-memory SQL engine (`SELECT`, `INNER`/`LEFT`/comma `JOIN`, `WITH` CTEs, subqueries, `DISTINCT ON`, `ROW_NUMBER()`, `GROUP BY`/`HAVING`, `WHERE` with parentheses & `LOWER()`, `BEGIN...ROLLBACK`, scoped `UPDATE`) and the Python sandboxes for `#105` (`add_item` + executing `tests/test_cart.py` assertions), `#107` (`get_order` across 5 auth/ownership cases), and `#113` (`charge_order` across 4 idempotency calls) evaluate live behavior within a safe subset of syntax.
+- **Behavioral sandboxes:** The in-memory SQL engine (`SELECT`, `INNER`/`LEFT`/comma `JOIN`, single/multi `WITH` CTEs, subqueries, `DISTINCT ON` with Postgres `ORDER BY` check, `ROW_NUMBER()`/`RANK()`/`DENSE_RANK()`, `GROUP BY`/`HAVING`, `WHERE` with parentheses/`NOT`/`ILIKE`/`LOWER()`, `BEGIN [TRANSACTION]...ROLLBACK`, scoped `UPDATE`) and the Python sandboxes for `#105` (`add_item` + executing `tests/test_cart.py` assertions), `#107` (`get_order` across 6 auth/ownership cases), and `#113` (`charge_order` across 4 idempotency calls verifying zero duplicate charges) evaluate live behavior within a safe subset of syntax.
 - **Structural checkers:** Compose (`#102`), CORS/Web (`#109`), `.gitignore`/`requirements.txt` (`#110`), GitHub Actions YAML (`#111`), and parameterized SQLi (`#112`) parse structured blocks and syntax patterns rather than running live Docker, browsers, pip, GitHub runners, or Postgres drivers.
 - All tokens, accounts, endpoints, and logs are fictional training data. OrderFlow is a practical debugging and workflow simulator — pair it with real local CLI projects and algorithm practice for full SWE interview prep.
 

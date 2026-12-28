@@ -29,7 +29,7 @@
     syncProgressiveDesktop(false);
   }
 
-  const vizState = { p0: 0, p1: 'busy', p2: 'str', p3: 'join', p4: 'bug', p6: 'maya', p7: 'revert', p8: 'cors', p9: 'env', p10: 'install', p11: 'sqli', p12: 'dup', p13: 'n1', hidden: { 5: true, 6: true, 7: true } };
+  const vizState = { p0: 0, p1: 'busy', p2: 'str', p3: 'join', p4: 'bug', p6: 'maya', p7: 'revert', p8: 'cors', p9: 'env', p10: 'install', p11: 'sqli', p12: 'dup', p13: 'n1', hidden: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [i, true])) };
 
   function buildVizStrip(mIdx) {
     const box = document.createElement('div');
@@ -365,7 +365,7 @@
           });
         }
       }
-      sideHtml = `<div class="vsc-side-hdr">SEARCH · REPO</div><input id="vscSearchIn" class="pm-url" style="width:100%;font-size:11.5px;padding:4px 6px;margin-bottom:6px" placeholder="Find in files..." value="${esc(S.vscSearchQ)}">${q ? (hits.length ? hits.map(h => `<button type="button" class="srch-hit" data-vhit="${h.fn}"><b style="color:#7dd3fc">${h.fn}:${h.line}</b><br><span class="muted">${esc(h.txt)}</span></button>`).join('') : '<div class="small muted" style="padding:4px">No matches.</div>') : '<div class="small muted" style="padding:4px">Search across all 15 repo files (e.g. CORS, SERVICE_TOKEN, reqeusts, 403).</div>'}`;
+      sideHtml = `<div class="vsc-side-hdr">SEARCH · REPO</div><input id="vscSearchIn" class="pm-url" style="width:100%;font-size:11.5px;padding:4px 6px;margin-bottom:6px" placeholder="Find in files..." value="${esc(S.vscSearchQ)}">${q ? (hits.length ? hits.map(h => `<button type="button" class="srch-hit" data-vhit="${h.fn}"><b style="color:#7dd3fc">${h.fn}:${h.line}</b><br><span class="muted">${esc(h.txt)}</span></button>`).join('') : '<div class="small muted" style="padding:4px">No matches.</div>') : `<div class="small muted" style="padding:4px">Search across all ${Object.keys(REPO_FILES).length} repo files (e.g. CORS, ${V.docker.env}, reqeusts, 403).</div>`}`;
     } else {
       sideHtml = `<div class="vsc-side-hdr">EXPLORER · ORDERFLOW</div>${files.length ? files.map(f => `<button type="button" class="tree-btn ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${isEditable(f) ? '✏️' : '📄'} ${f}</button>`).join('') : '<div class="small muted" style="padding:6px">Empty folder.<br>Clone repo below.</div>'}`;
     }
@@ -384,15 +384,18 @@
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
-      ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight('# OrderFlow Workspace\n# Type git clone (or press Tab) in the terminal below to pull the repo!')}</code></pre></div>`;
+      const welcomeLine = SHIFT_SEED === 0
+        ? '# OrderFlow Workspace\n# Type git clone (or press Tab) in the terminal below to pull the repo!'
+        : '# OrderFlow Workspace (Shift #' + (SHIFT_SEED + 1) + ' Recall Mode)\n# Clone the OrderFlow repository in the terminal below to load project files.';
+      ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(welcomeLine)}</code></pre></div>`;
       edHost.append(ro);
     } else if (S.vscFile === 'docker-compose.yml' && m === 1) {
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = '<button type="button" class="btn primary sm" id="rebuildBtn">Rebuild &amp; Up (Docker)</button><span class="small muted">Mapping (KEY: val) or list (- KEY=val) syntax supported</span>';
+      bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'Mapping (KEY: val) or list (- KEY=val) syntax supported'}</span>`;
       edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[1] = false; S.defenseAns[1] = {}; saveStorage(); renderRibbon(); renderTeamChat(); }, 180));
       bar.querySelector('#rebuildBtn').onclick = () => {
-        if (S.incident) return;
+        if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const res = evalCompose(S.drafts.compose);
         if (!res.ok) {
           S.docker.status = 'Exited (1)'; S.docker.health = 'unhealthy'; S.docker.logs = '✗ Startup failed:\n- ' + res.reasons.join('\n- ');
@@ -417,56 +420,56 @@
       const ok = evalAuthz(S.drafts.authzCode).ok;
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${ok ? 'good' : 'warn'}">${ok ? '✓ 403 ownership check detected — re-test in Postman!' : 'Add 403 check comparing order["user_id"] != user["id"]'}</span>`;
+      bar.innerHTML = `<span class="badge ${ok ? 'good' : 'warn'}">${ok ? '✓ Ownership guard verified — re-test in Postman!' : 'Authorization check missing — inspect src/orders_repo.py & Postman'}</span>`;
       edHost.append(bar, makeEditor('authzCode', S.drafts.authzCode, v => {
         S.drafts.authzCode = v; S.authz.mayaBlocked = false; S.authz.leoAllowed = false; S.verified[6] = false; S.defenseAns[6] = {}; saveStorage();
         const nowOk = evalAuthz(v).ok;
         bar.querySelector('.badge').className = 'badge ' + (nowOk ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = nowOk ? '✓ 403 ownership check detected — re-test in Postman!' : 'Add 403 check comparing order["user_id"] != user["id"]';
+        bar.querySelector('.badge').textContent = nowOk ? '✓ Ownership guard verified — re-test in Postman!' : 'Authorization check missing — inspect src/orders_repo.py & Postman';
         renderRibbon();
       }, 185));
     } else if (S.vscFile === 'src/cors_config.py' && m === 8) {
       const st = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.corsOk ? 'good' : 'warn'}">${st.corsOk ? '✓ Origin :3000 allowed' : 'Add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS'}</span><button type="button" class="btn sm" id="vscOpenWeb">Test in Browser DevTools →</button>`;
-      edHost.append(bar, makeEditor('corsConfig', S.drafts.corsConfig, v => { S.drafts.corsConfig = v; S.verified[8] = false; saveStorage(); const c = evalCorsWeb(v, S.drafts.webCheckout); bar.querySelector('.badge').className = 'badge ' + (c.corsOk ? 'good' : 'warn'); bar.querySelector('.badge').textContent = c.corsOk ? '✓ Origin :3000 allowed' : 'Add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS'; renderRibbon(); }, 165));
+      bar.innerHTML = `<span class="badge ${st.corsOk ? 'good' : 'warn'}">${st.corsOk ? '✓ Web origin permitted' : 'CORS policy rejecting browser origin — check DevTools Console'}</span><button type="button" class="btn sm" id="vscOpenWeb">Test in Browser DevTools →</button>`;
+      edHost.append(bar, makeEditor('corsConfig', S.drafts.corsConfig, v => { S.drafts.corsConfig = v; S.verified[8] = false; saveStorage(); const c = evalCorsWeb(v, S.drafts.webCheckout); bar.querySelector('.badge').className = 'badge ' + (c.corsOk ? 'good' : 'warn'); bar.querySelector('.badge').textContent = c.corsOk ? '✓ Web origin permitted' : 'CORS policy rejecting browser origin — check DevTools Console'; renderRibbon(); }, 165));
       bar.querySelector('#vscOpenWeb').onclick = () => { S.browser.tab = 'web'; openApp('github', 'left'); };
     } else if (S.vscFile === 'web/checkout.js' && m === 8) {
       const st = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.pathOk ? 'good' : 'warn'}">${st.pathOk ? '✓ Endpoint path valid (/orders)' : 'Fix URL typo: /api/v1/ordres -> /orders (or /api/v1/orders)'}</span><button type="button" class="btn sm" id="vscOpenWeb2">Test in Browser DevTools →</button>`;
-      edHost.append(bar, makeEditor('webCheckout', S.drafts.webCheckout, v => { S.drafts.webCheckout = v; S.verified[8] = false; saveStorage(); const c = evalCorsWeb(S.drafts.corsConfig, v); bar.querySelector('.badge').className = 'badge ' + (c.pathOk ? 'good' : 'warn'); bar.querySelector('.badge').textContent = c.pathOk ? '✓ Endpoint path valid (/orders)' : 'Fix URL typo: /api/v1/ordres -> /orders (or /api/v1/orders)'; renderRibbon(); }, 165));
+      bar.innerHTML = `<span class="badge ${st.pathOk ? 'good' : 'warn'}">${st.pathOk ? '✓ Checkout endpoint path valid' : 'Fetch URL returning 404 HTML — inspect DevTools Network tab'}</span><button type="button" class="btn sm" id="vscOpenWeb2">Test in Browser DevTools →</button>`;
+      edHost.append(bar, makeEditor('webCheckout', S.drafts.webCheckout, v => { S.drafts.webCheckout = v; S.verified[8] = false; saveStorage(); const c = evalCorsWeb(S.drafts.corsConfig, v); bar.querySelector('.badge').className = 'badge ' + (c.pathOk ? 'good' : 'warn'); bar.querySelector('.badge').textContent = c.pathOk ? '✓ Checkout endpoint path valid' : 'Fetch URL returning 404 HTML — inspect DevTools Network tab'; renderRibbon(); }, 165));
       bar.querySelector('#vscOpenWeb2').onclick = () => { S.browser.tab = 'web'; openApp('github', 'left'); };
     } else if (S.vscFile === '.gitignore' && m === 9) {
       const st = evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.envIgnored ? 'good' : 'bad'}">${st.envIgnored ? '✓ .env safely ignored' : '✗ .env NOT ignored — add .env below!'}</span>`;
-      edHost.append(bar, makeEditor('gitignore', S.drafts.gitignore, v => { S.drafts.gitignore = v; S.verified[9] = false; saveStorage(); const c = evalSecretsAndPkg(v, S.drafts.requirements); bar.querySelector('.badge').className = 'badge ' + (c.envIgnored ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.envIgnored ? '✓ .env safely ignored' : '✗ .env NOT ignored — add .env below!'; renderRibbon(); }, 165));
+      bar.innerHTML = `<span class="badge ${st.envIgnored ? 'good' : 'bad'}">${st.envIgnored ? '✓ Local secret file ignored' : '✗ Untracked secret file exposed in git status'}</span>`;
+      edHost.append(bar, makeEditor('gitignore', S.drafts.gitignore, v => { S.drafts.gitignore = v; S.verified[9] = false; saveStorage(); const c = evalSecretsAndPkg(v, S.drafts.requirements); bar.querySelector('.badge').className = 'badge ' + (c.envIgnored ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.envIgnored ? '✓ Local secret file ignored' : '✗ Untracked secret file exposed in git status'; renderRibbon(); }, 165));
     } else if (S.vscFile === 'requirements.txt' && m === 9) {
       const st = evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.pkgOk ? 'good' : 'bad'}">${st.pkgOk ? '✓ Valid pinned packages' : '✗ Typosquatted "reqeusts" detected — fix to "requests"!'}</span>`;
-      edHost.append(bar, makeEditor('requirements', S.drafts.requirements, v => { S.drafts.requirements = v; S.verified[9] = false; saveStorage(); const c = evalSecretsAndPkg(S.drafts.gitignore, v); bar.querySelector('.badge').className = 'badge ' + (c.pkgOk ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.pkgOk ? '✓ Valid pinned packages' : '✗ Typosquatted "reqeusts" detected — fix to "requests"!'; renderRibbon(); }, 165));
+      bar.innerHTML = `<span class="badge ${st.pkgOk ? 'good' : 'bad'}">${st.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'}</span>`;
+      edHost.append(bar, makeEditor('requirements', S.drafts.requirements, v => { S.drafts.requirements = v; S.verified[9] = false; saveStorage(); const c = evalSecretsAndPkg(S.drafts.gitignore, v); bar.querySelector('.badge').className = 'badge ' + (c.pkgOk ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'; renderRibbon(); }, 165));
     } else if (S.vscFile === '.github/workflows/ci.yml' && m === 10) {
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span class="small muted">Install requirements.txt + pass dummy ${V.docker.env} env</span>`;
+      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span class="small muted">Inspect failed CI job logs in Browser → Actions</span>`;
       edHost.append(bar, makeEditor('ciYaml', S.drafts.ciYaml, v => { S.drafts.ciYaml = v; S.verified[10] = false; saveStorage(); renderRibbon(); }, 190));
       bar.querySelector('#vscRunCiBtn').onclick = () => { S.browser.tab = 'ci'; openApp('github', 'left'); runSimulatedCI(); };
     } else if (S.vscFile === 'src/user_search.py' && m === 11) {
       const st = evalSqli(S.drafts.sqliCode);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Parameterized query ready — verify in Postman!' : '✗ Replace f-string with cursor.execute("... WHERE email = %s", (email,))'}</span><button type="button" class="btn sm" id="vscTestSqli">Test in Postman →</button>`;
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Parameterized query ready — verify in Postman!' : '✗ Unsafe SQL construction detected — parameterize user input'}</span><button type="button" class="btn sm" id="vscTestSqli">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('sqliCode', S.drafts.sqliCode, v => {
         S.drafts.sqliCode = v; S.sqli.attackSafe = false; S.sqli.normalOk = false; S.verified[11] = false; S.defenseAns[11] = {}; saveStorage();
         const cur = evalSqli(v);
         bar.querySelector('.badge').className = 'badge ' + (cur.ok ? 'good' : 'bad');
-        bar.querySelector('.badge').textContent = cur.ok ? '✓ Parameterized query ready — verify in Postman!' : '✗ Replace f-string with cursor.execute("... WHERE email = %s", (email,))';
+        bar.querySelector('.badge').textContent = cur.ok ? '✓ Parameterized query ready — verify in Postman!' : '✗ Unsafe SQL construction detected — parameterize user input';
         renderRibbon();
       }, 175));
       bar.querySelector('#vscTestSqli').onclick = () => { S.api.activeReq = 'sqli'; openApp('postman', 'left'); };
@@ -474,12 +477,12 @@
       const st = evalIdempotency(S.drafts.payCode);
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ Idempotency cache ready — verify replay in Postman!' : 'Check if key in PROCESSED_KEYS and store PROCESSED_KEYS[key] = receipt'}</span><button type="button" class="btn sm" id="vscTestPay">Test in Postman →</button>`;
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ Idempotency guard verified — test replay in Postman!' : 'Duplicate charges not prevented yet — inspect Postman behavior'}</span><button type="button" class="btn sm" id="vscTestPay">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('payCode', S.drafts.payCode, v => {
         S.drafts.payCode = v; S.pay.count = 0; S.pay.replayOk = false; S.verified[12] = false; S.defenseAns[12] = {}; saveStorage();
         const cur = evalIdempotency(v);
         bar.querySelector('.badge').className = 'badge ' + (cur.ok ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = cur.ok ? '✓ Idempotency cache ready — verify replay in Postman!' : 'Check if key in PROCESSED_KEYS and store PROCESSED_KEYS[key] = receipt';
+        bar.querySelector('.badge').textContent = cur.ok ? '✓ Idempotency guard verified — test replay in Postman!' : 'Duplicate charges not prevented yet — inspect Postman behavior';
         renderRibbon();
       }, 175));
       bar.querySelector('#vscTestPay').onclick = () => { S.api.activeReq = 'payments'; openApp('postman', 'left'); };
@@ -516,13 +519,18 @@
       const tf = botHost.querySelector('#vscTabFill');
       if (tf) tf.onclick = () => { inp.value = expected; syncGhost(); inp.focus(); };
       const run = () => {
-        const raw = inp.value.trim(); if (!raw) return;
+        const raw = inp.value.trim();
+        if (!raw) {
+          showToast(useGhost && expected ? 'Type the command (or press Tab ↹ to autocomplete) before clicking Run.' : 'Type a command before clicking Run.');
+          inp.focus();
+          return;
+        }
         const cmd = raw.replace(/\s+/g, ' '), low = cmd.toLowerCase();
         r.history.push(cmd); hIdx = r.history.length; r.log.push(`${prompt} ${cmd}`);
         let resp = '';
         if (low === 'help') resp = 'Commands: git clone https://git.local/team/orderflow.git | cd orderflow | git switch -c <branch> | git status | ls';
         else if (/^git\s+clone\s+(?:https:\/\/git\.local\/team\/orderflow(?:\.git)?|orderflow(?:\.git)?)$/i.test(cmd)) {
-          if (r.cloned) resp = 'Already cloned.'; else { r.cloned = true; playChime('good'); resp = '✓ Cloned orderflow/ (7 files). Now run: cd orderflow'; showToast('✓ Repo cloned!'); }
+          if (r.cloned) resp = 'Already cloned.'; else { r.cloned = true; playChime('good'); resp = `✓ Cloned orderflow/ (${Object.keys(REPO_FILES).length} files). Now run: cd orderflow`; showToast('✓ Repo cloned!'); }
         } else if (/^cd\s+orderflow\/?$/i.test(cmd)) {
           if (!r.cloned) resp = '✗ Clone orderflow first.'; else { r.inDir = true; playChime('good'); resp = '✓ Inside C:\\work\\orderflow. Now create a branch!'; showToast('✓ Entered orderflow/'); }
         } else if (/^git\s+(?:switch\s+-c|checkout\s+-b)\s+([a-z0-9._\/-]+)$/i.test(cmd)) {
@@ -544,14 +552,14 @@
       botHost.querySelector('#vscTermReset').onclick = () => { S.repo = { cloned: false, inDir: false, branch: 'main', checkedStatus: false, selectedFile: 'README.md', log: ['PS C:\\work> # Reset.'], history: [] }; S.verified[0] = false; S.defenseAns[0] = {}; saveStorage(); renderAll(); };
       inp.addEventListener('keydown', e => {
         if (e.key === 'Enter') { e.preventDefault(); run(); }
-        else if (e.key === 'Tab' && expected && expected.toLowerCase().startsWith(inp.value.toLowerCase())) { e.preventDefault(); inp.value = expected; syncGhost(); }
+        else if (e.key === 'Tab' && useGhost && expected && expected.toLowerCase().startsWith(inp.value.toLowerCase())) { e.preventDefault(); inp.value = expected; syncGhost(); }
         else if (e.key === 'ArrowUp' && hIdx > 0) { e.preventDefault(); inp.value = r.history[--hIdx]; syncGhost(); }
         else if (e.key === 'ArrowDown') { e.preventDefault(); hIdx = Math.min(r.history.length, hIdx + 1); inp.value = r.history[hIdx] || ''; syncGhost(); }
       });
       botHost.querySelectorAll('[data-qcmd]').forEach(b => { b.onclick = () => { inp.value = b.dataset.qcmd; syncGhost(); inp.focus(); }; });
     } else if (m === 4) {
       const pr = S.pr;
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Pytest</span></div><div class="row"><button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn">Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Pytest</span></div><div class="row"><button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
       botHost.querySelector('#pyTermOut').textContent = pr.terminal;
       botHost.querySelector('#pytestBtn').onclick = () => {
         const res = evalPython(S.drafts.python, S.drafts.testCart);
@@ -563,7 +571,7 @@
         saveStorage(); renderAll();
       };
       botHost.querySelector('#deployBtn').onclick = () => {
-        if (S.incident) return;
+        if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const okTest = pr.pytestPassed && pr.testedCode === S.drafts.python && pr.testedTestCode === S.drafts.testCart;
         if (!okTest) { triggerIncident('Unverified PR deployed! Conflict markers, weak tests, or shared defaults can break checkout.'); return; }
         if (!pr.merged || pr.pushed !== S.drafts.python) { pr.terminal += '\n✗ Deployment blocked: push & merge this exact tested revision in GitHub PR #184 first.'; pr.ghNotice = '✗ Merge this exact tested revision before deploying.'; saveStorage(); renderOpenApps(); return; }
@@ -583,7 +591,7 @@
   // --- APP 4: AUTHENTIC POSTMAN v11 (Local #103, Staging #106, Security #107, SQLi #112, Payments #113) ---
   function renderPostman() {
     const host = $('body-postman');
-    const reqKey = S.mission === 5 ? 'staging' : S.mission === 6 ? 'security' : S.mission === 11 ? 'sqli' : S.mission === 12 ? 'payments' : S.api.activeReq;
+    const reqKey = S.api.activeReq || 'local';
     const reqs = [
       ['local', 'POST', '/orders (Local)'],
       ['staging', 'POST', '/orders (Staging)'],
@@ -781,7 +789,7 @@
   // --- APP 5: AUTHENTIC DATADOG LOG EXPLORER (Facets + Histogram + Search) ---
   function renderDatadog() {
     const host = $('body-datadog');
-    const svc = S.mission === 5 ? 'orderflow-stg' : S.api.ddService;
+    const svc = S.api.ddService || 'orderflow-api';
     const logs = svc === 'orderflow-stg' ? S.oncall.logs : S.api.logs;
     const selIdx = svc === 'orderflow-stg' ? S.oncall.selectedLog : S.api.selectedLog;
     const q = S.api.ddQuery.trim().toLowerCase();
@@ -814,34 +822,25 @@
     const sRows = sq.subs.map(s => `<tr><td>${s.user_id}</td><td>${s.plan}</td><td>${s.status}</td></tr>`).join('');
     const oRows = sq.orders.map(o => `<tr class="${o.order_id !== 'A-101' && o.order_id !== 'A-100' && o.order_id !== 'A-099' ? 'changed' : ''}"><td>${esc(o.order_id)}</td><td>${o.user_id}</td><td>${esc(o.status)}</td></tr>`).join('');
 
-    host.innerHTML = `<div class="sb-shell"><div class="sb-side"><div class="vsc-side-hdr">Schema · public</div><div class="schema-box"><h4>users <span class="small muted">${sq.users.length} rows</span></h4><table class="data-tbl"><tr><th>id <span class="muted">PK</span></th><th>email</th><th>lock</th></tr>${uRows}</table></div><div class="schema-box"><h4>subscriptions</h4><table class="data-tbl"><tr><th>uid <span class="muted">FK</span></th><th>plan</th><th>st</th></tr>${sRows}</table></div><div class="schema-box"><h4>orders <span class="badge info">Live</span></h4><table class="data-tbl"><tr><th>oid</th><th>uid</th><th>st</th></tr>${oRows}</table></div></div><div class="sb-main"><div id="sbVizHost"></div><div class="row" style="justify-content:space-between"><div class="row">${isPerf ? '<button type="button" class="btn sm" id="sqlLoadCte">Load CTE Template</button>' : '<button type="button" class="btn sm" id="sqlLoadSel">Load SELECT JOIN</button><button type="button" class="btn sm" id="sqlLoadUpd">Load Unsafe Draft</button>'}</div><span class="badge ${(isPerf ? S.verified[13] : sq.foundMaya) ? 'good' : ''}">${isPerf ? (S.verified[13] ? '✓ 14 ms CTE Verified' : 'Goal: 1 latest order per user (rn = 1)') : (sq.foundMaya ? `✓ ${V.user.name} verified (id=${V.user.id})` : 'Preview pending')}</span></div><div class="sb-ed-box"><div id="sbEdSlot"></div><div class="sb-ed-foot"><span class="small muted">SQL Editor · public · Ctrl+Enter to Run</span><button type="button" class="btn emerald sm" id="sqlRunBtn">▶ Run (Ctrl+Enter)</button></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase">Results</div><div id="sbOutSlot"></div></div></div>`;
+    host.innerHTML = `<div class="sb-shell"><div class="sb-side"><div class="vsc-side-hdr">Schema · public</div><div class="schema-box"><h4>users <span class="small muted">${sq.users.length} rows</span></h4><table class="data-tbl"><tr><th>id <span class="muted">PK</span></th><th>email</th><th>locked</th></tr>${uRows}</table></div><div class="schema-box"><h4>subscriptions</h4><table class="data-tbl"><tr><th>user_id <span class="muted">FK</span></th><th>plan</th><th>status</th></tr>${sRows}</table></div><div class="schema-box"><h4>orders <span class="badge info">Live</span></h4><table class="data-tbl"><tr><th>order_id</th><th>user_id</th><th>status</th></tr>${oRows}</table></div></div><div class="sb-main"><div id="sbVizHost"></div><div class="row" style="justify-content:space-between"><div class="row">${isPerf ? '<button type="button" class="btn sm" id="sqlLoadCte">Load CTE Template</button>' : '<button type="button" class="btn sm" id="sqlLoadSel">Load SELECT JOIN</button><button type="button" class="btn sm" id="sqlLoadUpd">Load Unsafe Draft</button>'}</div><span class="badge ${(isPerf ? S.verified[13] : sq.foundMaya) ? 'good' : ''}">${isPerf ? (S.verified[13] ? '✓ 14 ms CTE Verified' : 'Goal: 1 latest order per user (rn = 1)') : (sq.foundMaya ? `✓ ${V.user.name} verified (id=${V.user.id})` : 'Preview pending')}</span></div><div class="sb-ed-box"><div id="sbEdSlot"></div><div class="sb-ed-foot"><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'SQL Editor · public · Ctrl+Enter to Run'}</span><button type="button" class="btn emerald sm" id="sqlRunBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>▶ Run (Ctrl+Enter)</button></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase">Results</div><div id="sbOutSlot"></div></div></div>`;
     host.querySelector('#sbVizHost').append(buildVizStrip(isPerf ? 13 : 3));
 
     const runSql = () => {
-      if (S.incident) return;
+      if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isPerf ? S.drafts.perfSql : S.drafts.sql;
       const res = evalSQL(activeSql);
       if (res.kind === 'err') { sq.lastResult = { type: 'bad', text: res.msg }; renderSupabase(); return; }
       if (res.kind === 'tx') { sq.lastResult = { type: 'good', text: res.msg }; renderSupabase(); return; }
       if (res.kind === 'select') {
         if (isPerf) {
-          const cleanQ = activeSql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-          const usesSetBased = (/\brow_number\s*\(\s*\)\s+over\s*\(/i.test(cleanQ) && (/\bwith\b/i.test(cleanQ) || /\bfrom\s*\(\s*select\b/i.test(cleanQ))) || /\bdistinct\s+on\s*\(\s*user_id\s*\)/i.test(cleanQ);
-          const expectedMap = new Map();
-          S.sql.orders.forEach(o => {
-            const cur = expectedMap.get(o.user_id);
-            if (!cur || o.order_id > cur.order_id) expectedMap.set(o.user_id, o);
-          });
-          const expectedIds = new Set(Array.from(expectedMap.values()).map(o => o.order_id));
-          const gotIds = new Set(res.rows.map(r => r.order_id));
-          const perfOk = usesSetBased && res.rows.length === expectedMap.size && Array.from(expectedIds).every(id => gotIds.has(id));
-          if (perfOk) {
+          const perf = evalPerfSql(activeSql, res, S.sql.orders);
+          if (perf.ok) {
             S.verified[13] = true;
             playChime('good');
             sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: `✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${res.rows.length} latest order(s) (1 per user).` };
             saveStorage(); showToast('✓ N+1 eliminated — 14 ms query verified!'); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${expectedMap.size} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;` };
+          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: perf.usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;` };
           saveStorage(); renderAll(); return;
         }
         if (res.verifiedMaya) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
@@ -1008,7 +1007,7 @@
         if (a === 'push') { if (pr.merged) pr.ghNotice = '✗ Already merged.'; else { pr.pushed = S.drafts.python; pr.seenDiff = true; pr.review = 'none'; pr.pendingMerge = false; pr.diffFlags = {}; pr.ghNotice = '✓ Pushed local src/cart.py.'; } }
         else if (a === 'restore') { S.drafts.python = pr.pushed; pr.pytestPassed = false; pr.ghNotice = '✓ Restored merged snapshot. Rerun Pytest.'; }
         else if (a === 'changes') { pr.review = 'changes requested'; pr.pendingMerge = false; pr.ghNotice = 'Changes requested.'; }
-        else if (a === 'approve') { if (pr.seenDiff && checksOk) { pr.review = 'approved'; pr.ghNotice = '✓ Approved! Switch to Conversation to merge.'; } else pr.ghNotice = '✗ Pass 3/3 pytest, push, and inspect diff first.'; }
+        else if (a === 'approve') { if (pr.seenDiff && checksOk) { pr.review = 'approved'; pr.ghNotice = '✓ Approved! Switch to Conversation to merge.'; } else pr.ghNotice = '✗ Pass 4/4 pytest, push, and inspect diff first.'; }
         else if (a === 'merge') { if (checksOk && pr.review === 'approved') { pr.pendingMerge = true; pr.ghNotice = 'Click Confirm merge.'; } else pr.ghNotice = '✗ Push tested code & approve first.'; }
         else if (a === 'confirm') { if (pr.pendingMerge && checksOk && pr.review === 'approved') { pr.merged = true; pr.pendingMerge = false; pr.ghNotice = '✓ Merged into main! Now click Deploy PR in VS Code.'; showToast('✓ PR #184 merged!'); } }
         saveStorage(); renderAll();
@@ -1020,6 +1019,7 @@
   function renderTerminalApp() {
     const host = $('body-terminal');
     const isProd = S.mission === 7, isSec = S.mission === 9;
+    const useGhost = SHIFT_SEED === 0;
     const log = isProd ? S.triage.log : isSec ? S.secrets.log : S.oncall.diagLog;
     const prompt = isProd ? 'PS C:\\prod\\orderflow>' : isSec ? 'PS C:\\work\\orderflow>' : 'PS C:\\oncall>';
     const expected = isProd
@@ -1029,13 +1029,13 @@
         : (!S.oncall.diagDone.dns ? 'nslookup staging.orderflow.local' : !S.oncall.diagDone.tcp ? `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}` : 'cat .env.example');
     const chips = isProd ? ['git log --oneline', 'git diff HEAD~1', `git revert ${V.git.sha}`, 'git status'] : isSec ? ['git status', 'pip check'] : ['ipconfig', 'nslookup staging.orderflow.local', `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}`, 'cat .env.example'];
 
-    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c"><div class="wt-tabs"><span class="wt-tab"><span>&gt;_</span><span>Windows PowerShell</span><span class="muted">×</span></span><span class="small muted" style="padding:0 6px">+</span></div><div id="wtVizHost"></div><div class="term-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · no real network</span>'}</div><pre class="term-out" id="wtOut" style="flex:1;height:auto"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${esc(expected)}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command"></div>${expected ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
+    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c"><div class="wt-tabs"><span class="wt-tab"><span>&gt;_</span><span>Windows PowerShell</span><span class="muted">×</span></span><span class="small muted" style="padding:0 6px">+</span></div><div id="wtVizHost"></div><div class="term-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · no real network</span>'}</div><pre class="term-out" id="wtOut" style="flex:1;height:auto"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${useGhost ? esc(expected) : ''}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command" placeholder="${useGhost ? '' : 'Type command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
     host.querySelector('#wtVizHost').append(buildVizStrip(isProd ? 7 : isSec ? 9 : 5));
     const out = host.querySelector('#wtOut'); out.textContent = log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
     const inp = host.querySelector('#wtIn'), gl = host.querySelector('#wtGl'), gb = host.querySelector('#wtGb');
     const sync = () => {
       const v = inp.value;
-      if (!expected) { gl.textContent = ''; gb.className = 'ghost-box'; return; }
+      if (!expected || !useGhost) { gl.textContent = ''; gb.className = 'ghost-box'; return; }
       if (!v) { gl.textContent = expected; gb.className = 'ghost-box'; return; }
       if (expected.toLowerCase().startsWith(v.toLowerCase())) { gl.textContent = v + expected.slice(v.length); gb.className = 'ghost-box match'; }
       else { gl.textContent = ''; gb.className = 'ghost-box typo'; }
@@ -1044,7 +1044,12 @@
     const wtf = host.querySelector('#wtTabFill');
     if (wtf) wtf.onclick = () => { inp.value = expected; sync(); inp.focus(); };
     const run = () => {
-      const raw = inp.value.trim(); if (!raw) return;
+      const raw = inp.value.trim();
+      if (!raw) {
+        showToast(useGhost && expected ? 'Type the command (or press Tab ↹ to autocomplete) before clicking Run.' : 'Type a command before clicking Run.');
+        inp.focus();
+        return;
+      }
       const low = raw.replace(/\s+/g, ' ').toLowerCase();
       log.push(`${prompt} ${raw}`);
       if (isProd) {
@@ -1075,13 +1080,13 @@
     host.querySelector('#wtRun').onclick = run;
     inp.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); run(); }
-      else if (e.key === 'Tab' && expected && expected.toLowerCase().startsWith(inp.value.toLowerCase())) { e.preventDefault(); inp.value = expected; sync(); }
+      else if (e.key === 'Tab' && useGhost && expected && expected.toLowerCase().startsWith(inp.value.toLowerCase())) { e.preventDefault(); inp.value = expected; sync(); }
     });
     host.querySelectorAll('[data-wtc]').forEach(b => { b.onclick = () => { inp.value = b.dataset.wtc; sync(); inp.focus(); }; });
     const vb = host.querySelector('#trVerifyBtn');
     if (vb) vb.onclick = () => {
       if (S.triage.pickedAlert !== 'p1') { log.push('✗ Prioritize Alert B (P1) in TeamChat first.'); renderTerminalApp(); return; }
-      if (!S.triage.reverted) { log.push('✗ POST /orders -> 500 ZeroDivisionError. Run git revert c92a1e first!'); renderTerminalApp(); return; }
+      if (!S.triage.reverted) { log.push(`✗ POST /orders -> 500 ZeroDivisionError. Run git revert ${V.git.sha} first!`); renderTerminalApp(); return; }
       S.triage.prodHealthy = true; S.verified[7] = true; playChime('good'); log.push('✓ POST /orders -> 200 OK · Prod checkout recovered!'); saveStorage(); showToast('✓ Prod checkout 200 OK!'); openApp('chat'); renderAll();
     };
     const sb = host.querySelector('#secVerifyBtn');

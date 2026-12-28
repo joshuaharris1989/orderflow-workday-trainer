@@ -15,6 +15,7 @@
       handoffs: MISSIONS.map(() => ''),
       hintsShown: MISSIONS.map(() => 0),
       seenConcepts: {},
+      seenLogs: { docker: false, datadog: false, perf: false },
       coachActive: true,
       clarifyChoice: {},
       oncallSolved: 0,
@@ -98,6 +99,22 @@
           if (Number.isFinite(d.trust)) S.trust = Math.max(0, Math.min(100, d.trust));
           if (typeof d.focusMode === 'boolean') S.focusMode = d.focusMode;
           if (Array.isArray(d.closed)) S.closed = MISSIONS.map((_, i) => d.closed[i] === true);
+          if (Array.isArray(d.verified)) S.verified = MISSIONS.map((_, i) => d.verified[i] === true);
+          if (Array.isArray(d.defenseAns)) S.defenseAns = MISSIONS.map((_, i) => (d.defenseAns[i] && typeof d.defenseAns[i] === 'object') ? d.defenseAns[i] : {});
+          if (d.seenLogs && typeof d.seenLogs === 'object') Object.assign(S.seenLogs, { docker: !!d.seenLogs.docker, datadog: !!d.seenLogs.datadog, perf: !!d.seenLogs.perf });
+          if (d.docker && typeof d.docker === 'object') Object.assign(S.docker, { status: String(d.docker.status || S.docker.status), port: String(d.docker.port || S.docker.port), health: String(d.docker.health || S.docker.health), logs: String(d.docker.logs || S.docker.logs) });
+          if (d.sqlState && typeof d.sqlState === 'object') {
+            S.sql.foundMaya = !!d.sqlState.foundMaya;
+            S.sql.unlocked = !!d.sqlState.unlocked;
+            if (S.sql.unlocked) { const u = S.sql.users.find(x => x.id === V.user.id); if (u) u.locked = false; }
+          }
+          if (d.authz && typeof d.authz === 'object') Object.assign(S.authz, { reproSeen: !!d.authz.reproSeen, mayaBlocked: !!d.authz.mayaBlocked, leoAllowed: !!d.authz.leoAllowed });
+          if (d.triage && typeof d.triage === 'object') Object.assign(S.triage, { pickedAlert: String(d.triage.pickedAlert || ''), inspectedLog: !!d.triage.inspectedLog, reverted: !!d.triage.reverted, prodHealthy: !!d.triage.prodHealthy });
+          if (d.sqli && typeof d.sqli === 'object') Object.assign(S.sqli, { reproSeen: !!d.sqli.reproSeen, attackSafe: !!d.sqli.attackSafe, normalOk: !!d.sqli.normalOk });
+          if (d.pay && typeof d.pay === 'object') Object.assign(S.pay, { reproDup: !!d.pay.reproDup, replayOk: !!d.pay.replayOk, rateHit: !!d.pay.rateHit });
+          if (d.browserState && typeof d.browserState === 'object') Object.assign(S.browser, { webAttempted: !!d.browserState.webAttempted, ciRuns: Number(d.browserState.ciRuns || 0) });
+          if (d.secretsState && typeof d.secretsState === 'object') Object.assign(S.secrets, { checkedGit: !!d.secretsState.checkedGit, checkedPip: !!d.secretsState.checkedPip });
+          if (d.diagDone && typeof d.diagDone === 'object') Object.assign(S.oncall.diagDone, { ip: !!d.diagDone.ip, dns: !!d.diagDone.dns, tcp: !!d.diagDone.tcp });
           if (Array.isArray(d.handoffs)) S.handoffs = MISSIONS.map((_, i) => typeof d.handoffs[i] === 'string' ? d.handoffs[i].slice(0, 1000) : '');
           if (d.drafts && typeof d.drafts === 'object') {
             ['compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
@@ -150,7 +167,17 @@
     try {
       localStorage.setItem(STORAGE_V2, JSON.stringify({
         version: 2, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode,
-        closed: S.closed, handoffs: S.handoffs, drafts: S.drafts, orders: S.sql.orders,
+        closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs,
+        docker: { status: S.docker.status, port: S.docker.port, health: S.docker.health, logs: S.docker.logs },
+        sqlState: { foundMaya: S.sql.foundMaya, unlocked: S.sql.unlocked },
+        authz: { reproSeen: S.authz.reproSeen, mayaBlocked: S.authz.mayaBlocked, leoAllowed: S.authz.leoAllowed },
+        triage: { pickedAlert: S.triage.pickedAlert, inspectedLog: S.triage.inspectedLog, reverted: S.triage.reverted, prodHealthy: S.triage.prodHealthy },
+        sqli: { reproSeen: S.sqli.reproSeen, attackSafe: S.sqli.attackSafe, normalOk: S.sqli.normalOk },
+        pay: { reproDup: S.pay.reproDup, replayOk: S.pay.replayOk, rateHit: S.pay.rateHit },
+        browserState: { webAttempted: S.browser.webAttempted, ciRuns: S.browser.ciRuns },
+        secretsState: { checkedGit: S.secrets.checkedGit, checkedPip: S.secrets.checkedPip },
+        diagDone: S.oncall.diagDone,
+        handoffs: S.handoffs, drafts: S.drafts, orders: S.sql.orders,
         repo: { cloned: S.repo.cloned, inDir: S.repo.inDir, branch: S.repo.branch, checkedStatus: S.repo.checkedStatus },
         pr: { pushed: S.pr.pushed, seenDiff: S.pr.seenDiff, review: S.pr.review, merged: S.pr.merged },
         seenConcepts: S.seenConcepts, defenseFirstTry: S.defenseFirstTry, oncallSolved: S.oncallSolved,
@@ -351,6 +378,35 @@
       code.style.transform = `translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;
       gut.style.transform = `translateY(${-ta.scrollTop}px)`;
     };
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = ta.selectionStart, end = ta.selectionEnd, v = ta.value;
+        if (e.shiftKey) {
+          const lineStart = v.lastIndexOf('\n', start - 1) + 1;
+          const block = v.slice(lineStart, end);
+          const outdented = block.replace(/^ {1,4}|^\t/gm, '');
+          const removed = block.length - outdented.length;
+          ta.value = v.slice(0, lineStart) + outdented + v.slice(end);
+          ta.selectionStart = Math.max(lineStart, start - (v.slice(lineStart, start).match(/^ {1,4}|^\t/)?.[0].length || 0));
+          ta.selectionEnd = Math.max(ta.selectionStart, end - removed);
+        } else if (start !== end && v.slice(start, end).includes('\n')) {
+          const lineStart = v.lastIndexOf('\n', start - 1) + 1;
+          const block = v.slice(lineStart, end);
+          const indented = block.replace(/^/gm, '    ');
+          ta.value = v.slice(0, lineStart) + indented + v.slice(end);
+          ta.selectionStart = start + 4;
+          ta.selectionEnd = end + (indented.length - block.length);
+        } else {
+          ta.value = v.slice(0, start) + '    ' + v.slice(end);
+          ta.selectionStart = ta.selectionEnd = start + 4;
+        }
+        paint();
+        if (onInput) onInput(ta.value);
+      } else if (e.key === 'Escape') {
+        ta.blur();
+      }
+    });
     ta.addEventListener('input', () => { paint(); if (onInput) onInput(ta.value); });
     ta.addEventListener('scroll', paint);
     paint();
