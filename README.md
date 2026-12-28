@@ -1,5 +1,6 @@
 # OrderFlow — IT Workday Trainer
 
+[![OrderFlow CI](https://github.com/joshuaharris1989/orderflow-workday-trainer/actions/workflows/ci.yml/badge.svg)](https://github.com/joshuaharris1989/orderflow-workday-trainer/actions/workflows/ci.yml)
 **[Live Demo (GitHub Pages)](https://joshuaharris1989.github.io/orderflow-workday-trainer/)**
 
 A self-contained, offline browser simulator designed to help new computer science graduates practice day-to-day software engineering workflows, debugging, and technical interview defense.
