@@ -1,5 +1,7 @@
 # OrderFlow — IT Workday Trainer
 
+**[Live Demo (GitHub Pages)](https://joshuaharris1989.github.io/orderflow-workday-trainer/)**
+
 A self-contained, offline browser simulator designed to help new computer science graduates practice day-to-day software engineering workflows, debugging, and technical interview defense.
 
 Instead of flashcards or passive reading, you sit at a simulated workstation, pick up tickets from teammates, investigate logs and code across familiar developer tools, apply scoped fixes, verify behavior, and defend your decisions before closing each ticket.
