@@ -83,6 +83,23 @@ pre,textarea,input,.selectable{user-select:text}
 .ribbon-right{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .shift-bar{height:3px;background:#0f192b;flex:none}
 .shift-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .25s ease}
+.mission-bar{min-height:30px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 12px;background:#0d1a2ef2;border-bottom:1px solid #223756;font-size:calc(12.5px * var(--ui-scale));color:#dbeafe;z-index:290}
+.mission-bar.incident{background:#2d111af5;border-bottom-color:#9f1239;color:#fecdd3}
+.mission-bar.done{background:#0a2518f2;border-bottom-color:#166534;color:#bbf7d0}
+.mb-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.mb-tag{flex:none;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:1px 6px;border-radius:4px;background:#17325c;color:#7dd3fc;border:1px solid #2b548a}
+.mission-bar.incident .mb-tag{background:#4c1121;color:#fda4af;border-color:#be123c}
+.mission-bar.done .mb-tag{background:#123824;color:#86efac;border-color:#15803d}
+.mb-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mb-actions{display:flex;align-items:center;gap:6px;flex:none}
+.tour-pop{position:fixed;z-index:680;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:10px;background:#0e2440fa;border:1px solid #38bdf8;box-shadow:0 20px 52px #000d;color:#e6f2ff;font-size:13px;line-height:1.45}
+.tour-pop[hidden]{display:none!important}
+.tour-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:.05em;color:#7dd3fc;text-transform:uppercase}
+.tour-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.playbook-step{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:8px;background:#0c1729;border:1px solid #253b59;margin-bottom:7px}
+.playbook-num{width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11.5px;font-weight:800;background:#1d4ed8;color:#fff}
+.playbook-step.done{border-color:#166534;background:#0a2518}
+.playbook-step.done .playbook-num{background:#16a34a}
 
 /* Windows 11-Inspired Desktop Canvas */
 #desktop{
@@ -479,6 +496,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
   .step-pill{padding:2px 6px;font-size:11px}
   .ribbon-right{gap:5px}
   .ribbon-right .small{display:none}
+  .mb-text{white-space:normal;line-height:1.3}
 }
 @media(max-width:1420px){
   .tb-center .tb-btn .tb-lbl{display:none}

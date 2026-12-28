@@ -32,7 +32,7 @@ The simulator includes **14 connected tickets** across three stages:
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~449 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~473 KB, 0 external deps)
 ├── src/
 │   ├── styles.css              # Desktop, app themes, container queries, typography scaling
 │   ├── shell.html              # Semantic desktop shell & modal markup

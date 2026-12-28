@@ -90,6 +90,23 @@ pre,textarea,input,.selectable{user-select:text}
 .ribbon-right{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .shift-bar{height:3px;background:#0f192b;flex:none}
 .shift-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .25s ease}
+.mission-bar{min-height:30px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 12px;background:#0d1a2ef2;border-bottom:1px solid #223756;font-size:calc(12.5px * var(--ui-scale));color:#dbeafe;z-index:290}
+.mission-bar.incident{background:#2d111af5;border-bottom-color:#9f1239;color:#fecdd3}
+.mission-bar.done{background:#0a2518f2;border-bottom-color:#166534;color:#bbf7d0}
+.mb-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.mb-tag{flex:none;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:1px 6px;border-radius:4px;background:#17325c;color:#7dd3fc;border:1px solid #2b548a}
+.mission-bar.incident .mb-tag{background:#4c1121;color:#fda4af;border-color:#be123c}
+.mission-bar.done .mb-tag{background:#123824;color:#86efac;border-color:#15803d}
+.mb-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mb-actions{display:flex;align-items:center;gap:6px;flex:none}
+.tour-pop{position:fixed;z-index:680;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:10px;background:#0e2440fa;border:1px solid #38bdf8;box-shadow:0 20px 52px #000d;color:#e6f2ff;font-size:13px;line-height:1.45}
+.tour-pop[hidden]{display:none!important}
+.tour-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:.05em;color:#7dd3fc;text-transform:uppercase}
+.tour-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.playbook-step{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:8px;background:#0c1729;border:1px solid #253b59;margin-bottom:7px}
+.playbook-num{width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11.5px;font-weight:800;background:#1d4ed8;color:#fff}
+.playbook-step.done{border-color:#166534;background:#0a2518}
+.playbook-step.done .playbook-num{background:#16a34a}
 
 /* Windows 11-Inspired Desktop Canvas */
 #desktop{
@@ -486,6 +503,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
   .step-pill{padding:2px 6px;font-size:11px}
   .ribbon-right{gap:5px}
   .ribbon-right .small{display:none}
+  .mb-text{white-space:normal;line-height:1.3}
 }
 @media(max-width:1420px){
   .tb-center .tb-btn .tb-lbl{display:none}
@@ -516,6 +534,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     </div>
   </header>
   <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="14" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+  <div id="missionBar" class="mission-bar" aria-live="polite"></div>
 
   <!-- Windows-like Desktop -->
   <main id="desktop" aria-label="OrderFlow simulated Windows desktop">
@@ -557,6 +576,9 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
 
 <!-- Anchored Spotlight Coachmark -->
 <aside id="coachmark" hidden aria-label="Guided step coachmark"></aside>
+
+<!-- First-Time Interactive App Tour Popover -->
+<aside id="tourPop" class="tour-pop" hidden aria-label="Interactive app tour"></aside>
 
 <!-- Non-Blocking Live Desktop Welcome / Stack Chain Transition Card -->
 <aside id="stackCard" hidden aria-label="OrderFlow live stack notification"></aside>
@@ -1416,6 +1438,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
       hintsShown: MISSIONS.map(() => 0),
       seenConcepts: {},
       seenLogs: { docker: false, datadog: false, perf: false },
+      touredApps: {},
       coachActive: true,
       clarifyChoice: {},
       oncallSolved: 0,
@@ -1502,6 +1525,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
           if (Array.isArray(d.verified)) S.verified = MISSIONS.map((_, i) => d.verified[i] === true);
           if (Array.isArray(d.defenseAns)) S.defenseAns = MISSIONS.map((_, i) => (d.defenseAns[i] && typeof d.defenseAns[i] === 'object') ? d.defenseAns[i] : {});
           if (d.seenLogs && typeof d.seenLogs === 'object') Object.assign(S.seenLogs, { docker: !!d.seenLogs.docker, datadog: !!d.seenLogs.datadog, perf: !!d.seenLogs.perf });
+          if (d.touredApps && typeof d.touredApps === 'object') S.touredApps = { ...d.touredApps };
           if (d.docker && typeof d.docker === 'object') Object.assign(S.docker, { status: String(d.docker.status || S.docker.status), port: String(d.docker.port || S.docker.port), health: String(d.docker.health || S.docker.health), logs: String(d.docker.logs || S.docker.logs) });
           if (d.sqlState && typeof d.sqlState === 'object') {
             S.sql.foundMaya = !!d.sqlState.foundMaya;
@@ -1567,7 +1591,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     try {
       localStorage.setItem(STORAGE_V2, JSON.stringify({
         version: 2, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode,
-        closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs,
+        closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
         docker: { status: S.docker.status, port: S.docker.port, health: S.docker.health, logs: S.docker.logs },
         sqlState: { foundMaya: S.sql.foundMaya, unlocked: S.sql.unlocked },
         authz: { reproSeen: S.authz.reproSeen, mayaBlocked: S.authz.mayaBlocked, leoAllowed: S.authz.leoAllowed },
@@ -3155,6 +3179,8 @@ function getCtx(ctx) {
    * 4. WINDOWS DESKTOP WINDOW MANAGER (WM)
    * ========================================================================= */
   const WM = { wins: {}, z: 20, focused: '' };
+  const TOURABLE_APPS = new Set(['vscode', 'docker', 'datadog', 'postman', 'supabase', 'github', 'terminal']);
+  let activeTour = null; // { appKey, step }
 
   function buildDesktopShell() {
     const dg = $('deskGrid'), tb = $('taskbarApps'), host = $('windowsHost');
@@ -3171,14 +3197,12 @@ function getCtx(ctx) {
     };
 
     APPS.forEach(app => {
-      // Desktop icon
       const ic = document.createElement('button');
       ic.type = 'button'; ic.className = 'desk-icon'; ic.dataset.open = app.key;
       ic.innerHTML = `<span class="app-glyph ${app.cls}">${app.glyph}</span><span>${app.label}</span><span class="desk-dot" data-dot="${app.key}" hidden></span>`;
       ic.onclick = () => openApp(app.key);
       dg.append(ic);
 
-      // Taskbar button
       const tbtn = document.createElement('button');
       tbtn.type = 'button'; tbtn.className = 'tb-btn'; tbtn.dataset.tb = app.key; tbtn.dataset.open = app.key;
       tbtn.title = app.title;
@@ -3190,16 +3214,16 @@ function getCtx(ctx) {
       };
       tb.append(tbtn);
 
-      // Window frame
       const win = document.createElement('section');
       win.className = 'win'; win.id = 'win-' + app.key; win.hidden = true;
       win.setAttribute('aria-label', app.title);
       Object.assign(win.style, layouts[app.key]);
-      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-n" data-rz="n" aria-hidden="true"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
+      const tourBtn = TOURABLE_APPS.has(app.key) ? '<button type="button" data-wact="tour" title="3-step interactive tour of this app">?</button>' : '';
+      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls">${tourBtn}<button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-n" data-rz="n" aria-hidden="true"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
       host.append(win);
       WM.wins[app.key] = win;
 
-      win.addEventListener('pointerdown', () => focusApp(app.key));
+      win.addEventListener('pointerdown', () => focusApp(app.key, true));
       win.querySelectorAll('.win-rz').forEach(hdl => {
         hdl.addEventListener('pointerdown', e => {
           if (e.button !== 0 || win.classList.contains('maximized')) return;
@@ -3258,7 +3282,8 @@ function getCtx(ctx) {
       bar.addEventListener('click', e => {
         const a = e.target.closest('[data-wact]')?.dataset.wact;
         if (!a) return;
-        if (a === 'min' || a === 'close') hideApp(app.key);
+        if (a === 'tour') startAppTour(app.key, true);
+        else if (a === 'min' || a === 'close') hideApp(app.key);
         else if (a === 'max') { win.classList.remove('snap-left', 'snap-right'); win.classList.toggle('maximized'); }
         else if (a === 'snapL') { win.classList.remove('maximized', 'snap-right'); win.classList.toggle('snap-left'); }
         else if (a === 'snapR') { win.classList.remove('maximized', 'snap-left'); win.classList.toggle('snap-right'); }
@@ -3294,9 +3319,12 @@ function getCtx(ctx) {
     });
   }
 
-  function focusApp(key) {
+  function focusApp(key, fromUserClick) {
     const w = WM.wins[key]; if (!w || w.hidden) return;
-    WM.focused = key; w.style.zIndex = ++WM.z; refreshWM();
+    WM.focused = key; w.style.zIndex = ++WM.z; refreshWM(); renderMissionBar();
+    if (fromUserClick && SHIFT_SEED === 0 && TOURABLE_APPS.has(key) && !S.touredApps[key] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      startAppTour(key, false);
+    }
   }
 
   const manualUnlocked = new Set();
@@ -3347,7 +3375,12 @@ function getCtx(ctx) {
     });
   }
 
-  function openApp(key, snap) {
+  function anyModalOpen() {
+    return ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal', 'cmdPaletteBg']
+      .some(id => $(id) && $(id).classList.contains('open'));
+  }
+
+  function openApp(key, snap, suppressTour) {
     const w = WM.wins[key]; if (!w) return;
     const wasHidden = w.hidden;
     manualUnlocked.add(key);
@@ -3357,41 +3390,357 @@ function getCtx(ctx) {
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (key === 'docker' && !S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); }
-    if (key === 'datadog') {
-      if (S.mission === 13 && !S.seenLogs.perf) { S.seenLogs.perf = true; saveStorage(); }
-      else if (!S.seenLogs.datadog) { S.seenLogs.datadog = true; saveStorage(); }
-    }
     if (key !== 'chat' && !$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
     renderApp(key);
     renderRibbon();
-    focusApp(key);
-    updateCoachmark();
+    focusApp(key, false);
+    if (!suppressTour && SHIFT_SEED === 0 && TOURABLE_APPS.has(key) && !S.touredApps[key] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      setTimeout(() => startAppTour(key, false), 60);
+    } else {
+      updateCoachmark();
+    }
   }
 
   function hideApp(key) {
     const w = WM.wins[key]; if (!w) return;
+    if (activeTour && activeTour.appKey === key) endAppTour(false);
     w.hidden = true;
     if (WM.focused === key) {
       const openKey = APPS.map(a => a.key).find(k => !WM.wins[k].hidden) || '';
       WM.focused = openKey;
     }
     refreshWM();
+    renderMissionBar();
     updateCoachmark();
   }
 
   function snapMissionPair() {
     const [leftKey, rightKey] = MISSIONS[S.mission].pair;
     APPS.forEach(a => { if (a.key !== leftKey && a.key !== rightKey) WM.wins[a.key].hidden = true; });
-    openApp(leftKey, 'left');
-    openApp(rightKey, 'right');
+    openApp(leftKey, 'left', true);
+    openApp(rightKey, 'right', true);
     showToast(`◫ Snapped ${leftKey} + ${rightKey} side-by-side`);
+    // Auto-launch first-time 3-step UI tour on the primary unseen tool app (never two at once!)
+    const firstUnseen = [leftKey, rightKey].find(k => TOURABLE_APPS.has(k) && !S.touredApps[k]);
+    if (SHIFT_SEED === 0 && firstUnseen && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      setTimeout(() => startAppTour(firstUnseen, false), 80);
+    }
   }
 
   /* =========================================================================
-   * 5. ADHD ONBOARDING: MICRO-STEPS, 10s CONCEPT POPUP, SPOTLIGHT COACHMARK
+   * 5. FIRST-TIME 3-STOP INTERACTIVE APP TOURS, MISSION BAR & PLAYBOOK GUIDE
    * ========================================================================= */
+  const APP_TOURS = {
+    vscode: {
+      name: 'VS Code',
+      stops: [
+        { sel: '[data-tour="vsc-tabs"]', title: '1 / 3 · Project Files & Tabs', body: 'This is VS Code. Click files in the left Explorer (or tabs here) to inspect repo files. Editable files show a pencil icon; others are read-only reference files.' },
+        { sel: '[data-tour="vsc-editor"]', title: '2 / 3 · Live Code Editor', body: 'Existing project files are preloaded here so you can fix broken config or code directly. Tab indents 4 spaces; click "Show ▾" above if you want a visual hint.' },
+        { sel: '[data-tour="vsc-bottom"]', title: '3 / 3 · Integrated Terminal', body: 'Run Git commands or pytest right here at the bottom—just like a real developer workstation. Replay this tour anytime with ? in the window bar.' }
+      ]
+    },
+    docker: {
+      name: 'Docker Desktop',
+      stops: [
+        { sel: '[data-tour="dk-table"]', title: '1 / 3 · Local Containers Table', body: 'Docker Desktop lists every service running on your machine. Check STATUS (Exited vs Running) and PORT(S) to see which service is down.' },
+        { sel: '[data-tour="dk-logs"]', title: '2 / 3 · Container Startup Logs', body: 'Always read the Logs tab first—before a container crashes, it prints the exact port conflict or missing environment variable right here.' },
+        { sel: '[data-tour="dk-edit"]', title: '3 / 3 · Edit Compose & Rebuild', body: 'Click Edit Compose → to jump straight to docker-compose.yml in VS Code, fix the errors, and click Rebuild & Up.' }
+      ]
+    },
+    datadog: {
+      name: 'Datadog Log Explorer',
+      stops: [
+        { sel: '[data-tour="dd-nav"]', title: '1 / 3 · Status & Service Filters', body: 'Datadog collects live server logs. Filter by Error/Warn or switch between local (orderflow-api) and staging (orderflow-stg) services on the left.' },
+        { sel: '[data-tour="dd-list"]', title: '2 / 3 · Clickable Request Logs', body: 'Each row is an HTTP request with time, severity, status code, and summary. Click any row to expand the full server error trace.' },
+        { sel: '[data-tour="dd-detail"]', title: '3 / 3 · Error Stack Trace', body: 'Read the exact failing field paths and file lines here before editing anything—never guess when logs tell you the exact error.' }
+      ]
+    },
+    postman: {
+      name: 'Postman',
+      stops: [
+        { sel: '[data-tour="pm-urlbar"]', title: '1 / 3 · Endpoint URL & Send', body: 'Postman lets you test API endpoints directly. Check the HTTP method (POST/GET) and URL, then click Send (or press Ctrl+Enter).' },
+        { sel: '[data-tour="pm-tabs"]', title: '2 / 3 · Headers & Preloaded Body', body: 'Headers hold your Authorization token. Body is preloaded with the failing JSON payload captured from checkout—edit it here to fix validation errors.' },
+        { sel: '[data-tour="pm-resp"]', title: '3 / 3 · Server Response', body: 'Watch the HTTP status badge (401/422 error vs 200 OK) and JSON response body to verify your fix worked.' }
+      ]
+    },
+    supabase: {
+      name: 'Supabase Studio',
+      stops: [
+        { sel: '[data-tour="sb-side"]', title: '1 / 3 · Live Database Tables', body: 'Your live database tables (users, subscriptions, orders) and exact SQL column names (id, email, locked, user_id) are shown here in real time.' },
+        { sel: '[data-tour="sb-ed"]', title: '2 / 3 · SQL Editor & Run', body: 'A starter query is preloaded here. Edit it and click ▶ Run (or Ctrl+Enter) to preview rows with SELECT before running any scoped UPDATE.' },
+        { sel: '[data-tour="sb-out"]', title: '3 / 3 · Query Results', body: 'Returned rows and row-count confirmations appear here. Always verify a customer\'s exact primary key id before updating.' }
+      ]
+    },
+    github: {
+      name: 'Developer Browser',
+      stops: [
+        { sel: '[data-tour="gh-brtabs"]', title: '1 / 3 · PRs, Actions CI & DevTools', body: 'Use these top browser tabs to switch between GitHub PR #184 (code review), Actions CI runs, and OrderFlow Web + Chrome DevTools (F12).' },
+        { sel: '[data-tour="gh-tabs"]', title: '2 / 3 · Review & Inspector Tabs', body: 'In GitHub PRs, inspect Files changed before approving AI code. In Web Checkout, watch Chrome DevTools Console and Network tabs.' },
+        { sel: '[data-tour="gh-stage"]', title: '3 / 3 · Diffs, Logs & Live Actions', body: 'Click red/green diff lines to flag bugs, inspect failed CI steps, or click Place Test Order to reproduce live browser CORS/404 errors.' }
+      ]
+    },
+    terminal: {
+      name: 'Windows Terminal',
+      stops: [
+        { sel: '[data-tour="wt-out"]', title: '1 / 3 · PowerShell Output', body: 'Windows Terminal runs network diagnostics (nslookup, Test-NetConnection), pre-push hygiene checks, and safe Git rollbacks (git revert).' },
+        { sel: '[data-tour="wt-in"]', title: '2 / 3 · Command Prompt', body: 'Type commands here and press Enter (in Shift #1, press Tab ↹ to autocomplete; Shift #2+ tests pure recall).' },
+        { sel: '[data-tour="wt-hdr"]', title: '3 / 3 · Verification Actions', body: 'Once your CLI checks or revert are done, use the green Verify button on the top right (when present) to confirm production recovery.' }
+      ]
+    }
+  };
+
+  function endAppTour(markDone) {
+    if (activeTour && markDone) {
+      S.touredApps[activeTour.appKey] = true;
+      saveStorage();
+    }
+    activeTour = null;
+    const tp = $('tourPop');
+    if (tp) tp.hidden = true;
+    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    updateCoachmark();
+  }
+
+  function renderAppTourStep() {
+    const tp = $('tourPop');
+    if (!activeTour || !tp) return;
+    const def = APP_TOURS[activeTour.appKey];
+    if (!def || WM.wins[activeTour.appKey]?.hidden) { endAppTour(false); return; }
+    const win = WM.wins[activeTour.appKey];
+    const stop = def.stops[activeTour.step];
+    if (!stop) { endAppTour(true); return; }
+
+    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    const target = win.querySelector(stop.sel) || win.querySelector('.win-bar');
+    if (target) {
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      target.classList.add('spotlight-target');
+    }
+
+    const isLast = activeTour.step >= def.stops.length - 1;
+    tp.hidden = false;
+    tp.innerHTML = `<div class="tour-head"><span>${esc(def.name)} · ${esc(stop.title)}</span><button type="button" class="btn sm ghost" id="tourSkipX" style="padding:1px 6px">✕</button></div><div>${esc(stop.body)}</div><div class="tour-foot"><button type="button" class="btn sm ghost" id="tourSkipBtn">Skip tour</button><div class="row">${activeTour.step > 0 ? '<button type="button" class="btn sm" id="tourBackBtn">← Back</button>' : ''}<button type="button" class="btn primary sm" id="tourNextBtn">${isLast ? 'Got it ✓' : 'Next →'}</button></div></div>`;
+
+    const r = (target || win).getBoundingClientRect();
+    const tw = Math.min(340, innerWidth - 24), th = tp.offsetHeight || 132;
+    let left = Math.max(12, Math.min(innerWidth - tw - 12, r.left + 8));
+    let top = r.bottom + 12;
+    if (top + th > innerHeight - 56) top = Math.max(74, r.top - th - 12);
+    // If target fills most of the window height, dock popover cleanly beside the window or bottom-left of viewport
+    if (r.height > innerHeight * 0.55) {
+      if (r.left > tw + 20) { left = r.left - tw - 12; top = Math.max(78, r.top + 16); }
+      else if (innerWidth - r.right > tw + 20) { left = r.right + 12; top = Math.max(78, r.top + 16); }
+      else { top = Math.min(innerHeight - th - 58, Math.max(78, r.top + 24)); }
+    }
+    tp.style.left = left + 'px';
+    tp.style.top = top + 'px';
+
+    tp.querySelector('#tourSkipX').onclick = () => endAppTour(true);
+    tp.querySelector('#tourSkipBtn').onclick = () => endAppTour(true);
+    const bk = tp.querySelector('#tourBackBtn');
+    if (bk) bk.onclick = () => { activeTour.step = Math.max(0, activeTour.step - 1); renderAppTourStep(); };
+    tp.querySelector('#tourNextBtn').onclick = () => {
+      if (isLast) endAppTour(true);
+      else { activeTour.step++; renderAppTourStep(); }
+    };
+  }
+
+  function startAppTour(appKey, force) {
+    if (!APP_TOURS[appKey]) return;
+    if (!force && S.touredApps[appKey]) return;
+    clearSpotlight();
+    if (WM.wins[appKey]?.hidden) openApp(appKey, undefined, true);
+    else focusApp(appKey, false);
+    activeTour = { appKey, step: 0 };
+    renderAppTourStep();
+  }
+
+  function getPlaybook(mIdx) {
+    const p = [
+      {
+        story: 'You just joined OrderFlow on Day 1. Your local C:\\work folder is empty, so you need to download ("clone") the team repo and create your own branch before editing anything.',
+        steps: [
+          { lbl: 'Open VS Code and run git clone + cd orderflow in the bottom terminal (press Tab ↹ in Shift #1).', done: S.repo.cloned && S.repo.inDir },
+          { lbl: `Create your personal feature branch with git switch -c ${V.branch}.`, done: S.repo.branch !== 'main' },
+          { lbl: 'Run git status to verify your clean workspace, then answer 2 quick defense questions in TeamChat.', done: S.verified[0] && defenseDone(0) }
+        ]
+      },
+      {
+        story: 'The existing docker-compose.yml in the repo is failing to start orderflow-api locally. Read the exact crash reason in Docker Desktop before editing the YAML file.',
+        steps: [
+          { lbl: 'Docker Desktop (left): Read the 2 errors in the Logs tab (a busy host port and a missing env variable).', done: S.seenLogs.docker || S.verified[1] },
+          { lbl: 'VS Code (right): Click Edit Compose → to fix the host port and add the missing env var in docker-compose.yml, then click Rebuild & Up.', done: S.verified[1] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #102.', done: S.verified[1] && defenseDone(1) }
+        ]
+      },
+      {
+        story: 'Checkout just sent a POST /orders request that the server rejected with HTTP 422. The failing JSON payload is already preloaded in Postman so you can inspect the error in Datadog and fix it.',
+        steps: [
+          { lbl: 'Datadog (left): Click the red 422 ERROR log row to see the exact 2 JSON fields that failed validation.', done: S.seenLogs.datadog || S.verified[2] },
+          { lbl: 'Postman (right): Edit the preloaded JSON in Body to fix both fields, then click Send (or Ctrl+Enter) for 200 OK.', done: S.verified[2] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #103.', done: S.verified[2] && defenseDone(2) }
+        ]
+      },
+      {
+        story: `Support escalated that customer ${V.user.name} (${V.user.email}) is locked out. A starter SELECT JOIN is preloaded in Supabase Studio—preview first so you only unlock that 1 row.`,
+        steps: [
+          { lbl: `Supabase (right): Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to confirm their exact id.`, done: S.sql.foundMaya },
+          { lbl: `Supabase (right): Now run a primary-key scoped UPDATE users SET locked = false WHERE ... to unlock only ${V.user.name}.`, done: S.verified[3] },
+          { lbl: 'Answer 2 defense questions in TeamChat and close #104.', done: S.verified[3] && defenseDone(3) }
+        ]
+      },
+      {
+        story: 'An AI coding agent opened PR #184 claiming tests pass, but left unresolved Git conflict markers, a mutable-default Python bug, and a weak 1-call test.',
+        steps: [
+          { lbl: 'Browser -> GitHub PR #184 (left): Open Files changed to inspect the AI diff and spot the bugs.', done: S.pr.seenDiff || S.verified[4] },
+          { lbl: 'VS Code (right): Strengthen tests/test_cart.py with a 2nd-call test, fix src/cart.py, and click Run Pytest (4/4 pass).', done: S.pr.pytestPassed && S.pr.testedCode === S.drafts.python },
+          { lbl: 'GitHub -> Files changed: Push local edit → Approve → Conversation → Merge & Confirm → Deploy PR in VS Code.', done: S.verified[4] }
+        ]
+      },
+      {
+        story: 'Staging checkout broke after a config push. Work bottom-up like an on-call engineer: verify DNS & TCP in Terminal, read Datadog logs, then fix the preloaded Staging request in Postman.',
+        steps: [
+          { lbl: 'Terminal (left): Run nslookup, Test-NetConnection, and cat .env.example to confirm the network is up and find the staging token.', done: S.oncall.diagDone.dns && S.oncall.diagDone.tcp },
+          { lbl: 'Postman (right): Select POST /orders (Staging), fix the Authorization header and shipping.zip type in Body, and click Send for 200 OK.', done: S.verified[5] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #106.', done: S.verified[5] && defenseDone(5) }
+        ]
+      },
+      {
+        story: `A security audit flagged an IDOR leak: logged-in user ${V.user.name} can read ${V.owner.name}'s private order #${V.authz.orderId}. The vulnerable handler is open in VS Code.`,
+        steps: [
+          { lbl: `Postman (left): Click Send as ${V.user.name} to reproduce the 200 OK security leak on ${V.owner.name}'s order.`, done: S.authz.reproSeen },
+          { lbl: 'VS Code (right): Edit src/orders_get.py to return 403 Forbidden when the order owner does not match the logged-in user.', done: evalAuthz(S.drafts.authzCode).ok },
+          { lbl: `Postman (left): Re-test ${V.user.name} (expect 403) AND ${V.owner.name} (expect 200) to verify the patch.`, done: S.verified[6] }
+        ]
+      },
+      {
+        story: `Two production alerts fired at once after commit ${V.git.sha} hit main. Triage the customer-blocking P1 alert first, then roll back safely without rewriting shared Git history.`,
+        steps: [
+          { lbl: 'TeamChat (left): Prioritize the P1 checkout outage over the cosmetic P3 favicon 404.', done: S.triage.pickedAlert === 'p1' },
+          { lbl: `Terminal (right): Inspect git log --oneline and undo the bad commit safely with git revert ${V.git.sha}.`, done: S.triage.reverted },
+          { lbl: 'Terminal (right): Click Verify Prod Checkout to confirm 200 OK, then defend and close in TeamChat.', done: S.verified[7] }
+        ]
+      },
+      {
+        story: 'Checkout works in Postman but fails in Chrome. Trigger the live web checkout button to read Chrome DevTools Console & Network errors, then fix both backend CORS and the frontend URL typo.',
+        steps: [
+          { lbl: 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console/Network.', done: S.browser.webAttempted || S.verified[8] },
+          { lbl: 'VS Code (right): Fix the allowed origin in src/cors_config.py AND the mistyped URL path in web/checkout.js.', done: evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout).ok },
+          { lbl: 'Browser (left): Click Place Test Order again to verify 200 OK JSON.', done: S.verified[8] }
+        ]
+      },
+      {
+        story: 'Before pushing your branch, a pre-push audit spotted an untracked .env file with secrets and an AI-suggested typosquatted package in requirements.txt.',
+        steps: [
+          { lbl: 'Terminal (right): Run git status and pip check to see the exposed secret file and suspicious package.', done: S.secrets.checkedGit && S.secrets.checkedPip },
+          { lbl: 'VS Code (left): Ignore .env in .gitignore and fix the typosquatted package name in requirements.txt.', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).ok },
+          { lbl: 'Terminal (right): Click Verify Pre-Push Hygiene to confirm both checks pass.', done: S.verified[9] }
+        ]
+      },
+      {
+        story: 'Pytest passes on your laptop, but GitHub Actions CI is red because clean Linux runners have neither your local packages nor your environment variables.',
+        steps: [
+          { lbl: 'Browser -> Actions CI (left): Expand the failed steps to see why pytest failed on the clean runner.', done: S.browser.ciRuns > 0 || S.verified[10] },
+          { lbl: 'VS Code (right): Edit .github/workflows/ci.yml to install requirements.txt before pytest and supply the required test env var.', done: evalCIYaml(S.drafts.ciYaml).ok },
+          { lbl: 'Click ▶ Re-run GitHub Actions CI to confirm all 4 steps turn green.', done: S.verified[10] }
+        ]
+      },
+      {
+        story: 'GET /users/search builds a SQL string with an f-string, letting an attacker dump all users with \' OR \'1\'=\'1. Reproduce the breach in Postman, then switch to a parameterized query.',
+        steps: [
+          { lbl: 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows leak.', done: S.sqli.reproSeen || S.verified[11] },
+          { lbl: 'VS Code (right): Refactor src/user_search.py to use a parameterized query instead of f-string interpolation.', done: evalSqli(S.drafts.sqliCode).ok },
+          { lbl: `Postman (left): Re-test both the attack payload (0 rows) and ${V.user.email} (1 row) to verify.`, done: S.verified[11] }
+        ]
+      },
+      {
+        story: 'When a mobile client retries POST /payments after a timeout, OrderFlow charges the customer twice. Reproduce the double-charge in Postman, then enforce Idempotency-Key caching.',
+        steps: [
+          { lbl: 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce the duplicate charge (and try Simulate Burst 429).', done: S.pay.reproDup || S.verified[12] },
+          { lbl: 'VS Code (right): Update src/payments.py to check PROCESSED_KEYS before creating a new charge, and cache the receipt.', done: evalIdempotency(S.drafts.payCode).ok },
+          { lbl: 'Postman (left): Send twice with the same key to verify idempotent replay (0 duplicate charges).', done: S.verified[12] }
+        ]
+      },
+      {
+        story: 'GET /reports/latest-orders takes 3,840 ms because Python runs 101 queries in an N+1 loop. A starter CTE template is loaded in Supabase Studio to replace it with 1 fast set-based query.',
+        steps: [
+          { lbl: 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to inspect the latency alert.', done: S.seenLogs.perf || S.verified[13] },
+          { lbl: 'Supabase (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then press ▶ Run.', done: S.verified[13] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #114.', done: S.verified[13] && defenseDone(13) }
+        ]
+      }
+    ];
+    return p[mIdx] || p[0];
+  }
+
+  function getNextAction() {
+    const m = S.mission, mis = MISSIONS[m];
+    if (S.incident) {
+      return { cls: 'incident', tag: `INCIDENT · ${mis.code}`, text: S.incident, cta: 'Rollback in TeamChat →', onCta: () => openApp('chat') };
+    }
+    if (S.closed[m]) {
+      const hasNext = m < MISSIONS.length - 1;
+      return {
+        cls: 'done', tag: `DONE · ${mis.code}`,
+        text: hasNext ? `${mis.code} closed! Ready for ${MISSIONS[m + 1].code} (${MISSIONS[m + 1].title}).` : 'All tickets closed! Open Shift Debrief to view your Readiness Report.',
+        cta: hasNext ? `Start ${MISSIONS[m + 1].code} →` : 'Open Shift Debrief →',
+        onCta: () => {
+          if (hasNext) { switchMission(m + 1, false); snapMissionPair(); }
+          else { renderDebrief(); $('debriefModal').classList.add('open'); }
+        }
+      };
+    }
+    if (S.verified[m] && defenseDone(m)) {
+      return {
+        cls: 'done', tag: `CLOSE · ${mis.code}`,
+        text: WM.wins.chat.hidden ? 'Fix & defense passed! Open TeamChat to add an optional handoff note and close the ticket.' : `Click Close Ticket ${mis.code} in TeamChat to finish this stage.`,
+        cta: WM.wins.chat.hidden ? 'Open TeamChat →' : '',
+        onCta: () => openApp('chat')
+      };
+    }
+    if (S.verified[m]) {
+      return {
+        cls: '', tag: `DEFEND · ${mis.code}`,
+        text: WM.wins.chat.hidden ? 'Fix verified! Open TeamChat to answer 2 quick interview defense questions.' : 'Answer the 2 quick PR / Interview Defense questions in TeamChat.',
+        cta: WM.wins.chat.hidden ? 'Open TeamChat →' : '',
+        onCta: () => openApp('chat')
+      };
+    }
+    // Shift #2+ Recall Mode: concise objective without step-by-step hand-holding
+    if (SHIFT_SEED > 0) {
+      return {
+        cls: '', tag: `RECALL · ${mis.code}`,
+        text: `${mis.title} — ${mis.desc}`,
+        cta: 'Playbook',
+        onCta: () => showConceptPopup(m)
+      };
+    }
+    const pb = getPlaybook(m);
+    const curStep = pb.steps.find(st => !st.done) || pb.steps[pb.steps.length - 1];
+    const targetApp = nextTargetAppKey();
+    const appMeta = targetApp ? APPS.find(a => a.key === targetApp) : null;
+    return {
+      cls: '', tag: `NEXT · ${mis.code}`,
+      text: curStep.lbl,
+      cta: appMeta ? `Open ${appMeta.label} →` : 'Playbook',
+      onCta: () => { if (appMeta) openApp(appMeta.key); else showConceptPopup(m); }
+    };
+  }
+
+  function renderMissionBar() {
+    const el = $('missionBar'); if (!el) return;
+    const act = getNextAction();
+    el.className = 'mission-bar' + (act.cls ? ' ' + act.cls : '');
+    const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
+    const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
+    const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text" title="${esc(act.text)}">${esc(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
+    const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
+  }
+
   function getSteps(m) {
     const def = defenseDone(m), cl = S.closed[m];
     if (m === 0) return [
@@ -3407,7 +3756,7 @@ function getCtx(ctx) {
       { lbl: '4. Close', done: cl }
     ];
     if (m === 2) return [
-      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || !WM.wins.datadog.hidden || S.verified[2] },
+      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || S.verified[2] },
       { lbl: '2. Postman 200', done: S.verified[2] },
       { lbl: '3. Defend', done: S.verified[2] && def },
       { lbl: '4. Close', done: cl }
@@ -3473,58 +3822,67 @@ function getCtx(ctx) {
       { lbl: '4. Defend & Close', done: cl }
     ];
     return [
-      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || !WM.wins.datadog.hidden || S.verified[13] },
+      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || S.verified[13] },
       { lbl: '2. Write CTE/RN', done: S.verified[13] },
       { lbl: '3. Defend', done: S.verified[13] && def },
       { lbl: '4. Close', done: cl }
     ];
   }
 
-  function showConceptPopup(mIdx) {
+  function showConceptPopup(mIdx, initialTab) {
     clearSpotlight();
-    const m = MISSIONS[mIdx], c = m.concept;
-    $('conceptTitle').textContent = `${m.code} · ${c.title}`;
-    let slide = 0, sel = 0, warmPicked = -1;
-    const finish = launch => {
+    endAppTour(false);
+    const m = MISSIONS[mIdx], c = m.concept, pb = getPlaybook(mIdx);
+    const primaryTool = m.pair.find(k => TOURABLE_APPS.has(k)) || '';
+    $('conceptTitle').textContent = `${m.code} Guide · ${m.title}`;
+    let tab = initialTab || 'playbook', sel = 0, warmPicked = -1;
+    const finish = (launch, runTour) => {
       S.seenConcepts[mIdx] = true;
       S.coachActive = true;
       saveStorage();
       $('conceptModal').classList.remove('open');
       if (launch) snapMissionPair();
-      updateCoachmark();
+      if (runTour && primaryTool) setTimeout(() => startAppTour(primaryTool, true), 90);
+      else updateCoachmark();
     };
     const draw = () => {
-      const dots = `<div class="primer-dots" aria-label="Primer step ${slide + 1} of 3"><span class="primer-dot ${slide >= 0 ? 'on' : ''}"></span><span class="primer-dot ${slide >= 1 ? 'on' : ''}"></span><span class="primer-dot ${slide >= 2 ? 'on' : ''}"></span></div>`;
-      const labels = ['Step 1 of 3 · Plain-English Idea', 'Step 2 of 3 · Click-to-Translate Code', 'Step 3 of 3 · Zero-Penalty Warmup'];
-      let body = `${dots}<div class="small muted" style="margin-bottom:6px;font-weight:700;letter-spacing:.04em">${labels[slide]}</div>`;
-      if (slide === 0) {
-        body += `<div class="analogy-card">${c.analogy}</div><div class="plain-tip"><b>Your goal on ${m.code}:</b> ${esc(m.desc)}</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" id="primerNext">Next: Translate the code →</button></div>`;
-      } else if (slide === 1) {
-        body += `<p style="margin:0 0 8px;font-size:14px">${c.lead}</p><div class="anatomy">${c.tokens.map((t, i) => `<button type="button" class="anat-tok ${i === sel ? 'active' : ''}" data-atok="${i}">${esc(t[0])}</button>`).join('')}</div><div class="fb fb-hint" style="margin:8px 0 10px"><b>${esc(c.tokens[sel][0])}:</b> ${esc(c.tokens[sel][1])}</div>${c.example ? `<details class="quick-drawer" style="margin-bottom:12px;border-radius:6px;border:1px solid #2b3a50"><summary>Worked example (parallel pattern)</summary><pre style="margin:6px 0 2px;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(c.example)}</pre></details>` : ''}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="primerBack">← Plain English</button><button type="button" class="btn primary" id="primerNext">Next: Warmup Check →</button></div>`;
+      const tabBar = `<div class="subtabs" style="margin-bottom:12px"><button type="button" class="subtab ${tab === 'playbook' ? 'active' : ''}" data-gtab="playbook">1. Action Playbook (How to Solve)</button><button type="button" class="subtab ${tab === 'concepts' ? 'active' : ''}" data-gtab="concepts">2. Syntax &amp; Concepts Refresher</button></div>`;
+      let body = tabBar;
+      if (tab === 'playbook') {
+        body += `<div class="analogy-card" style="margin-top:4px"><b style="color:#93c5fd">What's happening:</b> ${esc(pb.story)}</div>`
+          + `<div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:8px 0 6px">Your 3-Step Workflow</div>`
+          + pb.steps.map((st, idx) => `<div class="playbook-step ${st.done ? 'done' : ''}"><span class="playbook-num">${st.done ? '✓' : idx + 1}</span><div>${esc(st.lbl)}</div></div>`).join('')
+          + `<div class="row" style="justify-content:space-between;margin-top:14px"><div class="row"><button type="button" class="btn sm" id="guideSyntaxBtn">New to this syntax? →</button>${primaryTool ? `<button type="button" class="btn sm" id="guideTourBtn">? Tour ${esc(APP_TOURS[primaryTool].name)}</button>` : ''}</div><button type="button" class="btn primary" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
       } else {
-        const w = c.warmup;
-        const ok = warmPicked === w.answer;
-        body += `<p style="margin:4px 0 10px;font-weight:600;font-size:14px">${esc(w.q)}</p><div class="def-opts">${w.options.map((o, i) => `<button type="button" class="btn" data-wopt="${i}" aria-pressed="${warmPicked === i}">${esc(o)}</button>`).join('')}</div>${warmPicked !== -1 ? `<div class="fb ${ok ? 'fb-good' : 'fb-bad'}" style="margin:8px 0 12px">${ok ? '✓ ' : '✗ Try the other option — '}${esc(w.explain)}</div>` : '<div class="small muted" style="margin:8px 0 12px">Pick an option to check your intuition (no score penalty).</div>'}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="primerBack">← Code Anatomy</button><button type="button" class="btn ${ok ? 'good' : 'primary'}" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
+        const w = c.warmup, ok = warmPicked === w.answer;
+        body += `<div class="analogy-card" style="margin-top:4px">${c.analogy}</div>`
+          + `<p style="margin:0 0 6px;font-size:13.5px;font-weight:600">${c.lead}</p>`
+          + `<div class="anatomy">${c.tokens.map((t, i) => `<button type="button" class="anat-tok ${i === sel ? 'active' : ''}" data-atok="${i}">${esc(t[0])}</button>`).join('')}</div>`
+          + `<div class="fb fb-hint" style="margin:6px 0 10px"><b>${esc(c.tokens[sel][0])}:</b> ${esc(c.tokens[sel][1])}</div>`
+          + (c.example ? `<details class="quick-drawer" style="margin-bottom:10px;border-radius:6px;border:1px solid #2b3a50" open><summary>Parallel worked example (same pattern, different system)</summary><pre style="margin:6px 0 2px;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(c.example)}</pre></details>` : '')
+          + `<div class="chat-msg" style="margin-bottom:12px"><div style="font-weight:600;font-size:13px;margin-bottom:6px">${esc(w.q)}</div><div class="def-opts">${w.options.map((o, i) => `<button type="button" class="btn sm" data-wopt="${i}" aria-pressed="${warmPicked === i}">${esc(o)}</button>`).join('')}</div>${warmPicked !== -1 ? `<div class="fb ${ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${ok ? '✓ ' : '✗ Try the other option — '}${esc(w.explain)}</div>` : '<div class="small muted">Zero-penalty intuition check.</div>'}</div>`
+          + `<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="guideBackPb">← Back to Playbook</button><button type="button" class="btn ${ok ? 'good' : 'primary'}" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
       }
       $('conceptBody').innerHTML = body;
+      $('conceptBody').querySelectorAll('[data-gtab]').forEach(b => { b.onclick = () => { tab = b.dataset.gtab; draw(); }; });
       $('conceptBody').querySelectorAll('[data-atok]').forEach(b => { b.onclick = () => { sel = Number(b.dataset.atok); draw(); }; });
       $('conceptBody').querySelectorAll('[data-wopt]').forEach(b => { b.onclick = () => { warmPicked = Number(b.dataset.wopt); draw(); }; });
-      const sk = $('primerSkip'); if (sk) sk.onclick = () => finish(false);
-      const bk = $('primerBack'); if (bk) bk.onclick = () => { slide = Math.max(0, slide - 1); draw(); };
-      const nx = $('primerNext'); if (nx) nx.onclick = () => { slide = Math.min(2, slide + 1); draw(); };
-      const go = $('conceptGoBtn'); if (go) go.onclick = () => finish(true);
+      const sb = $('guideSyntaxBtn'); if (sb) sb.onclick = () => { tab = 'concepts'; draw(); };
+      const bp = $('guideBackPb'); if (bp) bp.onclick = () => { tab = 'playbook'; draw(); };
+      const tb = $('guideTourBtn'); if (tb) tb.onclick = () => finish(true, true);
+      const go = $('conceptGoBtn'); if (go) go.onclick = () => finish(true, false);
     };
     draw();
     $('conceptModal').classList.add('open');
   }
 
   function clearSpotlight() {
-    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    if (!activeTour) document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
     $('coachmark').hidden = true;
   }
 
   function getCoachStep() {
-    if (!S.coachActive || $('conceptModal').classList.contains('open') || !$('stackCard').hidden) return null;
+    if (!S.coachActive || activeTour || anyModalOpen() || !$('stackCard').hidden) return null;
     const m = S.mission;
     if (S.closed[m]) return null;
     if (S.verified[m] && defenseDone(m)) {
@@ -3537,44 +3895,17 @@ function getCtx(ctx) {
         ? { sel: '[data-tb="chat"]', title: 'Interview Defense Ready', msg: 'Open TeamChat to answer the 2 quick defense questions.' }
         : null;
     }
-    if (m === 0) {
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 1 of 4 · Open VS Code', msg: 'Click VS Code on the taskbar (or desktop) to open your editor & terminal.' };
-      return null;
-    }
-    if (m === 1) {
-      if (WM.wins.docker.hidden) return { sel: '[data-tb="docker"]', title: 'Step 1 · Open Docker Desktop', msg: 'Open Docker Desktop to read why orderflow-api exited.' };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to edit docker-compose.yml (or click ◫ Snap Pair).' };
-      return null;
-    }
-    if (m === 2) {
-      if (WM.wins.datadog.hidden) return { sel: '[data-tb="datadog"]', title: 'Step 1 · Open Datadog', msg: 'Open Datadog to read the 422 validation errors first.' };
-      if (WM.wins.postman.hidden) return { sel: '[data-tb="postman"]', title: 'Step 2 · Open Postman', msg: 'Open Postman to repair customer.id and customer.email.' };
-      return null;
-    }
-    if (m === 3) {
-      if (WM.wins.supabase.hidden) return { sel: '[data-tb="supabase"]', title: 'Step 1 · Open Supabase Studio', msg: 'Open Supabase Studio to inspect users/subscriptions and run SQL.' };
-      return null;
-    }
-    if (m === 4) {
-      if (WM.wins.github.hidden) return { sel: '[data-tb="github"]', title: 'Step 1 · Open GitHub PR #184', msg: 'Open GitHub to audit the AI diff under Files changed.' };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to strengthen tests/test_cart.py and fix src/cart.py.' };
-      return null;
-    }
-    if (m === 6) {
-      if (WM.wins.postman.hidden) return { sel: '[data-tb="postman"]', title: 'Step 1 · Reproduce in Postman', msg: `Open Postman to test GET /orders/${V.authz.orderId} as ${V.user.name} (user ${V.user.id}).` };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to add the 403 ownership check in src/orders_get.py.' };
-      return null;
-    }
-    if (m === 7) {
-      if (S.triage.pickedAlert !== 'p1') return { sel: '[data-tb="chat"]', title: 'Step 1 · Triage Alerts', msg: 'Pick the P1 outage in TeamChat first.' };
-      if (WM.wins.terminal.hidden) return { sel: '[data-tb="terminal"]', title: 'Step 2 · Open Terminal', msg: `Open Windows Terminal to inspect git log and run git revert ${V.git.sha}.` };
-      return null;
-    }
+    if (m === 0 && WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 1 of 4 · Open VS Code', msg: 'Click VS Code on the taskbar (or desktop) to open your editor & terminal.' };
+    if (m === 1 && WM.wins.docker.hidden) return { sel: '[data-tb="docker"]', title: 'Step 1 · Open Docker Desktop', msg: 'Open Docker Desktop to read why orderflow-api exited.' };
+    if (m === 2 && WM.wins.datadog.hidden) return { sel: '[data-tb="datadog"]', title: 'Step 1 · Open Datadog', msg: 'Open Datadog to read the 422 validation errors first.' };
+    if (m === 3 && WM.wins.supabase.hidden) return { sel: '[data-tb="supabase"]', title: 'Step 1 · Open Supabase Studio', msg: 'Open Supabase Studio to inspect users/subscriptions and run SQL.' };
+    if (m === 4 && WM.wins.github.hidden) return { sel: '[data-tb="github"]', title: 'Step 1 · Open GitHub PR #184', msg: 'Open Browser -> PR #184 to audit the AI diff under Files changed.' };
     return null;
   }
 
   function updateCoachmark() {
     clearSpotlight();
+    if (activeTour) return;
     const step = getCoachStep();
     if (!step) return;
     const target = document.querySelector(step.sel);
@@ -3592,10 +3923,10 @@ function getCtx(ctx) {
       const chatWin = WM.wins.chat;
       const anchorR = chatWin && !chatWin.hidden ? chatWin.getBoundingClientRect() : r;
       left = Math.min(innerWidth - cw - 12, anchorR.right + 12);
-      top = Math.max(44, Math.min(innerHeight - ch - 58, r.top - 10));
+      top = Math.max(74, Math.min(innerHeight - ch - 58, r.top - 10));
     }
     cm.style.left = left + 'px';
-    cm.style.top = Math.max(44, top) + 'px';
+    cm.style.top = Math.max(74, top) + 'px';
   }
 
   function renderStackNodesHtml(activeIdx, nextBrokenIdx) {
@@ -3610,35 +3941,22 @@ function getCtx(ctx) {
     clearSpotlight();
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · New to Git? Start with the 30s Primer</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team. Your first ticket (<code>#101</code>) is open in TeamChat on the left — run a quick 3-step concept walkthrough or jump straight into VS Code.</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Start 3-Step Primer →</button></div>`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · Quick Orientation</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team! Watch the blue <b>NEXT</b> bar at the top—it always tells you what to do next, and each new app includes a quick 3-step live tour (replayable with <b>?</b>).</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Open #101 Playbook →</button></div>`;
     sc.querySelector('#scDismiss').onclick = () => { sc.hidden = true; S.seenConcepts[0] = true; saveStorage(); updateCoachmark(); };
-    sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0); };
+    sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0, 'playbook'); };
     sc.querySelector('#scStartVsc').onclick = () => {
       sc.hidden = true;
       S.seenConcepts[0] = true;
       S.coachActive = true;
       saveStorage();
-      openApp('chat', 'left');
-      openApp('vscode', 'right');
-      setTimeout(() => { const el = $('vscTermIn'); if (el) el.focus(); }, 30);
+      snapMissionPair();
+      setTimeout(() => { const el = $('vscTermIn'); if (el && !activeTour) el.focus(); }, 100);
     };
-  }
-
-  function showMissionBriefingCard(mIdx) {
-    clearSpotlight();
-    const m = MISSIONS[mIdx]; if (!m) return;
-    const sc = $('stackCard');
-    sc.hidden = false;
-    playChime('ping');
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b>${esc(m.requester.name)} · ${m.code} ${esc(m.title)}</b><div class="small muted">${esc(m.requester.role)} · Stage Briefing</div></div></div><button type="button" class="btn sm ghost" id="scBriefX" style="padding:1px 6px">✕</button></div><div class="plain-tip" style="margin:4px 0 7px">${m.concept.analogy}</div><div style="font-size:12.5px;color:#dbeafe;margin-bottom:7px"><b>Objective:</b> ${esc(m.desc)}</div>${m.concept.example ? `<details class="quick-drawer" style="margin-bottom:9px;border-radius:6px;border:1px solid #2b3a50"><summary>Worked example (parallel pattern)</summary><pre style="margin:5px 0 2px;font:11.5px/1.4 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(m.concept.example)}</pre></details>` : ''}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="scFullPrimer">3-Step Primer</button><button type="button" class="btn primary sm" id="scGotIt">Begin ${m.code} →</button></div>`;
-    const dismiss = () => { sc.hidden = true; S.seenConcepts[mIdx] = true; saveStorage(); updateCoachmark(); };
-    sc.querySelector('#scBriefX').onclick = dismiss;
-    sc.querySelector('#scGotIt').onclick = dismiss;
-    sc.querySelector('#scFullPrimer').onclick = () => { sc.hidden = true; S.seenConcepts[mIdx] = true; saveStorage(); showConceptPopup(mIdx); };
   }
 
   function showTransitionCard(closedIdx) {
     clearSpotlight();
+    endAppTour(false);
     const m = MISSIONS[closedIdx], hasNext = closedIdx < MISSIONS.length - 1;
     const closedTotal = S.closed.filter(Boolean).length;
     const allDone = closedTotal === MISSIONS.length;
@@ -3650,16 +3968,15 @@ function getCtx(ctx) {
     syncProgressiveDesktop(true);
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px"><b style="color:#bbf7d0">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, nextIdx)}<div class="plain-tip" style="margin:6px 0 10px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${hasNext ? `<button type="button" class="btn sm" id="scPeekPrimer">3-Step Primer</button><button type="button" class="btn primary sm" id="scNextBtn">Start ${nextM.code} · ${esc(nextApp ? nextApp.label : nextM.short)} →</button>` : `${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good sm" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button>`}</div>`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px"><b style="color:#bbf7d0">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, nextIdx)}<div class="plain-tip" style="margin:6px 0 10px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${hasNext ? `<button type="button" class="btn sm" id="scPeekPrimer">View ${nextM.code} Playbook</button><button type="button" class="btn primary sm" id="scNextBtn">Start ${nextM.code} · ${esc(nextApp ? nextApp.label : nextM.short)} →</button>` : `${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good sm" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button>`}</div>`;
     sc.querySelector('#scClose').onclick = () => { sc.hidden = true; updateCoachmark(); };
     const pp = sc.querySelector('#scPeekPrimer');
-    if (pp) pp.onclick = () => { sc.hidden = true; switchMission(nextIdx, false); snapMissionPair(); showConceptPopup(nextIdx); };
+    if (pp) pp.onclick = () => { sc.hidden = true; switchMission(nextIdx, false); snapMissionPair(); showConceptPopup(nextIdx, 'playbook'); };
     const nb = sc.querySelector('#scNextBtn');
     if (nb) nb.onclick = () => {
       sc.hidden = true;
       switchMission(nextIdx, false);
       snapMissionPair();
-      if (!S.seenConcepts[nextIdx] && !S.closed[nextIdx]) showMissionBriefingCard(nextIdx);
     };
     const bb = sc.querySelector('#scBoardBtn');
     if (bb) bb.onclick = () => { sc.hidden = true; openApp('board'); };
@@ -3695,8 +4012,9 @@ function getCtx(ctx) {
     $('soundBtn').textContent = soundOn ? '🔊' : '🔇';
     $('soundBtn').setAttribute('aria-pressed', String(soundOn));
 
-    // Sync progressive desktop unlocks & live notification dots
+    // Sync progressive desktop unlocks, live notification dots & Mission Action Bar
     syncProgressiveDesktop(false);
+    renderMissionBar();
   }
 
   const vizState = { p0: 0, p1: 'busy', p2: 'str', p3: 'join', p4: 'bug', p6: 'maya', p7: 'revert', p8: 'cors', p9: 'env', p10: 'install', p11: 'sqli', p12: 'dup', p13: 'n1', hidden: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [i, true])) };
@@ -3819,7 +4137,7 @@ function getCtx(ctx) {
   function renderStartMenu() {
     const sm = $('startMenu');
     sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Tickets (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">Jump to any stage</span></div><div class="start-grid">${MISSIONS.map((m, i) => `<button type="button" class="start-ticket ${i === S.mission ? 'active' : ''} ${S.closed[i] ? 'closed' : ''}" data-sm="${i}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[i] ? '✓' : ''}</span></button>`).join('')}</div><div class="small muted" style="margin-bottom:6px">All ${APPS.length} Apps (desktop unlocks as you progress; launch any here)</div><div class="row">${APPS.map(a => `<button type="button" class="btn sm" data-slaunch="${a.key}">${a.glyph} ${a.label}</button>`).join('')}</div><p class="small muted" style="margin:10px 0 0">Local Windows training desktop · no real services, files, or network calls.</p>`;
-    sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; switchMission(i, false); snapMissionPair(); if (i > 0 && !S.seenConcepts[i] && !S.closed[i]) showMissionBriefingCard(i); }; });
+    sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; switchMission(i, false); snapMissionPair(); }; });
     sm.querySelectorAll('[data-slaunch]').forEach(b => { b.onclick = () => openApp(b.dataset.slaunch); });
   }
 
@@ -3856,7 +4174,7 @@ function getCtx(ctx) {
     host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">Week 1 (#101–#108) · Week 2 (#109–#111) · Hiring Bar (#112–#114)</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
 
     host.querySelectorAll('[data-kbsel]').forEach(b => { b.onclick = () => { S.boardSel = Number(b.dataset.kbsel); renderSprintBoard(); }; });
-    host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); snapMissionPair(); if (selM.id > 0 && !S.seenConcepts[selM.id] && !S.closed[selM.id]) showMissionBriefingCard(selM.id); };
+    host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); snapMissionPair(); };
     host.querySelector('#kbOncallBtn').onclick = () => { drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
   }
 
@@ -3979,7 +4297,7 @@ function getCtx(ctx) {
     const sk = host.querySelector('#skipCloseBtn');
     if (sk) sk.onclick = () => switchMission((S.mission + 1) % MISSIONS.length, false);
     const gn = host.querySelector('#goNextBtn');
-    if (gn) gn.onclick = () => { const nxt = S.mission + 1; $('stackCard').hidden = true; switchMission(nxt, false); snapMissionPair(); if (!S.seenConcepts[nxt] && !S.closed[nxt]) showMissionBriefingCard(nxt); };
+    if (gn) gn.onclick = () => { const nxt = S.mission + 1; $('stackCard').hidden = true; switchMission(nxt, false); snapMissionPair(); };
   }
 
   // --- APP 2: AUTHENTIC VS CODE (Explorer, Working Find-in-Files Search, Multi-File Editor, Terminal) ---
@@ -4040,7 +4358,7 @@ function getCtx(ctx) {
       sideHtml = `<div class="vsc-side-hdr">EXPLORER · ORDERFLOW</div>${files.length ? files.map(f => `<button type="button" class="tree-btn ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${isEditable(f) ? '✏️' : '📄'} ${f}</button>`).join('') : '<div class="small muted" style="padding:6px">Empty folder.<br>Clone repo below.</div>'}`;
     }
 
-    host.innerHTML = `<div class="vsc-shell ${S.vscShowSide ? 'force-side' : ''}"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button><span title="Source Control">⎇</span><span title="Run & Debug">▷</span><span title="Extensions">⊞</span></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs"><button type="button" class="vsc-side-tog" id="vscSideToggle" title="Toggle Explorer &amp; Search sidebar">${S.vscShowSide ? '✕' : '❐ ⌕'}</button>${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor"></div><div id="vscBottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
+    host.innerHTML = `<div class="vsc-shell ${S.vscShowSide ? 'force-side' : ''}"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button><span title="Source Control">⎇</span><span title="Run & Debug">▷</span><span title="Extensions">⊞</span></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs" data-tour="vsc-tabs"><button type="button" class="vsc-side-tog" id="vscSideToggle" title="Toggle Explorer &amp; Search sidebar">${S.vscShowSide ? '✕' : '❐ ⌕'}</button>${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor" data-tour="vsc-editor"></div><div id="vscBottom" data-tour="vsc-bottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
 
     const stog = host.querySelector('#vscSideToggle');
     if (stog) stog.onclick = () => { S.vscShowSide = !S.vscShowSide; renderVSCode(); };
@@ -4253,7 +4571,7 @@ function getCtx(ctx) {
   // --- APP 3: AUTHENTIC DOCKER DESKTOP ---
   function renderDocker() {
     const host = $('body-docker'), dk = S.docker, up = dk.status === 'Running';
-    host.innerHTML = `<div class="dk-shell"><div class="dk-nav"><div class="dk-nav-item active">▣ Containers</div><div class="dk-nav-item">◫ Images</div><div class="dk-nav-item">▤ Volumes</div><div class="dk-nav-item">⚙ Builds</div></div><div class="dk-main"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Containers</b><span class="badge ${up ? 'good' : 'bad'}">Engine: ${up ? 'Healthy' : 'Attention needed'}</span></div><table class="dk-tbl"><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Port(s)</th><th>Actions</th></tr></thead><tbody><tr><td><span class="dot ${up ? 'good' : 'bad'}"></span> <b>orderflow-api</b></td><td class="small muted">local/orderflow-api</td><td><span class="badge ${up ? 'good' : 'bad'}">${esc(dk.status)}</span></td><td><code>${esc(dk.port)}</code></td><td><button type="button" class="btn primary sm" id="dkEditBtn">Edit Compose →</button></td></tr><tr><td><span class="dot good"></span> <span class="muted">orderflow-db</span></td><td class="small muted">postgres:16-sim</td><td><span class="badge good">Running</span></td><td><code>5432:5432</code></td><td><span class="small muted">Healthy</span></td></tr></tbody></table><div class="subtabs" style="margin-bottom:8px"><button type="button" class="subtab ${dk.tab === 'logs' ? 'active' : ''}" data-dkt="logs">Logs</button><button type="button" class="subtab ${dk.tab === 'env' ? 'active' : ''}" data-dkt="env">Environment</button><button type="button" class="subtab ${dk.tab === 'inspect' ? 'active' : ''}" data-dkt="inspect">Health</button></div><pre class="term-out" style="height:200px;border:1px solid #2b3746;border-radius:6px">${esc(dk.tab === 'logs' ? dk.logs : dk.tab === 'env' ? (up ? `NODE_ENV=production\n${V.docker.env}=******** (set)` : `NODE_ENV=production\n${V.docker.env}=<missing — required!>`) : `Port: ${dk.port}\nInternal: 0.0.0.0:${V.docker.port}\nHealth: ${dk.health}`)}</pre></div></div>`;
+    host.innerHTML = `<div class="dk-shell"><div class="dk-nav"><div class="dk-nav-item active">▣ Containers</div><div class="dk-nav-item">◫ Images</div><div class="dk-nav-item">▤ Volumes</div><div class="dk-nav-item">⚙ Builds</div></div><div class="dk-main"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Containers</b><span class="badge ${up ? 'good' : 'bad'}">Engine: ${up ? 'Healthy' : 'Attention needed'}</span></div><table class="dk-tbl" data-tour="dk-table"><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Port(s)</th><th>Actions</th></tr></thead><tbody><tr><td><span class="dot ${up ? 'good' : 'bad'}"></span> <b>orderflow-api</b></td><td class="small muted">local/orderflow-api</td><td><span class="badge ${up ? 'good' : 'bad'}">${esc(dk.status)}</span></td><td><code>${esc(dk.port)}</code></td><td><button type="button" class="btn primary sm" id="dkEditBtn" data-tour="dk-edit">Edit Compose →</button></td></tr><tr><td><span class="dot good"></span> <span class="muted">orderflow-db</span></td><td class="small muted">postgres:16-sim</td><td><span class="badge good">Running</span></td><td><code>5432:5432</code></td><td><span class="small muted">Healthy</span></td></tr></tbody></table><div class="subtabs" style="margin-bottom:8px"><button type="button" class="subtab ${dk.tab === 'logs' ? 'active' : ''}" data-dkt="logs">Logs</button><button type="button" class="subtab ${dk.tab === 'env' ? 'active' : ''}" data-dkt="env">Environment</button><button type="button" class="subtab ${dk.tab === 'inspect' ? 'active' : ''}" data-dkt="inspect">Health</button></div><pre class="term-out" data-tour="dk-logs" style="height:200px;border:1px solid #2b3746;border-radius:6px">${esc(dk.tab === 'logs' ? dk.logs : dk.tab === 'env' ? (up ? `NODE_ENV=production\n${V.docker.env}=******** (set)` : `NODE_ENV=production\n${V.docker.env}=<missing — required!>`) : `Port: ${dk.port}\nInternal: 0.0.0.0:${V.docker.port}\nHealth: ${dk.health}`)}</pre></div></div>`;
     host.querySelector('#dkEditBtn').onclick = () => { S.vscFile = 'docker-compose.yml'; openApp('vscode', 'right'); };
     host.querySelectorAll('[data-dkt]').forEach(b => { b.onclick = () => { dk.tab = b.dataset.dkt; renderDocker(); }; });
   }
@@ -4281,7 +4599,7 @@ function getCtx(ctx) {
     if (reqKey === 'sqli') {
       const sq = S.sqli;
       const sz = new Blob([sq.lastResp || '']).size;
-      main.innerHTML = `<div id="pmSqliViz"></div><div class="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" id="pmSqliUrl" value="http://localhost:${V.docker.freePort}/users/search?email=${esc(sq.input)}" readonly><button type="button" class="btn orange" id="pmSqliSend">Send</button></div><div class="row"><span class="small muted">Query param <code>email</code>:</span><input id="pmSqliIn" class="pm-url" style="max-width:220px;font-size:12px;padding:4px 8px" value="${esc(sq.input)}"><button type="button" class="btn sm" data-sqp="' OR '1'='1">Attack Payload</button><button type="button" class="btn sm" data-sqp="${V.user.email}">Normal User</button></div><div class="small muted"><span class="badge ${sq.reproSeen ? 'good' : ''}">${sq.reproSeen ? '✓' : '○'} Breach seen</span> <span class="badge ${sq.attackSafe ? 'good' : ''}">${sq.attackSafe ? '✓' : '○'} Attack blocked (0 rows)</span> <span class="badge ${sq.normalOk ? 'good' : ''}">${sq.normalOk ? '✓' : '○'} ${V.user.name} found (1 row)</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${sq.lastStatus.includes('✓') ? 'good' : sq.lastStatus.includes('BREACH') ? 'bad' : ''}">${esc(sq.lastStatus)}</span><span>24 ms</span><span>${sz} B</span></div></div><pre class="term-out" style="height:135px;border:1px solid #333;border-radius:6px">${esc(sq.lastResp)}</pre>`;
+      main.innerHTML = `<div id="pmSqliViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" id="pmSqliUrl" value="http://localhost:${V.docker.freePort}/users/search?email=${esc(sq.input)}" readonly><button type="button" class="btn orange" id="pmSqliSend">Send</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Query param <code>email</code>:</span><input id="pmSqliIn" class="pm-url" style="max-width:220px;font-size:12px;padding:4px 8px" value="${esc(sq.input)}"><button type="button" class="btn sm" data-sqp="' OR '1'='1">Attack Payload</button><button type="button" class="btn sm" data-sqp="${V.user.email}">Normal User</button></div><div class="small muted"><span class="badge ${sq.reproSeen ? 'good' : ''}">${sq.reproSeen ? '✓' : '○'} Breach seen</span> <span class="badge ${sq.attackSafe ? 'good' : ''}">${sq.attackSafe ? '✓' : '○'} Attack blocked (0 rows)</span> <span class="badge ${sq.normalOk ? 'good' : ''}">${sq.normalOk ? '✓' : '○'} ${V.user.name} found (1 row)</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${sq.lastStatus.includes('✓') ? 'good' : sq.lastStatus.includes('BREACH') ? 'bad' : ''}">${esc(sq.lastStatus)}</span><span>24 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(sq.lastResp)}</pre>`;
       main.querySelector('#pmSqliViz').append(buildVizStrip(11));
       const inp = main.querySelector('#pmSqliIn');
       inp.oninput = () => { sq.input = inp.value; main.querySelector('#pmSqliUrl').value = `http://localhost:${V.docker.freePort}/users/search?email=` + sq.input; };
@@ -4316,7 +4634,7 @@ function getCtx(ctx) {
     if (reqKey === 'payments') {
       const py = S.pay;
       const sz = new Blob([py.lastResp || '']).size;
-      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Simulate rapid retry burst">Simulate Burst (429)</button></div><div class="row"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} 429 inspected</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
+      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Simulate rapid retry burst">Simulate Burst (429)</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} 429 inspected</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
       main.querySelector('#pmPayViz').append(buildVizStrip(12));
       main.querySelector('#pmPayKey').oninput = e => { py.key = e.target.value; py.count = 0; };
       main.querySelector('#pmPayReset').onclick = () => { py.key = 'pay-' + (9043 + Math.floor(Math.random() * 50)); py.count = 0; renderPostman(); };
@@ -4361,7 +4679,7 @@ function getCtx(ctx) {
     if (reqKey === 'security') {
       const az = S.authz, toks = { maya: 'Bearer ' + V.user.token, leo: 'Bearer ' + V.owner.token, none: '(none)' };
       const sz = new Blob([az.lastResp || '']).size;
-      main.innerHTML = `<div class="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders/${V.authz.orderId}" readonly><button type="button" class="btn orange" id="pmSecSend">Send</button></div><div class="subtabs"><button type="button" class="subtab active">Authorization</button><button type="button" class="subtab" disabled>Headers (1)</button></div><div class="row"><span class="small muted">Caller:</span><button type="button" class="btn sm" data-act="maya" aria-pressed="${az.actor === 'maya'}">${V.user.name} (user ${V.user.id})</button><button type="button" class="btn sm" data-act="leo" aria-pressed="${az.actor === 'leo'}">${V.owner.name} (owner ${V.owner.id})</button><button type="button" class="btn sm" data-act="none" aria-pressed="${az.actor === 'none'}">No Token</button></div><div class="small muted">Authorization: <code>${toks[az.actor]}</code> · <span class="badge ${az.reproSeen ? 'good' : ''}">${az.reproSeen ? '✓' : '○'} Leak seen</span> <span class="badge ${az.mayaBlocked ? 'good' : ''}">${az.mayaBlocked ? '✓' : '○'} ${V.user.name} 403</span> <span class="badge ${az.leoAllowed ? 'good' : ''}">${az.leoAllowed ? '✓' : '○'} ${V.owner.name} 200</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Body (Pretty JSON)</span><div class="pm-resp-meta"><span class="badge ${az.lastStatus.includes('403') || az.lastStatus.includes('Owner') ? 'good' : az.lastStatus.includes('LEAK') ? 'bad' : ''}">${esc(az.lastStatus)}</span><span>28 ms</span><span>${sz} B</span></div></div><pre class="term-out" style="height:130px;border:1px solid #333;border-radius:6px">${esc(az.lastResp)}</pre>`;
+      main.innerHTML = `<div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders/${V.authz.orderId}" readonly><button type="button" class="btn orange" id="pmSecSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Authorization</button><button type="button" class="subtab" disabled>Headers (1)</button></div><div class="row"><span class="small muted">Caller:</span><button type="button" class="btn sm" data-act="maya" aria-pressed="${az.actor === 'maya'}">${V.user.name} (user ${V.user.id})</button><button type="button" class="btn sm" data-act="leo" aria-pressed="${az.actor === 'leo'}">${V.owner.name} (owner ${V.owner.id})</button><button type="button" class="btn sm" data-act="none" aria-pressed="${az.actor === 'none'}">No Token</button></div><div class="small muted">Authorization: <code>${toks[az.actor]}</code> · <span class="badge ${az.reproSeen ? 'good' : ''}">${az.reproSeen ? '✓' : '○'} Leak seen</span> <span class="badge ${az.mayaBlocked ? 'good' : ''}">${az.mayaBlocked ? '✓' : '○'} ${V.user.name} 403</span> <span class="badge ${az.leoAllowed ? 'good' : ''}">${az.leoAllowed ? '✓' : '○'} ${V.owner.name} 200</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Body (Pretty JSON)</span><div class="pm-resp-meta"><span class="badge ${az.lastStatus.includes('403') || az.lastStatus.includes('Owner') ? 'good' : az.lastStatus.includes('LEAK') ? 'bad' : ''}">${esc(az.lastStatus)}</span><span>28 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:130px;border:1px solid #333;border-radius:6px">${esc(az.lastResp)}</pre>`;
       main.querySelectorAll('[data-act]').forEach(b => { b.onclick = () => { az.actor = b.dataset.act; renderPostman(); }; });
       main.querySelector('#pmSecSend').onclick = () => {
         const ok = evalAuthz(S.drafts.authzCode).ok;
@@ -4385,7 +4703,7 @@ function getCtx(ctx) {
     const hdrs = isStg ? S.drafts.oncallHeaders : S.drafts.apiHeaders;
     const url = isStg ? `http://staging.orderflow.local:${V.docker.freePort}/orders` : `http://localhost:${V.docker.freePort}/orders`;
     const respSize = new Blob([st.response || '']).size;
-    main.innerHTML = `<div id="pmVizHost"></div><div class="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="${url}" readonly><button type="button" class="btn orange" id="pmSendBtn" title="Send Request (Ctrl+Enter)">Send</button></div><div class="subtabs"><button type="button" class="subtab" disabled>Params</button><button type="button" class="subtab ${st.subtab === 'headers' ? 'active' : ''}" data-pst="headers">Headers (${hdrs.length})</button><button type="button" class="subtab ${st.subtab === 'body' ? 'active' : ''}" data-pst="body">Body</button></div>${st.subtab === 'body' ? '<div class="pm-radios"><span>○ none</span><span>○ form-data</span><span class="on">● raw</span><span class="badge info" style="padding:1px 6px">JSON</span><span class="small muted" style="margin-left:auto">Ctrl+Enter to Send</span></div>' : ''}<div id="pmSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${st.ok ? 'good' : 'bad'}">${esc(st.status)}</span><span>42 ms</span><span>${respSize} B</span></div></div><pre class="term-out" style="height:105px;border:1px solid #333;border-radius:6px">${esc(st.response)}</pre>`;
+    main.innerHTML = `<div id="pmVizHost"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="${url}" readonly><button type="button" class="btn orange" id="pmSendBtn" title="Send Request (Ctrl+Enter)">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab" disabled>Params</button><button type="button" class="subtab ${st.subtab === 'headers' ? 'active' : ''}" data-pst="headers">Headers (${hdrs.length})</button><button type="button" class="subtab ${st.subtab === 'body' ? 'active' : ''}" data-pst="body">Body</button></div>${st.subtab === 'body' ? '<div class="pm-radios"><span>○ none</span><span>○ form-data</span><span class="on">● raw</span><span class="badge info" style="padding:1px 6px">JSON</span><span class="small muted" style="margin-left:auto">Ctrl+Enter to Send</span></div>' : ''}<div id="pmSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${st.ok ? 'good' : 'bad'}">${esc(st.status)}</span><span>42 ms</span><span>${respSize} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(st.response)}</pre>`;
     if (!isStg) main.querySelector('#pmVizHost').append(buildVizStrip(2));
 
     const sendReq = () => {
@@ -4476,13 +4794,25 @@ function getCtx(ctx) {
       return `<span class="dd-bar ${cls}" style="height:${h}px" title="${sample.level} ${sample.status}"></span>`;
     }).join('');
 
-    host.innerHTML = `<div class="dd-shell"><div class="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)..."><span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
+    host.innerHTML = `<div class="dd-shell"><div class="dd-nav" data-tour="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)..."><span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list" data-tour="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}" data-tour="dd-detail">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
 
     host.querySelectorAll('input[name="ddsvc"]').forEach(r => { r.onchange = () => { S.api.ddService = r.value; renderDatadog(); }; });
     host.querySelectorAll('input[name="ddfl"]').forEach(r => { r.onchange = () => { S.api.ddFilter = r.value; renderDatadog(); }; });
     const si = host.querySelector('#ddSearchIn');
     if (si) si.oninput = () => { S.api.ddQuery = si.value; renderDatadog(); const n = $('ddSearchIn'); if (n) { n.focus(); n.setSelectionRange(S.api.ddQuery.length, S.api.ddQuery.length); } };
-    host.querySelectorAll('[data-ddi]').forEach(b => { b.onclick = () => { if (svc === 'orderflow-stg') S.oncall.selectedLog = Number(b.dataset.ddi); else S.api.selectedLog = Number(b.dataset.ddi); renderDatadog(); }; });
+    host.querySelectorAll('[data-ddi]').forEach(b => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.ddi);
+        if (svc === 'orderflow-stg') S.oncall.selectedLog = idx;
+        else S.api.selectedLog = idx;
+        const picked = logs[idx];
+        if (picked && picked.id === 'perf-114') S.seenLogs.perf = true;
+        else S.seenLogs.datadog = true;
+        saveStorage();
+        renderDatadog();
+        renderRibbon();
+      };
+    });
   }
 
   // --- APP 6: AUTHENTIC SUPABASE STUDIO (#171717 + #3ecf8e Run + Ctrl+Enter, #104 & #114 CTE/Window) ---
@@ -4492,7 +4822,7 @@ function getCtx(ctx) {
     const sRows = sq.subs.map(s => `<tr><td>${s.user_id}</td><td>${s.plan}</td><td>${s.status}</td></tr>`).join('');
     const oRows = sq.orders.map(o => `<tr class="${o.order_id !== 'A-101' && o.order_id !== 'A-100' && o.order_id !== 'A-099' ? 'changed' : ''}"><td>${esc(o.order_id)}</td><td>${o.user_id}</td><td>${esc(o.status)}</td></tr>`).join('');
 
-    host.innerHTML = `<div class="sb-shell"><div class="sb-side"><div class="vsc-side-hdr">Schema · public</div><div class="schema-box"><h4>users <span class="small muted">${sq.users.length} rows</span></h4><table class="data-tbl"><tr><th>id <span class="muted">PK</span></th><th>email</th><th>locked</th></tr>${uRows}</table></div><div class="schema-box"><h4>subscriptions</h4><table class="data-tbl"><tr><th>user_id <span class="muted">FK</span></th><th>plan</th><th>status</th></tr>${sRows}</table></div><div class="schema-box"><h4>orders <span class="badge info">Live</span></h4><table class="data-tbl"><tr><th>order_id</th><th>user_id</th><th>status</th></tr>${oRows}</table></div></div><div class="sb-main"><div id="sbVizHost"></div><div class="row" style="justify-content:space-between"><div class="row">${isPerf ? '<button type="button" class="btn sm" id="sqlLoadCte">Load CTE Template</button>' : '<button type="button" class="btn sm" id="sqlLoadSel">Load SELECT JOIN</button><button type="button" class="btn sm" id="sqlLoadUpd">Load Unsafe Draft</button>'}</div><span class="badge ${(isPerf ? S.verified[13] : sq.foundMaya) ? 'good' : ''}">${isPerf ? (S.verified[13] ? '✓ 14 ms CTE Verified' : 'Goal: 1 latest order per user (rn = 1)') : (sq.foundMaya ? `✓ ${V.user.name} verified (id=${V.user.id})` : 'Preview pending')}</span></div><div class="sb-ed-box"><div id="sbEdSlot"></div><div class="sb-ed-foot"><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'SQL Editor · public · Ctrl+Enter to Run'}</span><button type="button" class="btn emerald sm" id="sqlRunBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>▶ Run (Ctrl+Enter)</button></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase">Results</div><div id="sbOutSlot"></div></div></div>`;
+    host.innerHTML = `<div class="sb-shell"><div class="sb-side" data-tour="sb-side"><div class="vsc-side-hdr">Schema · public</div><div class="schema-box"><h4>users <span class="small muted">${sq.users.length} rows</span></h4><table class="data-tbl"><tr><th>id <span class="muted">PK</span></th><th>email</th><th>locked</th></tr>${uRows}</table></div><div class="schema-box"><h4>subscriptions</h4><table class="data-tbl"><tr><th>user_id <span class="muted">FK</span></th><th>plan</th><th>status</th></tr>${sRows}</table></div><div class="schema-box"><h4>orders <span class="badge info">Live</span></h4><table class="data-tbl"><tr><th>order_id</th><th>user_id</th><th>status</th></tr>${oRows}</table></div></div><div class="sb-main"><div id="sbVizHost"></div><div class="row" style="justify-content:space-between"><div class="row">${isPerf ? '<button type="button" class="btn sm" id="sqlLoadCte">Load CTE Template</button>' : '<button type="button" class="btn sm" id="sqlLoadSel">Load SELECT JOIN</button><button type="button" class="btn sm" id="sqlLoadUpd">Load Unsafe Draft</button>'}</div><span class="badge ${(isPerf ? S.verified[13] : sq.foundMaya) ? 'good' : ''}">${isPerf ? (S.verified[13] ? '✓ 14 ms CTE Verified' : 'Goal: 1 latest order per user (rn = 1)') : (sq.foundMaya ? `✓ ${V.user.name} verified (id=${V.user.id})` : 'Preview pending')}</span></div><div class="sb-ed-box" data-tour="sb-ed"><div id="sbEdSlot"></div><div class="sb-ed-foot"><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'SQL Editor · public · Ctrl+Enter to Run'}</span><button type="button" class="btn emerald sm" id="sqlRunBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>▶ Run (Ctrl+Enter)</button></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase">Results</div><div id="sbOutSlot" data-tour="sb-out"></div></div></div>`;
     host.querySelector('#sbVizHost').append(buildVizStrip(isPerf ? 13 : 3));
 
     const runSql = () => {
@@ -4573,11 +4903,11 @@ function getCtx(ctx) {
       ci: 'https://github.local/orderflow/backend/actions/runs/9184',
       web: 'http://shop.orderflow.local:3000/checkout'
     };
-    const chromeTabs = `<div class="br-tabs"><button type="button" class="br-tab ${br.tab === 'pr' ? 'active' : ''}" data-brt="pr">🐙 GitHub · PR #184</button><button type="button" class="br-tab ${br.tab === 'ci' ? 'active' : ''}" data-brt="ci">⚙ Actions · CI Run #9184</button><button type="button" class="br-tab ${br.tab === 'web' ? 'active' : ''}" data-brt="web">🛒 OrderFlow Web + DevTools (F12)</button></div><div class="gh-browser"><span>← → ↻</span><span class="gh-addr">🔒 ${urls[br.tab]}</span></div>`;
+    const chromeTabs = `<div class="br-tabs" data-tour="gh-brtabs"><button type="button" class="br-tab ${br.tab === 'pr' ? 'active' : ''}" data-brt="pr">🐙 GitHub · PR #184</button><button type="button" class="br-tab ${br.tab === 'ci' ? 'active' : ''}" data-brt="ci">⚙ Actions · CI Run #9184</button><button type="button" class="br-tab ${br.tab === 'web' ? 'active' : ''}" data-brt="web">🛒 OrderFlow Web + DevTools (F12)</button></div><div class="gh-browser"><span>← → ↻</span><span class="gh-addr">🔒 ${urls[br.tab]}</span></div>`;
 
     if (br.tab === 'web') {
       const st = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
-      host.innerHTML = `${chromeTabs}<div class="web-stage"><div class="web-card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Checkout · Live Web UI</b><span class="badge ${S.verified[8] ? 'good' : 'info'}">${S.verified[8] ? '✓ Order Confirmed' : 'Origin :3000'}</span></div><div class="small muted" style="margin-bottom:8px">Item: Pro Mechanical Keyboard ($149) · Caller: http://shop.orderflow.local:3000</div><div class="row"><button type="button" class="btn primary sm" id="webPlaceBtn">Place Test Order (fetch POST)</button><button type="button" class="btn sm" id="webFixBtn">Open VS Code →</button></div></div></div><div class="dt-panel"><div class="dt-hdr"><span class="small muted" style="margin-right:6px">DevTools (F12)</span><button type="button" class="dt-tab ${br.dtTab === 'console' ? 'active' : ''}" data-dtt="console">Console (${br.webConsole.length})</button><button type="button" class="dt-tab ${br.dtTab === 'network' ? 'active' : ''}" data-dtt="network">Network (${br.webNet.length})</button></div><div class="dt-body" id="dtBody"></div></div>`;
+      host.innerHTML = `${chromeTabs}<div class="web-stage" data-tour="gh-stage"><div class="web-card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Checkout · Live Web UI</b><span class="badge ${S.verified[8] ? 'good' : 'info'}">${S.verified[8] ? '✓ Order Confirmed' : 'Origin :3000'}</span></div><div class="small muted" style="margin-bottom:8px">Item: Pro Mechanical Keyboard ($149) · Caller: http://shop.orderflow.local:3000</div><div class="row"><button type="button" class="btn primary sm" id="webPlaceBtn">Place Test Order (fetch POST)</button><button type="button" class="btn sm" id="webFixBtn">Open VS Code →</button></div></div></div><div class="dt-panel"><div class="dt-hdr" data-tour="gh-tabs"><span class="small muted" style="margin-right:6px">DevTools (F12)</span><button type="button" class="dt-tab ${br.dtTab === 'console' ? 'active' : ''}" data-dtt="console">Console (${br.webConsole.length})</button><button type="button" class="dt-tab ${br.dtTab === 'network' ? 'active' : ''}" data-dtt="network">Network (${br.webNet.length})</button></div><div class="dt-body" id="dtBody"></div></div>`;
       const dtb = host.querySelector('#dtBody');
       if (br.dtTab === 'console') {
         dtb.innerHTML = br.webConsole.length ? br.webConsole.map(c => `<div class="${c.ok ? 'dt-ok' : 'dt-err'}">${esc(c.txt)}</div>`).join('') : '<div class="muted">Click "Place Test Order" above to inspect live Chrome Console errors.</div>';
@@ -4619,7 +4949,7 @@ function getCtx(ctx) {
         ];
       }
       const allGreen = br.ciLogs.every(x => x.ok);
-      host.innerHTML = `${chromeTabs}<div class="gh-topbar"><b>orderflow / backend</b><span class="muted">› Actions › OrderFlow CI #9184</span></div><div class="gh-content"><div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="row"><span class="badge ${allGreen ? 'good' : 'bad'}">${allGreen ? '✓ Passing' : '✗ Failed'}</span><b>Job: test (ubuntu-latest)</b></div><div class="row"><button type="button" class="btn sm" id="ciEditBtn">Edit ci.yml →</button><button type="button" class="btn ghgreen sm" id="ciRerunBtn">▶ Re-run CI Pipeline</button></div></div>${br.ciLogs.map((s, i) => `<details class="ci-step" ${!s.ok || i === 3 ? 'open' : ''}><summary><span>${s.ok ? '✓' : '✗'} ${esc(s.name)}</span><span class="badge ${s.ok ? 'good' : 'bad'}">${s.ok ? '0s' : 'Failed'}</span></summary><pre>${esc(s.log)}</pre></details>`).join('')}</div>`;
+      host.innerHTML = `${chromeTabs}<div class="gh-topbar" data-tour="gh-tabs"><b>orderflow / backend</b><span class="muted">› Actions › OrderFlow CI #9184</span></div><div class="gh-content" data-tour="gh-stage"><div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="row"><span class="badge ${allGreen ? 'good' : 'bad'}">${allGreen ? '✓ Passing' : '✗ Failed'}</span><b>Job: test (ubuntu-latest)</b></div><div class="row"><button type="button" class="btn sm" id="ciEditBtn">Edit ci.yml →</button><button type="button" class="btn ghgreen sm" id="ciRerunBtn">▶ Re-run CI Pipeline</button></div></div>${br.ciLogs.map((s, i) => `<details class="ci-step" ${!s.ok || i === 3 ? 'open' : ''}><summary><span>${s.ok ? '✓' : '✗'} ${esc(s.name)}</span><span class="badge ${s.ok ? 'good' : 'bad'}">${s.ok ? '0s' : 'Failed'}</span></summary><pre>${esc(s.log)}</pre></details>`).join('')}</div>`;
       host.querySelectorAll('[data-brt]').forEach(b => { b.onclick = () => { br.tab = b.dataset.brt; renderGitHub(); }; });
       host.querySelector('#ciEditBtn').onclick = () => { S.vscFile = '.github/workflows/ci.yml'; openApp('vscode', 'right'); };
       host.querySelector('#ciRerunBtn').onclick = runSimulatedCI;
@@ -4633,7 +4963,7 @@ function getCtx(ctx) {
     const adds = rows.filter(x => x.type === 'add').length, dels = rows.filter(x => x.type === 'del').length;
 
     const tabCounts = { Conversation: '', 'Files changed': '1', Checks: checksOk ? '4' : '1', 'AI Brief Lab': '' };
-    host.innerHTML = `${chromeTabs}<div class="gh-topbar"><b>orderflow / backend</b><span class="muted">› Pull requests › #184</span></div><div class="gh-content"><div class="row" style="justify-content:space-between"><h3 style="margin:0;font-size:17px;color:#f0f6fc">Fix cart item isolation <span class="muted">#184</span></h3><span class="badge ${pr.merged ? 'purple' : 'good'}">${pr.merged ? '⎇ Merged' : '● Open'}</span></div><div class="small muted" style="margin-top:3px"><b>agent</b> wants to merge 1 commit into <code>main</code> from <code>feature/cart</code></div><div class="gh-tabs">${['Conversation', 'Files changed', 'Checks', 'AI Brief Lab'].map(t => `<button type="button" class="gh-tab ${pr.ghTab === t ? 'active' : ''}" data-ght="${t}">${t}${tabCounts[t] ? `<span class="gh-cnt">${tabCounts[t]}</span>` : ''}</button>`).join('')}</div><div class="gh-pr-grid"><div id="ghSlot"></div><aside class="gh-meta-side"><div class="gh-meta-sec"><div class="small muted">Reviewers</div><div style="margin-top:3px">You (${esc(pr.review)})</div></div><div class="gh-meta-sec"><div class="small muted">Assignees</div><div style="margin-top:3px">@ravi · @agent</div></div><div class="gh-meta-sec"><div class="small muted">Labels</div><div class="row" style="margin-top:4px"><span class="badge bad" style="font-size:10.5px">bug</span><span class="badge purple" style="font-size:10.5px">ai-pr</span></div></div><div class="gh-meta-sec" style="border-bottom:0"><div class="small muted">Linked Ticket</div><div style="margin-top:3px;color:#79c0ff">#105 Cart leak</div></div></aside></div></div>`;
+    host.innerHTML = `${chromeTabs}<div class="gh-topbar"><b>orderflow / backend</b><span class="muted">› Pull requests › #184</span></div><div class="gh-content"><div class="row" style="justify-content:space-between"><h3 style="margin:0;font-size:17px;color:#f0f6fc">Fix cart item isolation <span class="muted">#184</span></h3><span class="badge ${pr.merged ? 'purple' : 'good'}">${pr.merged ? '⎇ Merged' : '● Open'}</span></div><div class="small muted" style="margin-top:3px"><b>agent</b> wants to merge 1 commit into <code>main</code> from <code>feature/cart</code></div><div class="gh-tabs" data-tour="gh-tabs">${['Conversation', 'Files changed', 'Checks', 'AI Brief Lab'].map(t => `<button type="button" class="gh-tab ${pr.ghTab === t ? 'active' : ''}" data-ght="${t}">${t}${tabCounts[t] ? `<span class="gh-cnt">${tabCounts[t]}</span>` : ''}</button>`).join('')}</div><div class="gh-pr-grid"><div id="ghSlot" data-tour="gh-stage"></div><aside class="gh-meta-side"><div class="gh-meta-sec"><div class="small muted">Reviewers</div><div style="margin-top:3px">You (${esc(pr.review)})</div></div><div class="gh-meta-sec"><div class="small muted">Assignees</div><div style="margin-top:3px">@ravi · @agent</div></div><div class="gh-meta-sec"><div class="small muted">Labels</div><div class="row" style="margin-top:4px"><span class="badge bad" style="font-size:10.5px">bug</span><span class="badge purple" style="font-size:10.5px">ai-pr</span></div></div><div class="gh-meta-sec" style="border-bottom:0"><div class="small muted">Linked Ticket</div><div style="margin-top:3px;color:#79c0ff">#105 Cart leak</div></div></aside></div></div>`;
     host.querySelectorAll('[data-brt]').forEach(b => { b.onclick = () => { br.tab = b.dataset.brt; renderGitHub(); }; });
     const slot = host.querySelector('#ghSlot');
 
@@ -4699,7 +5029,7 @@ function getCtx(ctx) {
         : (!S.oncall.diagDone.dns ? 'nslookup staging.orderflow.local' : !S.oncall.diagDone.tcp ? `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}` : 'cat .env.example');
     const chips = isProd ? ['git log --oneline', 'git diff HEAD~1', `git revert ${V.git.sha}`, 'git status'] : isSec ? ['git status', 'pip check'] : ['ipconfig', 'nslookup staging.orderflow.local', `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}`, 'cat .env.example'];
 
-    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c"><div class="wt-tabs"><span class="wt-tab"><span>&gt;_</span><span>Windows PowerShell</span><span class="muted">×</span></span><span class="small muted" style="padding:0 6px">+</span></div><div id="wtVizHost"></div><div class="term-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · no real network</span>'}</div><pre class="term-out" id="wtOut" style="flex:1;height:auto"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${useGhost ? esc(expected) : ''}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command" placeholder="${useGhost ? '' : 'Type command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
+    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c"><div class="wt-tabs"><span class="wt-tab"><span>&gt;_</span><span>Windows PowerShell</span><span class="muted">×</span></span><span class="small muted" style="padding:0 6px">+</span></div><div id="wtVizHost"></div><div class="term-hdr" data-tour="wt-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · no real network</span>'}</div><pre class="term-out" id="wtOut" data-tour="wt-out" style="flex:1;height:auto"></pre><div class="term-in-wrap" data-tour="wt-in"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${useGhost ? esc(expected) : ''}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command" placeholder="${useGhost ? '' : 'Type command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
     host.querySelector('#wtVizHost').append(buildVizStrip(isProd ? 7 : isSec ? 9 : 5));
     const out = host.querySelector('#wtOut'); out.textContent = log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
     const inp = host.querySelector('#wtIn'), gl = host.querySelector('#wtGl'), gb = host.querySelector('#wtGb');
@@ -5482,7 +5812,7 @@ function getCtx(ctx) {
       { cat: 'Display', title: 'Decrease Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.max(0, ord.indexOf(PREFS.codeSize) - 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } }
     ];
     const apps = APPS.map(a => ({ cat: 'App', title: `Open ${a.label} (${a.title})`, run: () => openApp(a.key) }));
-    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); if (i > 0 && !S.seenConcepts[i] && !S.closed[i]) showMissionBriefingCard(i); } }));
+    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); } }));
     return [...acts, ...apps, ...tix];
   }
 
@@ -5569,6 +5899,7 @@ function getCtx(ctx) {
       playKeyClick();
     }
     if (e.key !== 'Escape') return;
+    if (activeTour) { endAppTour(true); return; }
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
@@ -5584,7 +5915,7 @@ function getCtx(ctx) {
 
   const updateClock = () => { $('tbClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · SIM'; };
   updateClock(); setInterval(updateClock, 30000);
-  addEventListener('resize', () => { clampAllWindows(); updateCoachmark(); });
+  addEventListener('resize', () => { clampAllWindows(); if (activeTour) renderAppTourStep(); else updateCoachmark(); });
 
   applyDisplayPrefs();
   buildDesktopShell();

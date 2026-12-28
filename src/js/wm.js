@@ -2,6 +2,8 @@
    * 4. WINDOWS DESKTOP WINDOW MANAGER (WM)
    * ========================================================================= */
   const WM = { wins: {}, z: 20, focused: '' };
+  const TOURABLE_APPS = new Set(['vscode', 'docker', 'datadog', 'postman', 'supabase', 'github', 'terminal']);
+  let activeTour = null; // { appKey, step }
 
   function buildDesktopShell() {
     const dg = $('deskGrid'), tb = $('taskbarApps'), host = $('windowsHost');
@@ -18,14 +20,12 @@
     };
 
     APPS.forEach(app => {
-      // Desktop icon
       const ic = document.createElement('button');
       ic.type = 'button'; ic.className = 'desk-icon'; ic.dataset.open = app.key;
       ic.innerHTML = `<span class="app-glyph ${app.cls}">${app.glyph}</span><span>${app.label}</span><span class="desk-dot" data-dot="${app.key}" hidden></span>`;
       ic.onclick = () => openApp(app.key);
       dg.append(ic);
 
-      // Taskbar button
       const tbtn = document.createElement('button');
       tbtn.type = 'button'; tbtn.className = 'tb-btn'; tbtn.dataset.tb = app.key; tbtn.dataset.open = app.key;
       tbtn.title = app.title;
@@ -37,16 +37,16 @@
       };
       tb.append(tbtn);
 
-      // Window frame
       const win = document.createElement('section');
       win.className = 'win'; win.id = 'win-' + app.key; win.hidden = true;
       win.setAttribute('aria-label', app.title);
       Object.assign(win.style, layouts[app.key]);
-      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-n" data-rz="n" aria-hidden="true"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
+      const tourBtn = TOURABLE_APPS.has(app.key) ? '<button type="button" data-wact="tour" title="3-step interactive tour of this app">?</button>' : '';
+      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls">${tourBtn}<button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-n" data-rz="n" aria-hidden="true"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
       host.append(win);
       WM.wins[app.key] = win;
 
-      win.addEventListener('pointerdown', () => focusApp(app.key));
+      win.addEventListener('pointerdown', () => focusApp(app.key, true));
       win.querySelectorAll('.win-rz').forEach(hdl => {
         hdl.addEventListener('pointerdown', e => {
           if (e.button !== 0 || win.classList.contains('maximized')) return;
@@ -105,7 +105,8 @@
       bar.addEventListener('click', e => {
         const a = e.target.closest('[data-wact]')?.dataset.wact;
         if (!a) return;
-        if (a === 'min' || a === 'close') hideApp(app.key);
+        if (a === 'tour') startAppTour(app.key, true);
+        else if (a === 'min' || a === 'close') hideApp(app.key);
         else if (a === 'max') { win.classList.remove('snap-left', 'snap-right'); win.classList.toggle('maximized'); }
         else if (a === 'snapL') { win.classList.remove('maximized', 'snap-right'); win.classList.toggle('snap-left'); }
         else if (a === 'snapR') { win.classList.remove('maximized', 'snap-left'); win.classList.toggle('snap-right'); }
@@ -141,9 +142,12 @@
     });
   }
 
-  function focusApp(key) {
+  function focusApp(key, fromUserClick) {
     const w = WM.wins[key]; if (!w || w.hidden) return;
-    WM.focused = key; w.style.zIndex = ++WM.z; refreshWM();
+    WM.focused = key; w.style.zIndex = ++WM.z; refreshWM(); renderMissionBar();
+    if (fromUserClick && SHIFT_SEED === 0 && TOURABLE_APPS.has(key) && !S.touredApps[key] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      startAppTour(key, false);
+    }
   }
 
   const manualUnlocked = new Set();
@@ -194,7 +198,12 @@
     });
   }
 
-  function openApp(key, snap) {
+  function anyModalOpen() {
+    return ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal', 'cmdPaletteBg']
+      .some(id => $(id) && $(id).classList.contains('open'));
+  }
+
+  function openApp(key, snap, suppressTour) {
     const w = WM.wins[key]; if (!w) return;
     const wasHidden = w.hidden;
     manualUnlocked.add(key);
@@ -204,41 +213,357 @@
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (key === 'docker' && !S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); }
-    if (key === 'datadog') {
-      if (S.mission === 13 && !S.seenLogs.perf) { S.seenLogs.perf = true; saveStorage(); }
-      else if (!S.seenLogs.datadog) { S.seenLogs.datadog = true; saveStorage(); }
-    }
     if (key !== 'chat' && !$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
     renderApp(key);
     renderRibbon();
-    focusApp(key);
-    updateCoachmark();
+    focusApp(key, false);
+    if (!suppressTour && SHIFT_SEED === 0 && TOURABLE_APPS.has(key) && !S.touredApps[key] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      setTimeout(() => startAppTour(key, false), 60);
+    } else {
+      updateCoachmark();
+    }
   }
 
   function hideApp(key) {
     const w = WM.wins[key]; if (!w) return;
+    if (activeTour && activeTour.appKey === key) endAppTour(false);
     w.hidden = true;
     if (WM.focused === key) {
       const openKey = APPS.map(a => a.key).find(k => !WM.wins[k].hidden) || '';
       WM.focused = openKey;
     }
     refreshWM();
+    renderMissionBar();
     updateCoachmark();
   }
 
   function snapMissionPair() {
     const [leftKey, rightKey] = MISSIONS[S.mission].pair;
     APPS.forEach(a => { if (a.key !== leftKey && a.key !== rightKey) WM.wins[a.key].hidden = true; });
-    openApp(leftKey, 'left');
-    openApp(rightKey, 'right');
+    openApp(leftKey, 'left', true);
+    openApp(rightKey, 'right', true);
     showToast(`◫ Snapped ${leftKey} + ${rightKey} side-by-side`);
+    // Auto-launch first-time 3-step UI tour on the primary unseen tool app (never two at once!)
+    const firstUnseen = [leftKey, rightKey].find(k => TOURABLE_APPS.has(k) && !S.touredApps[k]);
+    if (SHIFT_SEED === 0 && firstUnseen && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      setTimeout(() => startAppTour(firstUnseen, false), 80);
+    }
   }
 
   /* =========================================================================
-   * 5. ADHD ONBOARDING: MICRO-STEPS, 10s CONCEPT POPUP, SPOTLIGHT COACHMARK
+   * 5. FIRST-TIME 3-STOP INTERACTIVE APP TOURS, MISSION BAR & PLAYBOOK GUIDE
    * ========================================================================= */
+  const APP_TOURS = {
+    vscode: {
+      name: 'VS Code',
+      stops: [
+        { sel: '[data-tour="vsc-tabs"]', title: '1 / 3 · Project Files & Tabs', body: 'This is VS Code. Click files in the left Explorer (or tabs here) to inspect repo files. Editable files show a pencil icon; others are read-only reference files.' },
+        { sel: '[data-tour="vsc-editor"]', title: '2 / 3 · Live Code Editor', body: 'Existing project files are preloaded here so you can fix broken config or code directly. Tab indents 4 spaces; click "Show ▾" above if you want a visual hint.' },
+        { sel: '[data-tour="vsc-bottom"]', title: '3 / 3 · Integrated Terminal', body: 'Run Git commands or pytest right here at the bottom—just like a real developer workstation. Replay this tour anytime with ? in the window bar.' }
+      ]
+    },
+    docker: {
+      name: 'Docker Desktop',
+      stops: [
+        { sel: '[data-tour="dk-table"]', title: '1 / 3 · Local Containers Table', body: 'Docker Desktop lists every service running on your machine. Check STATUS (Exited vs Running) and PORT(S) to see which service is down.' },
+        { sel: '[data-tour="dk-logs"]', title: '2 / 3 · Container Startup Logs', body: 'Always read the Logs tab first—before a container crashes, it prints the exact port conflict or missing environment variable right here.' },
+        { sel: '[data-tour="dk-edit"]', title: '3 / 3 · Edit Compose & Rebuild', body: 'Click Edit Compose → to jump straight to docker-compose.yml in VS Code, fix the errors, and click Rebuild & Up.' }
+      ]
+    },
+    datadog: {
+      name: 'Datadog Log Explorer',
+      stops: [
+        { sel: '[data-tour="dd-nav"]', title: '1 / 3 · Status & Service Filters', body: 'Datadog collects live server logs. Filter by Error/Warn or switch between local (orderflow-api) and staging (orderflow-stg) services on the left.' },
+        { sel: '[data-tour="dd-list"]', title: '2 / 3 · Clickable Request Logs', body: 'Each row is an HTTP request with time, severity, status code, and summary. Click any row to expand the full server error trace.' },
+        { sel: '[data-tour="dd-detail"]', title: '3 / 3 · Error Stack Trace', body: 'Read the exact failing field paths and file lines here before editing anything—never guess when logs tell you the exact error.' }
+      ]
+    },
+    postman: {
+      name: 'Postman',
+      stops: [
+        { sel: '[data-tour="pm-urlbar"]', title: '1 / 3 · Endpoint URL & Send', body: 'Postman lets you test API endpoints directly. Check the HTTP method (POST/GET) and URL, then click Send (or press Ctrl+Enter).' },
+        { sel: '[data-tour="pm-tabs"]', title: '2 / 3 · Headers & Preloaded Body', body: 'Headers hold your Authorization token. Body is preloaded with the failing JSON payload captured from checkout—edit it here to fix validation errors.' },
+        { sel: '[data-tour="pm-resp"]', title: '3 / 3 · Server Response', body: 'Watch the HTTP status badge (401/422 error vs 200 OK) and JSON response body to verify your fix worked.' }
+      ]
+    },
+    supabase: {
+      name: 'Supabase Studio',
+      stops: [
+        { sel: '[data-tour="sb-side"]', title: '1 / 3 · Live Database Tables', body: 'Your live database tables (users, subscriptions, orders) and exact SQL column names (id, email, locked, user_id) are shown here in real time.' },
+        { sel: '[data-tour="sb-ed"]', title: '2 / 3 · SQL Editor & Run', body: 'A starter query is preloaded here. Edit it and click ▶ Run (or Ctrl+Enter) to preview rows with SELECT before running any scoped UPDATE.' },
+        { sel: '[data-tour="sb-out"]', title: '3 / 3 · Query Results', body: 'Returned rows and row-count confirmations appear here. Always verify a customer\'s exact primary key id before updating.' }
+      ]
+    },
+    github: {
+      name: 'Developer Browser',
+      stops: [
+        { sel: '[data-tour="gh-brtabs"]', title: '1 / 3 · PRs, Actions CI & DevTools', body: 'Use these top browser tabs to switch between GitHub PR #184 (code review), Actions CI runs, and OrderFlow Web + Chrome DevTools (F12).' },
+        { sel: '[data-tour="gh-tabs"]', title: '2 / 3 · Review & Inspector Tabs', body: 'In GitHub PRs, inspect Files changed before approving AI code. In Web Checkout, watch Chrome DevTools Console and Network tabs.' },
+        { sel: '[data-tour="gh-stage"]', title: '3 / 3 · Diffs, Logs & Live Actions', body: 'Click red/green diff lines to flag bugs, inspect failed CI steps, or click Place Test Order to reproduce live browser CORS/404 errors.' }
+      ]
+    },
+    terminal: {
+      name: 'Windows Terminal',
+      stops: [
+        { sel: '[data-tour="wt-out"]', title: '1 / 3 · PowerShell Output', body: 'Windows Terminal runs network diagnostics (nslookup, Test-NetConnection), pre-push hygiene checks, and safe Git rollbacks (git revert).' },
+        { sel: '[data-tour="wt-in"]', title: '2 / 3 · Command Prompt', body: 'Type commands here and press Enter (in Shift #1, press Tab ↹ to autocomplete; Shift #2+ tests pure recall).' },
+        { sel: '[data-tour="wt-hdr"]', title: '3 / 3 · Verification Actions', body: 'Once your CLI checks or revert are done, use the green Verify button on the top right (when present) to confirm production recovery.' }
+      ]
+    }
+  };
+
+  function endAppTour(markDone) {
+    if (activeTour && markDone) {
+      S.touredApps[activeTour.appKey] = true;
+      saveStorage();
+    }
+    activeTour = null;
+    const tp = $('tourPop');
+    if (tp) tp.hidden = true;
+    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    updateCoachmark();
+  }
+
+  function renderAppTourStep() {
+    const tp = $('tourPop');
+    if (!activeTour || !tp) return;
+    const def = APP_TOURS[activeTour.appKey];
+    if (!def || WM.wins[activeTour.appKey]?.hidden) { endAppTour(false); return; }
+    const win = WM.wins[activeTour.appKey];
+    const stop = def.stops[activeTour.step];
+    if (!stop) { endAppTour(true); return; }
+
+    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    const target = win.querySelector(stop.sel) || win.querySelector('.win-bar');
+    if (target) {
+      if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      target.classList.add('spotlight-target');
+    }
+
+    const isLast = activeTour.step >= def.stops.length - 1;
+    tp.hidden = false;
+    tp.innerHTML = `<div class="tour-head"><span>${esc(def.name)} · ${esc(stop.title)}</span><button type="button" class="btn sm ghost" id="tourSkipX" style="padding:1px 6px">✕</button></div><div>${esc(stop.body)}</div><div class="tour-foot"><button type="button" class="btn sm ghost" id="tourSkipBtn">Skip tour</button><div class="row">${activeTour.step > 0 ? '<button type="button" class="btn sm" id="tourBackBtn">← Back</button>' : ''}<button type="button" class="btn primary sm" id="tourNextBtn">${isLast ? 'Got it ✓' : 'Next →'}</button></div></div>`;
+
+    const r = (target || win).getBoundingClientRect();
+    const tw = Math.min(340, innerWidth - 24), th = tp.offsetHeight || 132;
+    let left = Math.max(12, Math.min(innerWidth - tw - 12, r.left + 8));
+    let top = r.bottom + 12;
+    if (top + th > innerHeight - 56) top = Math.max(74, r.top - th - 12);
+    // If target fills most of the window height, dock popover cleanly beside the window or bottom-left of viewport
+    if (r.height > innerHeight * 0.55) {
+      if (r.left > tw + 20) { left = r.left - tw - 12; top = Math.max(78, r.top + 16); }
+      else if (innerWidth - r.right > tw + 20) { left = r.right + 12; top = Math.max(78, r.top + 16); }
+      else { top = Math.min(innerHeight - th - 58, Math.max(78, r.top + 24)); }
+    }
+    tp.style.left = left + 'px';
+    tp.style.top = top + 'px';
+
+    tp.querySelector('#tourSkipX').onclick = () => endAppTour(true);
+    tp.querySelector('#tourSkipBtn').onclick = () => endAppTour(true);
+    const bk = tp.querySelector('#tourBackBtn');
+    if (bk) bk.onclick = () => { activeTour.step = Math.max(0, activeTour.step - 1); renderAppTourStep(); };
+    tp.querySelector('#tourNextBtn').onclick = () => {
+      if (isLast) endAppTour(true);
+      else { activeTour.step++; renderAppTourStep(); }
+    };
+  }
+
+  function startAppTour(appKey, force) {
+    if (!APP_TOURS[appKey]) return;
+    if (!force && S.touredApps[appKey]) return;
+    clearSpotlight();
+    if (WM.wins[appKey]?.hidden) openApp(appKey, undefined, true);
+    else focusApp(appKey, false);
+    activeTour = { appKey, step: 0 };
+    renderAppTourStep();
+  }
+
+  function getPlaybook(mIdx) {
+    const p = [
+      {
+        story: 'You just joined OrderFlow on Day 1. Your local C:\\work folder is empty, so you need to download ("clone") the team repo and create your own branch before editing anything.',
+        steps: [
+          { lbl: 'Open VS Code and run git clone + cd orderflow in the bottom terminal (press Tab ↹ in Shift #1).', done: S.repo.cloned && S.repo.inDir },
+          { lbl: `Create your personal feature branch with git switch -c ${V.branch}.`, done: S.repo.branch !== 'main' },
+          { lbl: 'Run git status to verify your clean workspace, then answer 2 quick defense questions in TeamChat.', done: S.verified[0] && defenseDone(0) }
+        ]
+      },
+      {
+        story: 'The existing docker-compose.yml in the repo is failing to start orderflow-api locally. Read the exact crash reason in Docker Desktop before editing the YAML file.',
+        steps: [
+          { lbl: 'Docker Desktop (left): Read the 2 errors in the Logs tab (a busy host port and a missing env variable).', done: S.seenLogs.docker || S.verified[1] },
+          { lbl: 'VS Code (right): Click Edit Compose → to fix the host port and add the missing env var in docker-compose.yml, then click Rebuild & Up.', done: S.verified[1] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #102.', done: S.verified[1] && defenseDone(1) }
+        ]
+      },
+      {
+        story: 'Checkout just sent a POST /orders request that the server rejected with HTTP 422. The failing JSON payload is already preloaded in Postman so you can inspect the error in Datadog and fix it.',
+        steps: [
+          { lbl: 'Datadog (left): Click the red 422 ERROR log row to see the exact 2 JSON fields that failed validation.', done: S.seenLogs.datadog || S.verified[2] },
+          { lbl: 'Postman (right): Edit the preloaded JSON in Body to fix both fields, then click Send (or Ctrl+Enter) for 200 OK.', done: S.verified[2] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #103.', done: S.verified[2] && defenseDone(2) }
+        ]
+      },
+      {
+        story: `Support escalated that customer ${V.user.name} (${V.user.email}) is locked out. A starter SELECT JOIN is preloaded in Supabase Studio—preview first so you only unlock that 1 row.`,
+        steps: [
+          { lbl: `Supabase (right): Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to confirm their exact id.`, done: S.sql.foundMaya },
+          { lbl: `Supabase (right): Now run a primary-key scoped UPDATE users SET locked = false WHERE ... to unlock only ${V.user.name}.`, done: S.verified[3] },
+          { lbl: 'Answer 2 defense questions in TeamChat and close #104.', done: S.verified[3] && defenseDone(3) }
+        ]
+      },
+      {
+        story: 'An AI coding agent opened PR #184 claiming tests pass, but left unresolved Git conflict markers, a mutable-default Python bug, and a weak 1-call test.',
+        steps: [
+          { lbl: 'Browser -> GitHub PR #184 (left): Open Files changed to inspect the AI diff and spot the bugs.', done: S.pr.seenDiff || S.verified[4] },
+          { lbl: 'VS Code (right): Strengthen tests/test_cart.py with a 2nd-call test, fix src/cart.py, and click Run Pytest (4/4 pass).', done: S.pr.pytestPassed && S.pr.testedCode === S.drafts.python },
+          { lbl: 'GitHub -> Files changed: Push local edit → Approve → Conversation → Merge & Confirm → Deploy PR in VS Code.', done: S.verified[4] }
+        ]
+      },
+      {
+        story: 'Staging checkout broke after a config push. Work bottom-up like an on-call engineer: verify DNS & TCP in Terminal, read Datadog logs, then fix the preloaded Staging request in Postman.',
+        steps: [
+          { lbl: 'Terminal (left): Run nslookup, Test-NetConnection, and cat .env.example to confirm the network is up and find the staging token.', done: S.oncall.diagDone.dns && S.oncall.diagDone.tcp },
+          { lbl: 'Postman (right): Select POST /orders (Staging), fix the Authorization header and shipping.zip type in Body, and click Send for 200 OK.', done: S.verified[5] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #106.', done: S.verified[5] && defenseDone(5) }
+        ]
+      },
+      {
+        story: `A security audit flagged an IDOR leak: logged-in user ${V.user.name} can read ${V.owner.name}'s private order #${V.authz.orderId}. The vulnerable handler is open in VS Code.`,
+        steps: [
+          { lbl: `Postman (left): Click Send as ${V.user.name} to reproduce the 200 OK security leak on ${V.owner.name}'s order.`, done: S.authz.reproSeen },
+          { lbl: 'VS Code (right): Edit src/orders_get.py to return 403 Forbidden when the order owner does not match the logged-in user.', done: evalAuthz(S.drafts.authzCode).ok },
+          { lbl: `Postman (left): Re-test ${V.user.name} (expect 403) AND ${V.owner.name} (expect 200) to verify the patch.`, done: S.verified[6] }
+        ]
+      },
+      {
+        story: `Two production alerts fired at once after commit ${V.git.sha} hit main. Triage the customer-blocking P1 alert first, then roll back safely without rewriting shared Git history.`,
+        steps: [
+          { lbl: 'TeamChat (left): Prioritize the P1 checkout outage over the cosmetic P3 favicon 404.', done: S.triage.pickedAlert === 'p1' },
+          { lbl: `Terminal (right): Inspect git log --oneline and undo the bad commit safely with git revert ${V.git.sha}.`, done: S.triage.reverted },
+          { lbl: 'Terminal (right): Click Verify Prod Checkout to confirm 200 OK, then defend and close in TeamChat.', done: S.verified[7] }
+        ]
+      },
+      {
+        story: 'Checkout works in Postman but fails in Chrome. Trigger the live web checkout button to read Chrome DevTools Console & Network errors, then fix both backend CORS and the frontend URL typo.',
+        steps: [
+          { lbl: 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console/Network.', done: S.browser.webAttempted || S.verified[8] },
+          { lbl: 'VS Code (right): Fix the allowed origin in src/cors_config.py AND the mistyped URL path in web/checkout.js.', done: evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout).ok },
+          { lbl: 'Browser (left): Click Place Test Order again to verify 200 OK JSON.', done: S.verified[8] }
+        ]
+      },
+      {
+        story: 'Before pushing your branch, a pre-push audit spotted an untracked .env file with secrets and an AI-suggested typosquatted package in requirements.txt.',
+        steps: [
+          { lbl: 'Terminal (right): Run git status and pip check to see the exposed secret file and suspicious package.', done: S.secrets.checkedGit && S.secrets.checkedPip },
+          { lbl: 'VS Code (left): Ignore .env in .gitignore and fix the typosquatted package name in requirements.txt.', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).ok },
+          { lbl: 'Terminal (right): Click Verify Pre-Push Hygiene to confirm both checks pass.', done: S.verified[9] }
+        ]
+      },
+      {
+        story: 'Pytest passes on your laptop, but GitHub Actions CI is red because clean Linux runners have neither your local packages nor your environment variables.',
+        steps: [
+          { lbl: 'Browser -> Actions CI (left): Expand the failed steps to see why pytest failed on the clean runner.', done: S.browser.ciRuns > 0 || S.verified[10] },
+          { lbl: 'VS Code (right): Edit .github/workflows/ci.yml to install requirements.txt before pytest and supply the required test env var.', done: evalCIYaml(S.drafts.ciYaml).ok },
+          { lbl: 'Click ▶ Re-run GitHub Actions CI to confirm all 4 steps turn green.', done: S.verified[10] }
+        ]
+      },
+      {
+        story: 'GET /users/search builds a SQL string with an f-string, letting an attacker dump all users with \' OR \'1\'=\'1. Reproduce the breach in Postman, then switch to a parameterized query.',
+        steps: [
+          { lbl: 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows leak.', done: S.sqli.reproSeen || S.verified[11] },
+          { lbl: 'VS Code (right): Refactor src/user_search.py to use a parameterized query instead of f-string interpolation.', done: evalSqli(S.drafts.sqliCode).ok },
+          { lbl: `Postman (left): Re-test both the attack payload (0 rows) and ${V.user.email} (1 row) to verify.`, done: S.verified[11] }
+        ]
+      },
+      {
+        story: 'When a mobile client retries POST /payments after a timeout, OrderFlow charges the customer twice. Reproduce the double-charge in Postman, then enforce Idempotency-Key caching.',
+        steps: [
+          { lbl: 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce the duplicate charge (and try Simulate Burst 429).', done: S.pay.reproDup || S.verified[12] },
+          { lbl: 'VS Code (right): Update src/payments.py to check PROCESSED_KEYS before creating a new charge, and cache the receipt.', done: evalIdempotency(S.drafts.payCode).ok },
+          { lbl: 'Postman (left): Send twice with the same key to verify idempotent replay (0 duplicate charges).', done: S.verified[12] }
+        ]
+      },
+      {
+        story: 'GET /reports/latest-orders takes 3,840 ms because Python runs 101 queries in an N+1 loop. A starter CTE template is loaded in Supabase Studio to replace it with 1 fast set-based query.',
+        steps: [
+          { lbl: 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to inspect the latency alert.', done: S.seenLogs.perf || S.verified[13] },
+          { lbl: 'Supabase (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then press ▶ Run.', done: S.verified[13] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #114.', done: S.verified[13] && defenseDone(13) }
+        ]
+      }
+    ];
+    return p[mIdx] || p[0];
+  }
+
+  function getNextAction() {
+    const m = S.mission, mis = MISSIONS[m];
+    if (S.incident) {
+      return { cls: 'incident', tag: `INCIDENT · ${mis.code}`, text: S.incident, cta: 'Rollback in TeamChat →', onCta: () => openApp('chat') };
+    }
+    if (S.closed[m]) {
+      const hasNext = m < MISSIONS.length - 1;
+      return {
+        cls: 'done', tag: `DONE · ${mis.code}`,
+        text: hasNext ? `${mis.code} closed! Ready for ${MISSIONS[m + 1].code} (${MISSIONS[m + 1].title}).` : 'All tickets closed! Open Shift Debrief to view your Readiness Report.',
+        cta: hasNext ? `Start ${MISSIONS[m + 1].code} →` : 'Open Shift Debrief →',
+        onCta: () => {
+          if (hasNext) { switchMission(m + 1, false); snapMissionPair(); }
+          else { renderDebrief(); $('debriefModal').classList.add('open'); }
+        }
+      };
+    }
+    if (S.verified[m] && defenseDone(m)) {
+      return {
+        cls: 'done', tag: `CLOSE · ${mis.code}`,
+        text: WM.wins.chat.hidden ? 'Fix & defense passed! Open TeamChat to add an optional handoff note and close the ticket.' : `Click Close Ticket ${mis.code} in TeamChat to finish this stage.`,
+        cta: WM.wins.chat.hidden ? 'Open TeamChat →' : '',
+        onCta: () => openApp('chat')
+      };
+    }
+    if (S.verified[m]) {
+      return {
+        cls: '', tag: `DEFEND · ${mis.code}`,
+        text: WM.wins.chat.hidden ? 'Fix verified! Open TeamChat to answer 2 quick interview defense questions.' : 'Answer the 2 quick PR / Interview Defense questions in TeamChat.',
+        cta: WM.wins.chat.hidden ? 'Open TeamChat →' : '',
+        onCta: () => openApp('chat')
+      };
+    }
+    // Shift #2+ Recall Mode: concise objective without step-by-step hand-holding
+    if (SHIFT_SEED > 0) {
+      return {
+        cls: '', tag: `RECALL · ${mis.code}`,
+        text: `${mis.title} — ${mis.desc}`,
+        cta: 'Playbook',
+        onCta: () => showConceptPopup(m)
+      };
+    }
+    const pb = getPlaybook(m);
+    const curStep = pb.steps.find(st => !st.done) || pb.steps[pb.steps.length - 1];
+    const targetApp = nextTargetAppKey();
+    const appMeta = targetApp ? APPS.find(a => a.key === targetApp) : null;
+    return {
+      cls: '', tag: `NEXT · ${mis.code}`,
+      text: curStep.lbl,
+      cta: appMeta ? `Open ${appMeta.label} →` : 'Playbook',
+      onCta: () => { if (appMeta) openApp(appMeta.key); else showConceptPopup(m); }
+    };
+  }
+
+  function renderMissionBar() {
+    const el = $('missionBar'); if (!el) return;
+    const act = getNextAction();
+    el.className = 'mission-bar' + (act.cls ? ' ' + act.cls : '');
+    const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
+    const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
+    const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text" title="${esc(act.text)}">${esc(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
+    const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
+  }
+
   function getSteps(m) {
     const def = defenseDone(m), cl = S.closed[m];
     if (m === 0) return [
@@ -254,7 +579,7 @@
       { lbl: '4. Close', done: cl }
     ];
     if (m === 2) return [
-      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || !WM.wins.datadog.hidden || S.verified[2] },
+      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || S.verified[2] },
       { lbl: '2. Postman 200', done: S.verified[2] },
       { lbl: '3. Defend', done: S.verified[2] && def },
       { lbl: '4. Close', done: cl }
@@ -320,58 +645,67 @@
       { lbl: '4. Defend & Close', done: cl }
     ];
     return [
-      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || !WM.wins.datadog.hidden || S.verified[13] },
+      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || S.verified[13] },
       { lbl: '2. Write CTE/RN', done: S.verified[13] },
       { lbl: '3. Defend', done: S.verified[13] && def },
       { lbl: '4. Close', done: cl }
     ];
   }
 
-  function showConceptPopup(mIdx) {
+  function showConceptPopup(mIdx, initialTab) {
     clearSpotlight();
-    const m = MISSIONS[mIdx], c = m.concept;
-    $('conceptTitle').textContent = `${m.code} · ${c.title}`;
-    let slide = 0, sel = 0, warmPicked = -1;
-    const finish = launch => {
+    endAppTour(false);
+    const m = MISSIONS[mIdx], c = m.concept, pb = getPlaybook(mIdx);
+    const primaryTool = m.pair.find(k => TOURABLE_APPS.has(k)) || '';
+    $('conceptTitle').textContent = `${m.code} Guide · ${m.title}`;
+    let tab = initialTab || 'playbook', sel = 0, warmPicked = -1;
+    const finish = (launch, runTour) => {
       S.seenConcepts[mIdx] = true;
       S.coachActive = true;
       saveStorage();
       $('conceptModal').classList.remove('open');
       if (launch) snapMissionPair();
-      updateCoachmark();
+      if (runTour && primaryTool) setTimeout(() => startAppTour(primaryTool, true), 90);
+      else updateCoachmark();
     };
     const draw = () => {
-      const dots = `<div class="primer-dots" aria-label="Primer step ${slide + 1} of 3"><span class="primer-dot ${slide >= 0 ? 'on' : ''}"></span><span class="primer-dot ${slide >= 1 ? 'on' : ''}"></span><span class="primer-dot ${slide >= 2 ? 'on' : ''}"></span></div>`;
-      const labels = ['Step 1 of 3 · Plain-English Idea', 'Step 2 of 3 · Click-to-Translate Code', 'Step 3 of 3 · Zero-Penalty Warmup'];
-      let body = `${dots}<div class="small muted" style="margin-bottom:6px;font-weight:700;letter-spacing:.04em">${labels[slide]}</div>`;
-      if (slide === 0) {
-        body += `<div class="analogy-card">${c.analogy}</div><div class="plain-tip"><b>Your goal on ${m.code}:</b> ${esc(m.desc)}</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" id="primerNext">Next: Translate the code →</button></div>`;
-      } else if (slide === 1) {
-        body += `<p style="margin:0 0 8px;font-size:14px">${c.lead}</p><div class="anatomy">${c.tokens.map((t, i) => `<button type="button" class="anat-tok ${i === sel ? 'active' : ''}" data-atok="${i}">${esc(t[0])}</button>`).join('')}</div><div class="fb fb-hint" style="margin:8px 0 10px"><b>${esc(c.tokens[sel][0])}:</b> ${esc(c.tokens[sel][1])}</div>${c.example ? `<details class="quick-drawer" style="margin-bottom:12px;border-radius:6px;border:1px solid #2b3a50"><summary>Worked example (parallel pattern)</summary><pre style="margin:6px 0 2px;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(c.example)}</pre></details>` : ''}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="primerBack">← Plain English</button><button type="button" class="btn primary" id="primerNext">Next: Warmup Check →</button></div>`;
+      const tabBar = `<div class="subtabs" style="margin-bottom:12px"><button type="button" class="subtab ${tab === 'playbook' ? 'active' : ''}" data-gtab="playbook">1. Action Playbook (How to Solve)</button><button type="button" class="subtab ${tab === 'concepts' ? 'active' : ''}" data-gtab="concepts">2. Syntax &amp; Concepts Refresher</button></div>`;
+      let body = tabBar;
+      if (tab === 'playbook') {
+        body += `<div class="analogy-card" style="margin-top:4px"><b style="color:#93c5fd">What's happening:</b> ${esc(pb.story)}</div>`
+          + `<div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:8px 0 6px">Your 3-Step Workflow</div>`
+          + pb.steps.map((st, idx) => `<div class="playbook-step ${st.done ? 'done' : ''}"><span class="playbook-num">${st.done ? '✓' : idx + 1}</span><div>${esc(st.lbl)}</div></div>`).join('')
+          + `<div class="row" style="justify-content:space-between;margin-top:14px"><div class="row"><button type="button" class="btn sm" id="guideSyntaxBtn">New to this syntax? →</button>${primaryTool ? `<button type="button" class="btn sm" id="guideTourBtn">? Tour ${esc(APP_TOURS[primaryTool].name)}</button>` : ''}</div><button type="button" class="btn primary" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
       } else {
-        const w = c.warmup;
-        const ok = warmPicked === w.answer;
-        body += `<p style="margin:4px 0 10px;font-weight:600;font-size:14px">${esc(w.q)}</p><div class="def-opts">${w.options.map((o, i) => `<button type="button" class="btn" data-wopt="${i}" aria-pressed="${warmPicked === i}">${esc(o)}</button>`).join('')}</div>${warmPicked !== -1 ? `<div class="fb ${ok ? 'fb-good' : 'fb-bad'}" style="margin:8px 0 12px">${ok ? '✓ ' : '✗ Try the other option — '}${esc(w.explain)}</div>` : '<div class="small muted" style="margin:8px 0 12px">Pick an option to check your intuition (no score penalty).</div>'}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="primerBack">← Code Anatomy</button><button type="button" class="btn ${ok ? 'good' : 'primary'}" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
+        const w = c.warmup, ok = warmPicked === w.answer;
+        body += `<div class="analogy-card" style="margin-top:4px">${c.analogy}</div>`
+          + `<p style="margin:0 0 6px;font-size:13.5px;font-weight:600">${c.lead}</p>`
+          + `<div class="anatomy">${c.tokens.map((t, i) => `<button type="button" class="anat-tok ${i === sel ? 'active' : ''}" data-atok="${i}">${esc(t[0])}</button>`).join('')}</div>`
+          + `<div class="fb fb-hint" style="margin:6px 0 10px"><b>${esc(c.tokens[sel][0])}:</b> ${esc(c.tokens[sel][1])}</div>`
+          + (c.example ? `<details class="quick-drawer" style="margin-bottom:10px;border-radius:6px;border:1px solid #2b3a50" open><summary>Parallel worked example (same pattern, different system)</summary><pre style="margin:6px 0 2px;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(c.example)}</pre></details>` : '')
+          + `<div class="chat-msg" style="margin-bottom:12px"><div style="font-weight:600;font-size:13px;margin-bottom:6px">${esc(w.q)}</div><div class="def-opts">${w.options.map((o, i) => `<button type="button" class="btn sm" data-wopt="${i}" aria-pressed="${warmPicked === i}">${esc(o)}</button>`).join('')}</div>${warmPicked !== -1 ? `<div class="fb ${ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${ok ? '✓ ' : '✗ Try the other option — '}${esc(w.explain)}</div>` : '<div class="small muted">Zero-penalty intuition check.</div>'}</div>`
+          + `<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="guideBackPb">← Back to Playbook</button><button type="button" class="btn ${ok ? 'good' : 'primary'}" id="conceptGoBtn">${esc(c.cta)}</button></div>`;
       }
       $('conceptBody').innerHTML = body;
+      $('conceptBody').querySelectorAll('[data-gtab]').forEach(b => { b.onclick = () => { tab = b.dataset.gtab; draw(); }; });
       $('conceptBody').querySelectorAll('[data-atok]').forEach(b => { b.onclick = () => { sel = Number(b.dataset.atok); draw(); }; });
       $('conceptBody').querySelectorAll('[data-wopt]').forEach(b => { b.onclick = () => { warmPicked = Number(b.dataset.wopt); draw(); }; });
-      const sk = $('primerSkip'); if (sk) sk.onclick = () => finish(false);
-      const bk = $('primerBack'); if (bk) bk.onclick = () => { slide = Math.max(0, slide - 1); draw(); };
-      const nx = $('primerNext'); if (nx) nx.onclick = () => { slide = Math.min(2, slide + 1); draw(); };
-      const go = $('conceptGoBtn'); if (go) go.onclick = () => finish(true);
+      const sb = $('guideSyntaxBtn'); if (sb) sb.onclick = () => { tab = 'concepts'; draw(); };
+      const bp = $('guideBackPb'); if (bp) bp.onclick = () => { tab = 'playbook'; draw(); };
+      const tb = $('guideTourBtn'); if (tb) tb.onclick = () => finish(true, true);
+      const go = $('conceptGoBtn'); if (go) go.onclick = () => finish(true, false);
     };
     draw();
     $('conceptModal').classList.add('open');
   }
 
   function clearSpotlight() {
-    document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
+    if (!activeTour) document.querySelectorAll('.spotlight-target').forEach(el => el.classList.remove('spotlight-target'));
     $('coachmark').hidden = true;
   }
 
   function getCoachStep() {
-    if (!S.coachActive || $('conceptModal').classList.contains('open') || !$('stackCard').hidden) return null;
+    if (!S.coachActive || activeTour || anyModalOpen() || !$('stackCard').hidden) return null;
     const m = S.mission;
     if (S.closed[m]) return null;
     if (S.verified[m] && defenseDone(m)) {
@@ -384,44 +718,17 @@
         ? { sel: '[data-tb="chat"]', title: 'Interview Defense Ready', msg: 'Open TeamChat to answer the 2 quick defense questions.' }
         : null;
     }
-    if (m === 0) {
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 1 of 4 · Open VS Code', msg: 'Click VS Code on the taskbar (or desktop) to open your editor & terminal.' };
-      return null;
-    }
-    if (m === 1) {
-      if (WM.wins.docker.hidden) return { sel: '[data-tb="docker"]', title: 'Step 1 · Open Docker Desktop', msg: 'Open Docker Desktop to read why orderflow-api exited.' };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to edit docker-compose.yml (or click ◫ Snap Pair).' };
-      return null;
-    }
-    if (m === 2) {
-      if (WM.wins.datadog.hidden) return { sel: '[data-tb="datadog"]', title: 'Step 1 · Open Datadog', msg: 'Open Datadog to read the 422 validation errors first.' };
-      if (WM.wins.postman.hidden) return { sel: '[data-tb="postman"]', title: 'Step 2 · Open Postman', msg: 'Open Postman to repair customer.id and customer.email.' };
-      return null;
-    }
-    if (m === 3) {
-      if (WM.wins.supabase.hidden) return { sel: '[data-tb="supabase"]', title: 'Step 1 · Open Supabase Studio', msg: 'Open Supabase Studio to inspect users/subscriptions and run SQL.' };
-      return null;
-    }
-    if (m === 4) {
-      if (WM.wins.github.hidden) return { sel: '[data-tb="github"]', title: 'Step 1 · Open GitHub PR #184', msg: 'Open GitHub to audit the AI diff under Files changed.' };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to strengthen tests/test_cart.py and fix src/cart.py.' };
-      return null;
-    }
-    if (m === 6) {
-      if (WM.wins.postman.hidden) return { sel: '[data-tb="postman"]', title: 'Step 1 · Reproduce in Postman', msg: `Open Postman to test GET /orders/${V.authz.orderId} as ${V.user.name} (user ${V.user.id}).` };
-      if (WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 2 · Open VS Code', msg: 'Open VS Code to add the 403 ownership check in src/orders_get.py.' };
-      return null;
-    }
-    if (m === 7) {
-      if (S.triage.pickedAlert !== 'p1') return { sel: '[data-tb="chat"]', title: 'Step 1 · Triage Alerts', msg: 'Pick the P1 outage in TeamChat first.' };
-      if (WM.wins.terminal.hidden) return { sel: '[data-tb="terminal"]', title: 'Step 2 · Open Terminal', msg: `Open Windows Terminal to inspect git log and run git revert ${V.git.sha}.` };
-      return null;
-    }
+    if (m === 0 && WM.wins.vscode.hidden) return { sel: '[data-tb="vscode"]', title: 'Step 1 of 4 · Open VS Code', msg: 'Click VS Code on the taskbar (or desktop) to open your editor & terminal.' };
+    if (m === 1 && WM.wins.docker.hidden) return { sel: '[data-tb="docker"]', title: 'Step 1 · Open Docker Desktop', msg: 'Open Docker Desktop to read why orderflow-api exited.' };
+    if (m === 2 && WM.wins.datadog.hidden) return { sel: '[data-tb="datadog"]', title: 'Step 1 · Open Datadog', msg: 'Open Datadog to read the 422 validation errors first.' };
+    if (m === 3 && WM.wins.supabase.hidden) return { sel: '[data-tb="supabase"]', title: 'Step 1 · Open Supabase Studio', msg: 'Open Supabase Studio to inspect users/subscriptions and run SQL.' };
+    if (m === 4 && WM.wins.github.hidden) return { sel: '[data-tb="github"]', title: 'Step 1 · Open GitHub PR #184', msg: 'Open Browser -> PR #184 to audit the AI diff under Files changed.' };
     return null;
   }
 
   function updateCoachmark() {
     clearSpotlight();
+    if (activeTour) return;
     const step = getCoachStep();
     if (!step) return;
     const target = document.querySelector(step.sel);
@@ -439,10 +746,10 @@
       const chatWin = WM.wins.chat;
       const anchorR = chatWin && !chatWin.hidden ? chatWin.getBoundingClientRect() : r;
       left = Math.min(innerWidth - cw - 12, anchorR.right + 12);
-      top = Math.max(44, Math.min(innerHeight - ch - 58, r.top - 10));
+      top = Math.max(74, Math.min(innerHeight - ch - 58, r.top - 10));
     }
     cm.style.left = left + 'px';
-    cm.style.top = Math.max(44, top) + 'px';
+    cm.style.top = Math.max(74, top) + 'px';
   }
 
   function renderStackNodesHtml(activeIdx, nextBrokenIdx) {
@@ -457,35 +764,22 @@
     clearSpotlight();
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · New to Git? Start with the 30s Primer</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team. Your first ticket (<code>#101</code>) is open in TeamChat on the left — run a quick 3-step concept walkthrough or jump straight into VS Code.</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Start 3-Step Primer →</button></div>`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:5px"><div class="row"><span class="avatar" style="background:#2563eb">S</span><div><b>Sam · Day 1 at OrderFlow</b><div class="small muted">Senior Dev · Quick Orientation</div></div></div><button type="button" class="btn sm ghost" id="scDismiss" style="padding:1px 6px">✕</button></div><p style="margin:6px 0 8px;font-size:13px;color:#dbeafe">Welcome to the team! Watch the blue <b>NEXT</b> bar at the top—it always tells you what to do next, and each new app includes a quick 3-step live tour (replayable with <b>?</b>).</p><div class="viz-flow" style="margin-bottom:10px"><span class="viz-node">Team Repo</span><span class="viz-arrow">──clone──▶</span><span class="viz-node act">VS Code</span><span class="viz-arrow">──branch──▶</span><span class="viz-node ok">Ready ✓</span></div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scStartVsc">Skip to VS Code</button><button type="button" class="btn primary sm" id="scPrimerBtn">Open #101 Playbook →</button></div>`;
     sc.querySelector('#scDismiss').onclick = () => { sc.hidden = true; S.seenConcepts[0] = true; saveStorage(); updateCoachmark(); };
-    sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0); };
+    sc.querySelector('#scPrimerBtn').onclick = () => { sc.hidden = true; showConceptPopup(0, 'playbook'); };
     sc.querySelector('#scStartVsc').onclick = () => {
       sc.hidden = true;
       S.seenConcepts[0] = true;
       S.coachActive = true;
       saveStorage();
-      openApp('chat', 'left');
-      openApp('vscode', 'right');
-      setTimeout(() => { const el = $('vscTermIn'); if (el) el.focus(); }, 30);
+      snapMissionPair();
+      setTimeout(() => { const el = $('vscTermIn'); if (el && !activeTour) el.focus(); }, 100);
     };
-  }
-
-  function showMissionBriefingCard(mIdx) {
-    clearSpotlight();
-    const m = MISSIONS[mIdx]; if (!m) return;
-    const sc = $('stackCard');
-    sc.hidden = false;
-    playChime('ping');
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b>${esc(m.requester.name)} · ${m.code} ${esc(m.title)}</b><div class="small muted">${esc(m.requester.role)} · Stage Briefing</div></div></div><button type="button" class="btn sm ghost" id="scBriefX" style="padding:1px 6px">✕</button></div><div class="plain-tip" style="margin:4px 0 7px">${m.concept.analogy}</div><div style="font-size:12.5px;color:#dbeafe;margin-bottom:7px"><b>Objective:</b> ${esc(m.desc)}</div>${m.concept.example ? `<details class="quick-drawer" style="margin-bottom:9px;border-radius:6px;border:1px solid #2b3a50"><summary>Worked example (parallel pattern)</summary><pre style="margin:5px 0 2px;font:11.5px/1.4 var(--mono);color:#bae6fd;white-space:pre-wrap">${esc(m.concept.example)}</pre></details>` : ''}<div class="row" style="justify-content:space-between"><button type="button" class="btn sm" id="scFullPrimer">3-Step Primer</button><button type="button" class="btn primary sm" id="scGotIt">Begin ${m.code} →</button></div>`;
-    const dismiss = () => { sc.hidden = true; S.seenConcepts[mIdx] = true; saveStorage(); updateCoachmark(); };
-    sc.querySelector('#scBriefX').onclick = dismiss;
-    sc.querySelector('#scGotIt').onclick = dismiss;
-    sc.querySelector('#scFullPrimer').onclick = () => { sc.hidden = true; S.seenConcepts[mIdx] = true; saveStorage(); showConceptPopup(mIdx); };
   }
 
   function showTransitionCard(closedIdx) {
     clearSpotlight();
+    endAppTour(false);
     const m = MISSIONS[closedIdx], hasNext = closedIdx < MISSIONS.length - 1;
     const closedTotal = S.closed.filter(Boolean).length;
     const allDone = closedTotal === MISSIONS.length;
@@ -497,20 +791,18 @@
     syncProgressiveDesktop(true);
     const sc = $('stackCard');
     sc.hidden = false;
-    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px"><b style="color:#bbf7d0">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, nextIdx)}<div class="plain-tip" style="margin:6px 0 10px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${hasNext ? `<button type="button" class="btn sm" id="scPeekPrimer">3-Step Primer</button><button type="button" class="btn primary sm" id="scNextBtn">Start ${nextM.code} · ${esc(nextApp ? nextApp.label : nextM.short)} →</button>` : `${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good sm" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button>`}</div>`;
+    sc.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:4px"><b style="color:#bbf7d0">✓ ${m.code} Complete — ${esc(m.title)}</b><button type="button" class="btn sm ghost" id="scClose" style="padding:1px 6px">✕</button></div>${renderStackNodesHtml(closedIdx, nextIdx)}<div class="plain-tip" style="margin:6px 0 10px">${esc(summaryMsg)}</div><div class="row" style="justify-content:flex-end">${hasNext ? `<button type="button" class="btn sm" id="scPeekPrimer">View ${nextM.code} Playbook</button><button type="button" class="btn primary sm" id="scNextBtn">Start ${nextM.code} · ${esc(nextApp ? nextApp.label : nextM.short)} →</button>` : `${!allDone ? '<button type="button" class="btn sm" id="scBoardBtn">Open Sprint Board</button>' : ''}<button type="button" class="btn good sm" id="scDebriefBtn">Open Shift Debrief &amp; Export →</button>`}</div>`;
     sc.querySelector('#scClose').onclick = () => { sc.hidden = true; updateCoachmark(); };
     const pp = sc.querySelector('#scPeekPrimer');
-    if (pp) pp.onclick = () => { sc.hidden = true; switchMission(nextIdx, false); snapMissionPair(); showConceptPopup(nextIdx); };
+    if (pp) pp.onclick = () => { sc.hidden = true; switchMission(nextIdx, false); snapMissionPair(); showConceptPopup(nextIdx, 'playbook'); };
     const nb = sc.querySelector('#scNextBtn');
     if (nb) nb.onclick = () => {
       sc.hidden = true;
       switchMission(nextIdx, false);
       snapMissionPair();
-      if (!S.seenConcepts[nextIdx] && !S.closed[nextIdx]) showMissionBriefingCard(nextIdx);
     };
     const bb = sc.querySelector('#scBoardBtn');
     if (bb) bb.onclick = () => { sc.hidden = true; openApp('board'); };
     const db = sc.querySelector('#scDebriefBtn');
     if (db) db.onclick = () => { sc.hidden = true; renderDebrief(); $('debriefModal').classList.add('open'); };
   }
-

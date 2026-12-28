@@ -14,6 +14,7 @@
     </div>
   </header>
   <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="14" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+  <div id="missionBar" class="mission-bar" aria-live="polite"></div>
 
   <!-- Windows-like Desktop -->
   <main id="desktop" aria-label="OrderFlow simulated Windows desktop">
@@ -55,6 +56,9 @@
 
 <!-- Anchored Spotlight Coachmark -->
 <aside id="coachmark" hidden aria-label="Guided step coachmark"></aside>
+
+<!-- First-Time Interactive App Tour Popover -->
+<aside id="tourPop" class="tour-pop" hidden aria-label="Interactive app tour"></aside>
 
 <!-- Non-Blocking Live Desktop Welcome / Stack Chain Transition Card -->
 <aside id="stackCard" hidden aria-label="OrderFlow live stack notification"></aside>

@@ -16,6 +16,7 @@
       hintsShown: MISSIONS.map(() => 0),
       seenConcepts: {},
       seenLogs: { docker: false, datadog: false, perf: false },
+      touredApps: {},
       coachActive: true,
       clarifyChoice: {},
       oncallSolved: 0,
@@ -102,6 +103,7 @@
           if (Array.isArray(d.verified)) S.verified = MISSIONS.map((_, i) => d.verified[i] === true);
           if (Array.isArray(d.defenseAns)) S.defenseAns = MISSIONS.map((_, i) => (d.defenseAns[i] && typeof d.defenseAns[i] === 'object') ? d.defenseAns[i] : {});
           if (d.seenLogs && typeof d.seenLogs === 'object') Object.assign(S.seenLogs, { docker: !!d.seenLogs.docker, datadog: !!d.seenLogs.datadog, perf: !!d.seenLogs.perf });
+          if (d.touredApps && typeof d.touredApps === 'object') S.touredApps = { ...d.touredApps };
           if (d.docker && typeof d.docker === 'object') Object.assign(S.docker, { status: String(d.docker.status || S.docker.status), port: String(d.docker.port || S.docker.port), health: String(d.docker.health || S.docker.health), logs: String(d.docker.logs || S.docker.logs) });
           if (d.sqlState && typeof d.sqlState === 'object') {
             S.sql.foundMaya = !!d.sqlState.foundMaya;
@@ -167,7 +169,7 @@
     try {
       localStorage.setItem(STORAGE_V2, JSON.stringify({
         version: 2, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode,
-        closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs,
+        closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
         docker: { status: S.docker.status, port: S.docker.port, health: S.docker.health, logs: S.docker.logs },
         sqlState: { foundMaya: S.sql.foundMaya, unlocked: S.sql.unlocked },
         authz: { reproSeen: S.authz.reproSeen, mayaBlocked: S.authz.mayaBlocked, leoAllowed: S.authz.leoAllowed },

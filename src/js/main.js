@@ -62,7 +62,7 @@
       { cat: 'Display', title: 'Decrease Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.max(0, ord.indexOf(PREFS.codeSize) - 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } }
     ];
     const apps = APPS.map(a => ({ cat: 'App', title: `Open ${a.label} (${a.title})`, run: () => openApp(a.key) }));
-    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); if (i > 0 && !S.seenConcepts[i] && !S.closed[i]) showMissionBriefingCard(i); } }));
+    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.short} — ${m.title}`, kw: m.desc, run: () => { switchMission(i, false); snapMissionPair(); } }));
     return [...acts, ...apps, ...tix];
   }
 
@@ -149,6 +149,7 @@
       playKeyClick();
     }
     if (e.key !== 'Escape') return;
+    if (activeTour) { endAppTour(true); return; }
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
@@ -164,7 +165,7 @@
 
   const updateClock = () => { $('tbClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · SIM'; };
   updateClock(); setInterval(updateClock, 30000);
-  addEventListener('resize', () => { clampAllWindows(); updateCoachmark(); });
+  addEventListener('resize', () => { clampAllWindows(); if (activeTour) renderAppTourStep(); else updateCoachmark(); });
 
   applyDisplayPrefs();
   buildDesktopShell();
