@@ -27,6 +27,7 @@ The simulator includes **14 connected tickets** across three stages:
 - **9 Desktop Apps:** TeamChat, Sprint Board (Kanban), VS Code (with repo-wide search and autocomplete terminal), Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal — plus an optional 3D desk view.
 - **Interview & Practice Suite:** Procedural Endless On-Call queue, side-by-side AI code evaluation drills, line-level Bug Hunts, operational step ordering, and an exportable Markdown readiness report.
 - **Per-Shift Randomization:** Resetting to a new variant shift (`Shift #2`, `Shift #3`, ...) generates fresh ports, environment variables, customer IDs/emails, ZIP codes, commit SHAs, and payment keys that stay consistent across reloads until your next reset.
+- **Ergonomics & Modular Audio:** Resizable windows with per-window responsive layouts, independent UI/code font scaling and wide line spacing (`⚙`), `Ctrl+K` quick command palette, and modular Web Audio feedback (chimes, soft keystroke taps, and an optional quiet focus hum).
 
 ## Project Structure
 

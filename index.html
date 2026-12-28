@@ -32,10 +32,15 @@
   --warn-text:#fde68a;
   --mono:Consolas,"Cascadia Code","SFMono-Regular",Menlo,monospace;
   --sans:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --ui-size:14px;
+  --ui-lh:1.45;
+  --ui-ls:0px;
+  --code-size:13px;
+  --code-lh:20px;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans);overflow:hidden;user-select:none}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:var(--ui-size)/var(--ui-lh) var(--sans);letter-spacing:var(--ui-ls);overflow:hidden;user-select:none}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.42;cursor:not-allowed}
@@ -83,7 +88,8 @@ pre,textarea,input,.selectable{user-select:text}
 #os{display:flex;flex-direction:column;height:100vh;width:100vw;overflow:hidden}
 .ribbon{height:38px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:#0b1322eb;border-bottom:1px solid #24344d;font-size:12.5px;z-index:300}
 .ribbon-brand{font-weight:800;letter-spacing:.08em;color:#93c5fd;white-space:nowrap}
-.step-pills{display:flex;align-items:center;gap:5px;overflow-x:auto;padding:2px 0}
+.step-pills{display:flex;align-items:center;gap:5px;overflow-x:auto;padding:2px 0;scrollbar-width:none}
+.step-pills::-webkit-scrollbar{display:none}
 .step-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;background:#131f33;color:#94a3b8;border:1px solid #263750;white-space:nowrap}
 .step-pill.done{background:var(--good-bg);color:var(--good-text);border-color:#166534}
 .step-pill.now{background:#17325c;color:#fff;border-color:#60a5fa;font-weight:600}
@@ -118,10 +124,11 @@ pre,textarea,input,.selectable{user-select:text}
 .win{
   position:absolute;display:flex;flex-direction:column;overflow:hidden;
   background:var(--win-bg);border:1px solid var(--win-border);border-radius:10px;
-  box-shadow:0 18px 50px #0009;min-width:300px;min-height:220px;
+  box-shadow:0 18px 50px #0009;min-width:300px;min-height:220px;transition:box-shadow .18s,border-color .18s
 }
 .win[hidden]{display:none!important}
 .win.focused{border-color:var(--win-focus);box-shadow:0 22px 60px #000c}
+.win.flash-ok{border-color:#22c55e!important;box-shadow:0 0 0 2px #22c55e66,0 20px 56px #000c!important}
 .win.maximized{left:4px!important;top:4px!important;width:calc(100% - 8px)!important;height:calc(100% - 8px)!important;border-radius:6px}
 .win.snap-left{left:8px!important;top:8px!important;width:calc(50% - 12px)!important;height:calc(100% - 16px)!important}
 .win.snap-right{left:calc(50% + 4px)!important;top:8px!important;width:calc(50% - 12px)!important;height:calc(100% - 16px)!important}
@@ -132,7 +139,14 @@ pre,textarea,input,.selectable{user-select:text}
 .win-ctrls button{border:0;background:transparent;color:#cbd5e1;width:36px;height:100%;font-size:13px;display:grid;place-items:center}
 .win-ctrls button:hover{background:#ffffff18;color:#fff}
 .win-ctrls button[data-wact="close"]:hover{background:#c42b1c;color:#fff}
-.win-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.win-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;container-type:inline-size;container-name:winbody}
+.win-rz{position:absolute;z-index:8;background:transparent}
+.win-rz-e{top:36px;right:0;width:6px;bottom:12px;cursor:ew-resize}
+.win-rz-s{left:12px;right:12px;bottom:0;height:6px;cursor:ns-resize}
+.win-rz-se{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize}
+.win-rz-se::after{content:"";position:absolute;right:3px;bottom:3px;width:6px;height:6px;border-right:2px solid #ffffff30;border-bottom:2px solid #ffffff30;border-radius:1px}
+.win-rz-se:hover::after{border-color:#60a5fa}
+.win.maximized .win-rz{display:none}
 
 /* Windows 11 Fluent Acrylic Taskbar */
 .taskbar{
@@ -189,14 +203,14 @@ pre,textarea,input,.selectable{user-select:text}
 .vsc-crumbs{padding:3px 12px;font:11.5px var(--mono);color:#8f8f8f;background:#1f1f1f;border-bottom:1px solid #2b2b2b;flex:none}
 .vsc-editor{flex:1;min-height:130px;display:flex;flex-direction:column;overflow:hidden}
 .code-wrap{position:relative;display:flex;flex:1;min-height:130px;background:#1f1f1f;overflow:auto}
-.code-gutter{width:38px;flex:none;background:#1f1f1f;color:#6e7681;text-align:right;padding:10px 7px 10px 0;font:13px/20px var(--mono);user-select:none;border-right:1px solid #2b2b2b}
+.code-gutter{width:40px;flex:none;background:#1f1f1f;color:#6e7681;text-align:right;padding:10px 7px 10px 0;font:var(--code-size)/var(--code-lh) var(--mono);user-select:none;border-right:1px solid #2b2b2b}
 .code-gutter pre{margin:0;font:inherit}
 .code-area{position:relative;flex:1;min-width:0}
-.code-area pre.hl{position:absolute;inset:0;margin:0;padding:10px 12px;font:13px/20px var(--mono);color:#d4d4d4;white-space:pre;pointer-events:none;overflow:hidden}
+.code-area pre.hl{position:absolute;inset:0;margin:0;padding:10px 12px;font:var(--code-size)/var(--code-lh) var(--mono);color:#d4d4d4;white-space:pre;pointer-events:none;overflow:hidden}
 .code-area pre.hl code{background:none;padding:0;color:inherit;font:inherit;display:block}
-.code-area textarea.code-input{position:relative;z-index:1;display:block;width:100%;height:100%;min-height:145px;margin:0;padding:10px 12px;border:0;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;font:13px/20px var(--mono);white-space:pre;resize:none;outline:0;tab-size:4}
+.code-area textarea.code-input{position:relative;z-index:1;display:block;width:100%;height:100%;min-height:145px;margin:0;padding:10px 12px;border:0;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;font:var(--code-size)/var(--code-lh) var(--mono);white-space:pre;resize:none;outline:0;tab-size:4}
 .code-area textarea.code-input::selection{background:#264f78}
-.code-area pre.ro{margin:0;padding:10px 12px;font:13px/20px var(--mono);color:#d4d4d4;white-space:pre;overflow:auto}
+.code-area pre.ro{margin:0;padding:10px 12px;font:var(--code-size)/var(--code-lh) var(--mono);color:#d4d4d4;white-space:pre;overflow:auto}
 .tok-key{color:#c586c0}.tok-str{color:#ce9178}.tok-num{color:#b5cea8}.tok-cmt{color:#6a9955}
 .vsc-status{height:22px;flex:none;background:#181818;border-top:1px solid #2b2b2b;color:#cccccc;font-size:11.5px;padding:0 10px;display:flex;align-items:center;justify-content:space-between}
 .vsc-status .vsc-branch{background:#0078d4;color:#fff;padding:1px 8px;margin-left:-10px;height:100%;display:inline-flex;align-items:center}
@@ -209,12 +223,12 @@ pre,textarea,input,.selectable{user-select:text}
 .wt-tab{padding:5px 12px;background:#0c0c0c;color:#fff;border-radius:6px 6px 0 0;font-size:12px;display:inline-flex;align-items:center;gap:6px}
 .term-panel{border-top:1px solid #2b2b2b;background:#0c0c0c;display:flex;flex-direction:column;flex:none}
 .term-hdr{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;background:#181818;border-bottom:1px solid #2b2b2b;font-size:11.5px;color:#9ca3af}
-.term-out{margin:0;padding:8px 10px;height:108px;overflow:auto;font:12.5px/1.5 var(--mono);color:#cccccc;white-space:pre-wrap;background:#0c0c0c}
+.term-out{margin:0;padding:8px 10px;height:108px;overflow:auto;font:var(--code-size)/1.55 var(--mono);color:#cccccc;white-space:pre-wrap;background:#0c0c0c}
 .term-in-wrap{display:flex;align-items:center;gap:6px;padding:6px 10px;border-top:1px solid #232323;background:#0c0c0c}
-.term-prompt{font:12.5px var(--mono);color:#38bdf8;white-space:nowrap}
+.term-prompt{font:var(--code-size) var(--mono);color:#38bdf8;white-space:nowrap}
 .ghost-box{position:relative;flex:1;min-width:0;display:flex;align-items:center}
-.ghost-layer{position:absolute;inset:0;font:13px/1.4 var(--mono);color:#525e70;pointer-events:none;white-space:pre;overflow:hidden;display:flex;align-items:center}
-.ghost-in{position:relative;z-index:1;width:100%;background:transparent;border:0;color:#fff;font:13px/1.4 var(--mono);outline:0;padding:2px 0}
+.ghost-layer{position:absolute;inset:0;font:var(--code-size)/1.45 var(--mono);color:#525e70;pointer-events:none;white-space:pre;overflow:hidden;display:flex;align-items:center}
+.ghost-in{position:relative;z-index:1;width:100%;background:transparent;border:0;color:#fff;font:var(--code-size)/1.45 var(--mono);outline:0;padding:2px 0}
 .ghost-box.match .ghost-in{color:#86efac}
 .ghost-box.typo .ghost-in{color:#fda4af}
 .quick-drawer{padding:4px 10px 6px;border-top:1px solid #1f1f1f;background:#141414}
@@ -438,6 +452,37 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
 #deskHud{position:fixed;top:14px;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 10px #000}
 #deskCoach{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(460px,calc(100vw - 32px));padding:15px;background:#0f1b2df2;border:1px solid #3f6690;border-radius:10px;box-shadow:0 16px 48px #000a}
 
+/* Per-Window Responsive Container Queries, Display/Audio Popover, Ctrl+K Palette & Micro-Particles */
+@container winbody (max-width: 560px){
+  .vsc-shell{grid-template-columns:1fr}.vsc-act,.vsc-side{display:none}
+  .dk-shell,.pm-shell,.dd-shell,.sb-shell{grid-template-columns:1fr}
+  .dk-nav,.pm-side,.dd-nav,.sb-side{border-right:0;border-bottom:1px solid #2a3444;max-height:132px}
+  .gh-pr-grid{grid-template-columns:1fr}.gh-meta-side{border-left:0;border-top:1px solid #21262d;padding-left:0;padding-top:8px}
+  .kb-cols{grid-template-columns:1fr}
+}
+#prefsPopover{
+  position:fixed;right:12px;bottom:54px;z-index:660;width:min(330px,calc(100vw - 24px));
+  background:#111a2cf9;border:1px solid #3f5778;border-radius:10px;box-shadow:0 20px 56px #000d;padding:12px 14px
+}
+#prefsPopover[hidden]{display:none!important}
+.pref-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #1e2d45;font-size:12.5px}
+.pref-row:last-child{border-bottom:0;padding-bottom:0}
+.seg{display:inline-flex;border:1px solid #334866;border-radius:6px;overflow:hidden;background:#0b1322}
+.seg button{border:0;background:transparent;color:#94a3b8;padding:3px 8px;font-size:11.5px;font-weight:600}
+.seg button.on{background:#2563eb;color:#fff}
+.vol-range{width:110px;accent-color:#38bdf8;cursor:pointer}
+#cmdPaletteBg{position:fixed;inset:0;z-index:860;background:#030710aa;display:none;align-items:flex-start;justify-content:center;padding-top:11vh}
+#cmdPaletteBg.open{display:flex}
+#cmdPalette{width:min(540px,94vw);background:#111a2bf8;border:1px solid #476894;border-radius:11px;box-shadow:0 26px 72px #000e;overflow:hidden}
+#cmdIn{width:100%;padding:12px 14px;border:0;border-bottom:1px solid #283c59;background:#0b1322;color:#fff;font-size:14px;outline:0}
+#cmdList{max-height:330px;overflow:auto;padding:6px}
+.cmd-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;border-radius:6px;background:transparent;color:#d6e0ee;padding:8px 10px;text-align:left;font-size:13px}
+.cmd-item:hover,.cmd-item.sel{background:#1d3b66;color:#fff}
+.cmd-cat{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#7dd3fc;font-weight:700}
+.spark{position:fixed;width:6px;height:6px;border-radius:2px;pointer-events:none;z-index:960;animation:sparkFly .75s ease-out forwards}
+@keyframes sparkFly{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--tx),var(--ty)) scale(.2);opacity:0}}
+@media(prefers-reduced-motion:reduce){.spark,.spotlight-target{animation:none!important}}
+
 @media(max-width:1420px){
   .tb-center .tb-btn .tb-lbl{display:none}
 }
@@ -460,6 +505,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     <div class="ribbon-right">
       <span class="small muted">Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b></span>
       <span class="small muted">Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
+      <button type="button" class="btn sm ghost" id="cmdBtn" title="Quick Command Palette (Ctrl+K)">⌘K</button>
       <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/14</b></button>
       <button type="button" class="btn sm" id="snapPairBtn" title="Open and snap this ticket's apps side-by-side">◫ Snap Pair</button>
       <button type="button" class="btn sm" id="conceptBtn" title="Show 10-second concept card & spotlight">Guide</button>
@@ -476,6 +522,17 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
   <!-- Start Menu / Ticket Switcher -->
   <section id="startMenu" hidden aria-label="Start menu and ticket queue"></section>
 
+  <!-- Display & Audio Preferences Popover -->
+  <section id="prefsPopover" hidden aria-label="Display, font size, and audio settings"></section>
+
+  <!-- Ctrl+K Quick Command Palette -->
+  <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
+    <div id="cmdPalette">
+      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#114), or action... (↑/↓ Enter · Esc)">
+      <div id="cmdList"></div>
+    </div>
+  </div>
+
   <!-- Windows 11-Style Bottom Taskbar -->
   <footer class="taskbar" aria-label="Workstation taskbar">
     <div class="tb-left">
@@ -487,7 +544,8 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
       <button type="button" class="btn sm ghost" id="runbookBtn" title="OrderFlow Team Runbook">Runbook</button>
       <button type="button" class="btn sm ghost" id="drillsBtn" title="Endless On-Call Queue, Outlier/DA AI Eval Arena, Bug Hunt &amp; Drills">Interview</button>
       <button type="button" class="btn sm ghost" id="deskBtn" title="Optional 3D Office Desk View">Desk 3D</button>
-      <button type="button" class="btn sm ghost" id="soundBtn" aria-pressed="true" title="Toggle click sound">🔊</button>
+      <button type="button" class="btn sm ghost" id="soundBtn" aria-pressed="true" title="Mute / unmute all sounds">🔊</button>
+      <button type="button" class="btn sm ghost" id="prefsBtn" aria-expanded="false" title="Display, Font Size & Audio Settings">⚙</button>
       <button type="button" class="btn sm ghost" id="newShiftBtn" title="Reset local shift progress">Reset</button>
       <div class="tb-clock" id="tbClock">11:40 · SIM</div>
     </div>
@@ -1519,39 +1577,152 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
    * ========================================================================= */
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  let soundOn = true, audioCtx = null, toastTimer = null;
-  try { soundOn = localStorage.getItem(SOUND_KEY) !== 'off'; } catch (_) {}
+  const PREFS_KEY = 'orderflow-prefs-v1';
+  let PREFS = { uiSize: 'md', codeSize: 'md', wideLines: false, volume: 0.55, sfx: true, keys: true, ambient: false };
+  try {
+    const legacyOff = localStorage.getItem(SOUND_KEY) === 'off';
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
+    if (p && typeof p === 'object') Object.assign(PREFS, p);
+    else if (legacyOff) PREFS.sfx = false;
+  } catch (_) {}
+  let soundOn = PREFS.sfx, audioCtx = null, toastTimer = null, lastKeySfx = 0, ambientNode = null, ambientGain = null, noiseBuf = null;
 
-  function tick() {
-    if (!soundOn) return;
+  function savePrefs() {
+    soundOn = PREFS.sfx;
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(PREFS)); localStorage.setItem(SOUND_KEY, PREFS.sfx ? 'on' : 'off'); } catch (_) {}
+  }
+
+  function applyDisplayPrefs() {
+    const r = document.documentElement.style;
+    const uiMap = { sm: '13px', md: '14px', lg: '15.5px' };
+    const codeMap = { sm: ['12px', '18px'], md: ['13px', '20px'], lg: ['15px', '23px'], xl: ['17px', '26px'] };
+    const [cs, clh] = codeMap[PREFS.codeSize] || codeMap.md;
+    r.setProperty('--ui-size', uiMap[PREFS.uiSize] || '14px');
+    r.setProperty('--code-size', cs);
+    r.setProperty('--code-lh', PREFS.wideLines ? (parseInt(clh, 10) + 4) + 'px' : clh);
+    r.setProperty('--ui-lh', PREFS.wideLines ? '1.65' : '1.45');
+    r.setProperty('--ui-ls', PREFS.wideLines ? '0.015em' : '0px');
+  }
+
+  function ensureAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (!noiseBuf) {
+      noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+      const ch = noiseBuf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < ch.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.04 * w) / 1.04; ch[i] = last * 3.2; }
+    }
+    return audioCtx;
+  }
+
+  function masterVol(scale) { return Math.max(0.0001, Math.min(0.22, PREFS.volume * scale)); }
+
+  function syncAmbientHum() {
     try {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(700, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.02);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.038);
-      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.042);
+      if (!PREFS.sfx || !PREFS.ambient || PREFS.volume <= 0.01) {
+        if (ambientGain && audioCtx) { ambientGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08); }
+        if (ambientNode) { const n = ambientNode; ambientNode = null; setTimeout(() => { try { n.stop(); } catch (_) {} }, 250); }
+        return;
+      }
+      const ctx = ensureAudio(); if (!ctx || ambientNode) return;
+      const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 340;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.setTargetAtTime(masterVol(0.045), ctx.currentTime, 0.25);
+      src.connect(flt); flt.connect(g); g.connect(ctx.destination); src.start();
+      ambientNode = src; ambientGain = g;
     } catch (_) {}
   }
 
-  function playChime(kind) {
-    if (!soundOn) return;
+  function tick() {
+    if (!PREFS.sfx || PREFS.volume <= 0.01) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      const t = audioCtx.currentTime;
-      const seq = kind === 'good' ? [[523.25, 0, 0.09], [659.25, 0.08, 0.14]] : kind === 'bad' ? [[220, 0, 0.12], [175, 0.1, 0.14]] : [[587.33, 0, 0.07], [880, 0.06, 0.1]];
-      seq.forEach(([freq, off, dur]) => {
-        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-        o.type = kind === 'bad' ? 'triangle' : 'sine';
-        o.frequency.setValueAtTime(freq, t + off);
+      const ctx = ensureAudio(); if (!ctx) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(620, t); o.frequency.exponentialRampToValueAtTime(310, t + 0.018);
+      flt.type = 'lowpass'; flt.frequency.value = 1400;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(masterVol(0.032), t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.026);
+      o.connect(flt); flt.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.03);
+    } catch (_) {}
+  }
+
+  function playKeyClick() {
+    if (!PREFS.sfx || !PREFS.keys || PREFS.volume <= 0.01) return;
+    const now = performance.now(); if (now - lastKeySfx < 44) return;
+    lastKeySfx = now;
+    try {
+      const ctx = ensureAudio(); if (!ctx || !noiseBuf) return;
+      const t = ctx.currentTime, src = ctx.createBufferSource(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = noiseBuf;
+      flt.type = 'bandpass'; flt.frequency.value = 1850 + Math.random() * 450; flt.Q.value = 2.2;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(masterVol(0.028), t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+      src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      src.start(t, Math.random() * 1.2, 0.022);
+    } catch (_) {}
+  }
+
+  function playWindowSfx(kind) {
+    if (!PREFS.sfx || PREFS.volume <= 0.01) return;
+    try {
+      const ctx = ensureAudio(); if (!ctx) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(kind === 'snap' ? 280 : 220, t);
+      o.frequency.exponentialRampToValueAtTime(kind === 'snap' ? 420 : 340, t + 0.055);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(masterVol(0.024), t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.062);
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.068);
+    } catch (_) {}
+  }
+
+  function flashFocusedWin() {
+    const w = WM.wins[WM.focused]; if (!w || w.hidden) return;
+    w.classList.remove('flash-ok'); void w.offsetWidth; w.classList.add('flash-ok');
+    setTimeout(() => w.classList.remove('flash-ok'), 700);
+  }
+
+  function burstConfetti(anchorEl) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const r = (anchorEl || $('shiftCount')).getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const cols = ['#38bdf8', '#22c55e', '#fbbf24', '#a78bfa', '#60a5fa'];
+    for (let i = 0; i < 12; i++) {
+      const d = document.createElement('span'); d.className = 'spark';
+      const ang = (Math.PI * 2 * i) / 12 + (Math.random() * 0.35 - 0.17);
+      const dist = 28 + Math.random() * 34;
+      d.style.left = cx + 'px'; d.style.top = cy + 'px';
+      d.style.background = cols[i % cols.length];
+      d.style.setProperty('--tx', Math.round(Math.cos(ang) * dist) + 'px');
+      d.style.setProperty('--ty', Math.round(Math.sin(ang) * dist + 14) + 'px');
+      document.body.append(d);
+      setTimeout(() => d.remove(), 780);
+    }
+  }
+
+  function playChime(kind) {
+    if (kind === 'good') flashFocusedWin();
+    if (kind === 'close') { flashFocusedWin(); burstConfetti($('debriefBtn')); }
+    if (!PREFS.sfx || PREFS.volume <= 0.01) return;
+    try {
+      const ctx = ensureAudio(); if (!ctx) return;
+      const t = ctx.currentTime;
+      const seq = kind === 'close'
+        ? [[523.25, 0, 0.11, 'sine'], [659.25, 0.075, 0.12, 'sine'], [783.99, 0.15, 0.14, 'sine'], [1046.5, 0.23, 0.22, 'sine']]
+        : kind === 'good'
+          ? [[523.25, 0, 0.10, 'sine'], [659.25, 0.07, 0.12, 'sine'], [783.99, 0.14, 0.18, 'sine']]
+          : kind === 'bad'
+            ? [[165, 0, 0.09, 'triangle'], [122, 0.075, 0.12, 'triangle']]
+            : [[659.25, 0, 0.07, 'sine'], [880, 0.065, 0.11, 'sine']];
+      seq.forEach(([freq, off, dur, type]) => {
+        const o = ctx.createOscillator(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, t + off);
+        flt.type = 'lowpass'; flt.frequency.value = kind === 'bad' ? 520 : 2800;
         g.gain.setValueAtTime(0.0001, t + off);
-        g.gain.exponentialRampToValueAtTime(0.032, t + off + 0.01);
+        g.gain.exponentialRampToValueAtTime(masterVol(kind === 'bad' ? 0.048 : 0.052), t + off + 0.01);
         g.gain.exponentialRampToValueAtTime(0.0001, t + off + dur);
-        o.connect(g); g.connect(audioCtx.destination);
-        o.start(t + off); o.stop(t + off + dur + 0.01);
+        o.connect(flt); flt.connect(g); g.connect(ctx.destination);
+        o.start(t + off); o.stop(t + off + dur + 0.015);
       });
     } catch (_) {}
   }
@@ -2124,11 +2295,36 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
       win.className = 'win'; win.id = 'win-' + app.key; win.hidden = true;
       win.setAttribute('aria-label', app.title);
       Object.assign(win.style, layouts[app.key]);
-      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div>`;
+      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
       host.append(win);
       WM.wins[app.key] = win;
 
       win.addEventListener('pointerdown', () => focusApp(app.key));
+      win.querySelectorAll('.win-rz').forEach(hdl => {
+        hdl.addEventListener('pointerdown', e => {
+          if (e.button !== 0 || win.classList.contains('maximized')) return;
+          e.stopPropagation();
+          const dir = hdl.dataset.rz, deskR = $('desktop').getBoundingClientRect(), r = win.getBoundingClientRect();
+          const startX = e.clientX, startY = e.clientY, startW = r.width, startH = r.height;
+          const offL = r.left - deskR.left, offT = r.top - deskR.top;
+          win.classList.remove('snap-left', 'snap-right');
+          win.style.left = offL + 'px'; win.style.top = offT + 'px';
+          win.style.width = startW + 'px'; win.style.height = startH + 'px';
+          hdl.setPointerCapture(e.pointerId);
+          const mv = ev => {
+            if (dir === 'e' || dir === 'se') {
+              const nw = Math.max(300, Math.min(deskR.width - offL - 4, startW + (ev.clientX - startX)));
+              win.style.width = nw + 'px';
+            }
+            if (dir === 's' || dir === 'se') {
+              const nh = Math.max(220, Math.min(deskR.height - offT - 4, startH + (ev.clientY - startY)));
+              win.style.height = nh + 'px';
+            }
+          };
+          const up = () => { hdl.removeEventListener('pointermove', mv); hdl.removeEventListener('pointerup', up); hdl.removeEventListener('pointercancel', up); };
+          hdl.addEventListener('pointermove', mv); hdl.addEventListener('pointerup', up); hdl.addEventListener('pointercancel', up);
+        });
+      });
       const bar = win.querySelector('.win-bar');
       bar.addEventListener('dblclick', e => { if (!e.target.closest('button')) { win.classList.remove('snap-left', 'snap-right'); win.classList.toggle('maximized'); } });
       bar.addEventListener('pointerdown', e => {
@@ -2218,12 +2414,15 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
 
   function openApp(key, snap) {
     const w = WM.wins[key]; if (!w) return;
+    const wasHidden = w.hidden;
     manualUnlocked.add(key);
     w.hidden = false;
     if (snap === 'left') { w.classList.remove('maximized', 'snap-right'); w.classList.add('snap-left'); }
     else if (snap === 'right') { w.classList.remove('maximized', 'snap-left'); w.classList.add('snap-right'); }
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
+    $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (key !== 'chat' && !$('stackCard').hidden && S.mission === 0 && !S.closed[0]) $('stackCard').hidden = true;
+    if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
     syncProgressiveDesktop(false);
     renderApp(key);
     focusApp(key);
@@ -2823,7 +3022,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     if (cb) cb.onclick = () => {
       if (!ready || closed) return;
       S.closed[S.mission] = true;
-      playChime('good');
+      playChime('close');
       saveStorage(); renderAll();
       showToast(`✓ Ticket ${m.code} closed!`);
       showTransitionCard(S.mission);
@@ -4345,8 +4544,78 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     $('startBtn').setAttribute('aria-expanded', String(!sm.hidden));
     if (!sm.hidden) renderStartMenu();
   };
-  $('desktop').addEventListener('pointerdown', () => { $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); });
-  $('snapPairBtn').onclick = snapMissionPair;
+  function renderPrefsPopover() {
+    const pop = $('prefsPopover');
+    pop.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Display &amp; Audio</b><button type="button" class="btn sm ghost" id="prefClose" style="padding:1px 6px">✕</button></div><div class="pref-row"><span>UI Text Size</span><div class="seg">${[['sm', 'S'], ['md', 'M'], ['lg', 'L']].map(([k, l]) => `<button type="button" class="${PREFS.uiSize === k ? 'on' : ''}" data-pui="${k}">${l}</button>`).join('')}</div></div><div class="pref-row"><span>Code &amp; Terminal</span><div class="seg">${[['sm', '12'], ['md', '13'], ['lg', '15'], ['xl', '17']].map(([k, l]) => `<button type="button" class="${PREFS.codeSize === k ? 'on' : ''}" data-pcode="${k}">${l}px</button>`).join('')}</div></div><div class="pref-row"><span>Wide Line Spacing</span><button type="button" class="btn sm" id="prefWide" aria-pressed="${PREFS.wideLines}">${PREFS.wideLines ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Volume (${Math.round(PREFS.volume * 100)}%)</span><input type="range" id="prefVol" class="vol-range" min="0" max="100" step="5" value="${Math.round(PREFS.volume * 100)}"></div><div class="pref-row"><span>UI &amp; Feedback Chimes</span><button type="button" class="btn sm" id="prefSfx" aria-pressed="${PREFS.sfx}">${PREFS.sfx ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Soft Keystroke Taps</span><button type="button" class="btn sm" id="prefKeys" aria-pressed="${PREFS.keys}">${PREFS.keys ? 'On' : 'Off'}</button></div><div class="pref-row"><span>Quiet Focus Hum</span><button type="button" class="btn sm" id="prefAmb" aria-pressed="${PREFS.ambient}">${PREFS.ambient ? 'On' : 'Off'}</button></div><div class="row" style="justify-content:space-between;margin-top:8px"><button type="button" class="btn sm" id="prefTestBtn">Test Chime</button><span class="small muted">Ctrl+K for Quick Palette</span></div>`;
+    pop.querySelector('#prefClose').onclick = () => { pop.hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); };
+    pop.querySelectorAll('[data-pui]').forEach(b => { b.onclick = () => { PREFS.uiSize = b.dataset.pui; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); }; });
+    pop.querySelectorAll('[data-pcode]').forEach(b => { b.onclick = () => { PREFS.codeSize = b.dataset.pcode; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); }; });
+    pop.querySelector('#prefWide').onclick = () => { PREFS.wideLines = !PREFS.wideLines; savePrefs(); applyDisplayPrefs(); renderPrefsPopover(); };
+    pop.querySelector('#prefVol').oninput = e => { PREFS.volume = Number(e.target.value) / 100; savePrefs(); syncAmbientHum(); pop.querySelector('.pref-row:nth-of-type(4) span').textContent = `Volume (${e.target.value}%)`; };
+    pop.querySelector('#prefSfx').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); renderPrefsPopover(); };
+    pop.querySelector('#prefKeys').onclick = () => { PREFS.keys = !PREFS.keys; savePrefs(); renderPrefsPopover(); };
+    pop.querySelector('#prefAmb').onclick = () => { PREFS.ambient = !PREFS.ambient; savePrefs(); syncAmbientHum(); renderPrefsPopover(); };
+    pop.querySelector('#prefTestBtn').onclick = () => playChime('good');
+  }
+
+  let cmdSel = 0, cmdItems = [];
+  function getCommandEntries() {
+    const acts = [
+      { cat: 'Action', title: 'Snap Mission App Pair Side-by-Side', run: snapMissionPair },
+      { cat: 'Action', title: 'Open Interview & Outlier AI Eval Arena', run: () => { renderDrills(); $('drillsModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Open Shift Debrief & Readiness Report', run: () => { renderDebrief(); $('debriefModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Open Engineering Runbook', run: () => { renderRunbook(); $('runbookModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Display, Font Size & Audio Settings', run: () => { $('prefsPopover').hidden = false; $('prefsBtn').setAttribute('aria-expanded', 'true'); renderPrefsPopover(); } },
+      { cat: 'Action', title: 'Toggle Focus Mode', run: () => { S.focusMode = !S.focusMode; saveStorage(); renderRibbon(); } },
+      { cat: 'Action', title: 'Start New Randomized Shift / Reset', run: openResetModal },
+      { cat: 'Display', title: 'Increase Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.min(3, ord.indexOf(PREFS.codeSize) + 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } },
+      { cat: 'Display', title: 'Decrease Code Font Size', run: () => { const ord = ['sm', 'md', 'lg', 'xl']; PREFS.codeSize = ord[Math.max(0, ord.indexOf(PREFS.codeSize) - 1)]; savePrefs(); applyDisplayPrefs(); showToast('Code font: ' + PREFS.codeSize.toUpperCase()); } }
+    ];
+    const apps = APPS.map(a => ({ cat: 'App', title: `Open ${a.label} (${a.title})`, run: () => openApp(a.key) }));
+    const tix = MISSIONS.map((m, i) => ({ cat: S.closed[i] ? 'Ticket ✓' : 'Ticket', title: `${m.code} · ${m.title}`, run: () => { switchMission(i, false); snapMissionPair(); if (i > 0 && !S.seenConcepts[i] && !S.closed[i]) showMissionBriefingCard(i); } }));
+    return [...acts, ...apps, ...tix];
+  }
+
+  function renderCmdList() {
+    const q = ($('cmdIn').value || '').trim().toLowerCase();
+    cmdItems = getCommandEntries().filter(x => !q || (x.title + ' ' + x.cat).toLowerCase().includes(q)).slice(0, 12);
+    cmdSel = Math.max(0, Math.min(cmdItems.length - 1, cmdSel));
+    $('cmdList').innerHTML = cmdItems.length
+      ? cmdItems.map((x, i) => `<button type="button" class="cmd-item ${i === cmdSel ? 'sel' : ''}" data-ci="${i}"><span>${esc(x.title)}</span><span class="cmd-cat">${esc(x.cat)}</span></button>`).join('')
+      : '<div class="small muted" style="padding:10px">No matching commands.</div>';
+    $('cmdList').querySelectorAll('[data-ci]').forEach(b => {
+      b.onclick = () => { const it = cmdItems[Number(b.dataset.ci)]; closeCmdPalette(); if (it) it.run(); };
+    });
+  }
+
+  function openCmdPalette() {
+    $('startMenu').hidden = true; $('prefsPopover').hidden = true;
+    $('cmdPaletteBg').classList.add('open');
+    $('cmdIn').value = ''; cmdSel = 0; renderCmdList();
+    setTimeout(() => $('cmdIn').focus(), 10);
+  }
+  function closeCmdPalette() { $('cmdPaletteBg').classList.remove('open'); }
+
+  $('cmdBtn').onclick = openCmdPalette;
+  $('cmdPaletteBg').addEventListener('pointerdown', e => { if (e.target === $('cmdPaletteBg')) closeCmdPalette(); });
+  $('cmdIn').addEventListener('input', () => { cmdSel = 0; renderCmdList(); });
+  $('cmdIn').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdSel = (cmdSel + 1) % Math.max(1, cmdItems.length); renderCmdList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cmdSel = (cmdSel - 1 + Math.max(1, cmdItems.length)) % Math.max(1, cmdItems.length); renderCmdList(); }
+    else if (e.key === 'Enter' && cmdItems[cmdSel]) { e.preventDefault(); const it = cmdItems[cmdSel]; closeCmdPalette(); it.run(); }
+  });
+
+  $('prefsBtn').onclick = () => {
+    const pop = $('prefsPopover'); pop.hidden = !pop.hidden;
+    $('prefsBtn').setAttribute('aria-expanded', String(!pop.hidden));
+    if (!pop.hidden) { $('startMenu').hidden = true; renderPrefsPopover(); }
+  };
+
+  $('desktop').addEventListener('pointerdown', () => {
+    $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
+    $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
+  });
+  $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
   $('conceptBtn').onclick = () => showConceptPopup(S.mission);
   $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); updateCoachmark(); };
   $('closeTransBtn').onclick = () => $('transitionModal').classList.remove('open');
@@ -4360,7 +4629,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
   $('deskBtn').onclick = openDeskView;
   $('deskReturnBtn').onclick = () => { deskRunning = false; $('deskOverlay').classList.remove('open'); };
   $('deskDismissBtn').onclick = () => { $('deskCoach').hidden = true; };
-  $('soundBtn').onclick = () => { soundOn = !soundOn; try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off'); } catch (_) {} renderRibbon(); };
+  $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
   function resetToShift(nextSeed) {
     try {
       [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
@@ -4382,7 +4651,18 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
   $('newShiftBtn').onclick = openResetModal;
 
   document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if ($('cmdPaletteBg').classList.contains('open')) closeCmdPalette();
+      else openCmdPalette();
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+      playKeyClick();
+    }
     if (e.key !== 'Escape') return;
+    if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
+    if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; updateCoachmark(); return; }
     for (const id of ['conceptModal', 'transitionModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
       if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
@@ -4391,7 +4671,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     if (!$('startMenu').hidden) { $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); }
   });
   document.addEventListener('click', e => {
-    if (!soundOn || e.target.id === 'soundBtn') return;
+    if (!PREFS.sfx || e.target.id === 'soundBtn') return;
     const t = e.target.closest('button,summary'); if (t && !t.disabled) tick();
   }, true);
 
@@ -4399,6 +4679,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
   updateClock(); setInterval(updateClock, 30000);
   addEventListener('resize', updateCoachmark);
 
+  applyDisplayPrefs();
   buildDesktopShell();
   loadStorage();
   openApp('chat');
