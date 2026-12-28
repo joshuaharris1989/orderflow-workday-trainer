@@ -20,6 +20,7 @@
   --mono:Consolas,"Cascadia Code","SFMono-Regular",Menlo,monospace;
   --sans:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
   --ui-size:14px;
+  --ui-scale:1;
   --ui-lh:1.45;
   --ui-ls:0px;
   --code-size:13px;
@@ -37,7 +38,7 @@ code{background:#0b1524;padding:1px 5px;border-radius:4px;color:#93e5ff;font-siz
 pre,textarea,input,.selectable{user-select:text}
 
 /* Buttons & Badges */
-.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #3c4f6b;border-radius:6px;padding:6px 11px;background:#202b3d;color:var(--text);font-size:13px;font-weight:500;line-height:1.2;transition:background .12s,border-color .12s}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #3c4f6b;border-radius:6px;padding:6px 11px;background:#202b3d;color:var(--text);font-size:calc(13px * var(--ui-scale));font-weight:500;line-height:1.2;transition:background .12s,border-color .12s}
 .btn:hover:not(:disabled){background:#2c3b54;border-color:#5a759e}
 .btn.primary{background:#2563eb;border-color:#3b82f6;color:#fff;font-weight:600}
 .btn.primary:hover:not(:disabled){background:#1d4ed8}
@@ -51,9 +52,9 @@ pre,textarea,input,.selectable{user-select:text}
 .btn.emerald:hover:not(:disabled){background:#34b87d}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
 .btn.ghost:hover:not(:disabled){background:#ffffff14;color:#fff}
-.btn.sm{padding:4px 8px;font-size:12px}
+.btn.sm{padding:4px 8px;font-size:calc(12px * var(--ui-scale))}
 .btn[aria-pressed="true"]{background:#1d3b66;border-color:#60a5fa;color:#dbeafe}
-.badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600;background:#1e2b3e;color:#cbd5e1;border:1px solid #31425b}
+.badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 8px;font-size:calc(11.5px * var(--ui-scale));font-weight:600;background:#1e2b3e;color:#cbd5e1;border:1px solid #31425b}
 .badge.good{background:var(--good-bg);color:var(--good-text);border-color:#166534}
 .badge.bad{background:var(--bad-bg);color:var(--bad-text);border-color:#9f1239}
 .badge.warn{background:var(--warn-bg);color:var(--warn-text);border-color:#92400e}
@@ -62,10 +63,10 @@ pre,textarea,input,.selectable{user-select:text}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#64748b}
 .dot.good{background:var(--good)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
 .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.muted{color:var(--muted)}.small{font-size:12px}
+.muted{color:var(--muted)}.small{font-size:calc(12px * var(--ui-scale))}
 
 /* Feedback blocks (icon + border + tint) */
-.fb{padding:8px 11px;border-radius:6px;border-left:4px solid #64748b;background:#0e1827;color:var(--text);margin:7px 0;font-size:13px;line-height:1.45;user-select:text}
+.fb{padding:8px 11px;border-radius:6px;border-left:4px solid #64748b;background:#0e1827;color:var(--text);margin:7px 0;font-size:calc(13px * var(--ui-scale));line-height:var(--ui-lh);user-select:text}
 .fb:empty{display:none}
 .fb.fb-good{border-left-color:var(--good);background:var(--good-bg);color:var(--good-text)}
 .fb.fb-bad{border-left-color:var(--bad);background:var(--bad-bg);color:var(--bad-text)}
@@ -128,6 +129,7 @@ pre,textarea,input,.selectable{user-select:text}
 .win-ctrls button[data-wact="close"]:hover{background:#c42b1c;color:#fff}
 .win-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;container-type:inline-size;container-name:winbody}
 .win-rz{position:absolute;z-index:8;background:transparent}
+.win-rz-w{top:36px;left:0;width:6px;bottom:12px;cursor:ew-resize}
 .win-rz-e{top:36px;right:0;width:6px;bottom:12px;cursor:ew-resize}
 .win-rz-s{left:12px;right:12px;bottom:0;height:6px;cursor:ns-resize}
 .win-rz-se{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize}
@@ -440,8 +442,14 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
 #deskCoach{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(460px,calc(100vw - 32px));padding:15px;background:#0f1b2df2;border:1px solid #3f6690;border-radius:10px;box-shadow:0 16px 48px #000a}
 
 /* Per-Window Responsive Container Queries, Display/Audio Popover, Ctrl+K Palette & Micro-Particles */
+.vsc-side-tog{display:none;border:0;border-right:1px solid #2b2b2b;background:#181818;color:#93c5fd;padding:6px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.vsc-side-tog:hover{background:#252a33;color:#fff}
 @container winbody (max-width: 560px){
+  .vsc-side-tog{display:inline-flex;align-items:center;gap:4px}
   .vsc-shell{grid-template-columns:1fr}.vsc-act,.vsc-side{display:none}
+  .vsc-shell.force-side{grid-template-columns:40px 170px minmax(0,1fr)}
+  .vsc-shell.force-side .vsc-act{display:flex}
+  .vsc-shell.force-side .vsc-side{display:block}
   .dk-shell,.pm-shell,.dd-shell,.sb-shell{grid-template-columns:1fr}
   .dk-nav,.pm-side,.dd-nav,.sb-side{border-right:0;border-bottom:1px solid #2a3444;max-height:132px}
   .gh-pr-grid{grid-template-columns:1fr}.gh-meta-side{border-left:0;border-top:1px solid #21262d;padding-left:0;padding-top:8px}
@@ -492,7 +500,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     <div class="ribbon-right">
       <span class="small muted">Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b></span>
       <span class="small muted">Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
-      <button type="button" class="btn sm ghost" id="cmdBtn" title="Quick Command Palette (Ctrl+K)">⌘K</button>
+      <button type="button" class="btn sm ghost" id="cmdBtn" title="Quick Command Palette (Ctrl+K)">Ctrl+K</button>
       <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/14</b></button>
       <button type="button" class="btn sm" id="snapPairBtn" title="Open and snap this ticket's apps side-by-side">◫ Snap Pair</button>
       <button type="button" class="btn sm" id="conceptBtn" title="Show 10-second concept card & spotlight">Guide</button>
@@ -1477,6 +1485,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
       pay: { key: V.pay.key, count: 0, reproDup: false, replayOk: false, rateHit: false, lastStatus: 'Not tested yet', lastResp: 'Click Send twice with the same Idempotency-Key to reproduce the duplicate charge.' },
       boardSel: 0,
       vscMode: 'explorer',
+      vscShowSide: false,
       vscSearchQ: '',
       drafts: JSON.parse(JSON.stringify(DEFAULT_DRAFTS)),
       incident: '',
@@ -1581,10 +1590,12 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
 
   function applyDisplayPrefs() {
     const r = document.documentElement.style;
-    const uiMap = { sm: '13px', md: '14px', lg: '15.5px' };
+    const uiMap = { sm: ['13px', '0.92'], md: ['14px', '1'], lg: ['15.5px', '1.12'] };
     const codeMap = { sm: ['12px', '18px'], md: ['13px', '20px'], lg: ['15px', '23px'], xl: ['17px', '26px'] };
+    const [us, usc] = uiMap[PREFS.uiSize] || uiMap.md;
     const [cs, clh] = codeMap[PREFS.codeSize] || codeMap.md;
-    r.setProperty('--ui-size', uiMap[PREFS.uiSize] || '14px');
+    r.setProperty('--ui-size', us);
+    r.setProperty('--ui-scale', usc);
     r.setProperty('--code-size', cs);
     r.setProperty('--code-lh', PREFS.wideLines ? (parseInt(clh, 10) + 4) + 'px' : clh);
     r.setProperty('--ui-lh', PREFS.wideLines ? '1.65' : '1.45');
@@ -1610,10 +1621,14 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     try {
       if (!PREFS.sfx || !PREFS.ambient || PREFS.volume <= 0.01) {
         if (ambientGain && audioCtx) { ambientGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08); }
-        if (ambientNode) { const n = ambientNode; ambientNode = null; setTimeout(() => { try { n.stop(); } catch (_) {} }, 250); }
+        if (ambientNode) { const n = ambientNode; ambientNode = null; ambientGain = null; setTimeout(() => { try { n.stop(); } catch (_) {} }, 250); }
         return;
       }
-      const ctx = ensureAudio(); if (!ctx || ambientNode) return;
+      const ctx = ensureAudio(); if (!ctx) return;
+      if (ambientNode && ambientGain) {
+        ambientGain.gain.setTargetAtTime(masterVol(0.045), ctx.currentTime, 0.08);
+        return;
+      }
       const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
       const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 340;
       const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, ctx.currentTime);
@@ -2199,14 +2214,17 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
   function evalSqli(src) {
     const c = (src || '').replace(/#[^\n]*/g, '');
     const unsafe = /f["'][^"']*\{[^}]*email[^}]*\}|\+\s*email\b|%\s*email\b|\.format\s*\(/.test(c);
-    const hasParam = /cursor\.execute\s*\([\s\S]*?(?:%s|\?)[\s\S]*?,\s*(?:\(\s*email\s*,\s*\)|\[\s*email\s*\])\s*\)/.test(c);
+    const hasPosParam = /cursor\.execute\s*\([\s\S]*?(?:%s|\?)[\s\S]*?,\s*(?:\(\s*email\s*,\s*\)|\[\s*email\s*\])\s*\)/.test(c);
+    const hasNamedParam = /cursor\.execute\s*\([\s\S]*?(?:%\(email\)s|:email)[\s\S]*?,\s*\{\s*["']email["']\s*:\s*email\s*\}\s*\)/.test(c);
+    const hasParam = hasPosParam || hasNamedParam;
     return { ok: !unsafe && hasParam, unsafe, hasParam };
   }
 
   function evalIdempotency(src) {
     const c = (src || '').replace(/#[^\n]*/g, '');
-    const checksCache = /if\s+key\s+in\s+PROCESSED_KEYS\s*:|PROCESSED_KEYS\.get\s*\(\s*key\s*\)/.test(c);
-    const storesCache = /PROCESSED_KEYS\s*\[\s*key\s*\]\s*=\s*receipt/.test(c);
+    const usesSetDefault = /PROCESSED_KEYS\.setdefault\s*\(\s*key\s*,/.test(c);
+    const checksCache = usesSetDefault || /if\s+key\s+in\s+PROCESSED_KEYS\s*:|PROCESSED_KEYS\.get\s*\(\s*key\s*\)/.test(c);
+    const storesCache = usesSetDefault || /PROCESSED_KEYS\s*\[\s*key\s*\]\s*=\s*receipt/.test(c);
     return { ok: checksCache && storesCache, checksCache, storesCache };
   }
 
@@ -2282,7 +2300,7 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
       win.className = 'win'; win.id = 'win-' + app.key; win.hidden = true;
       win.setAttribute('aria-label', app.title);
       Object.assign(win.style, layouts[app.key]);
-      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
+      win.innerHTML = `<div class="win-bar"><span class="mini-glyph ${app.cls}">${app.glyph}</span><span class="win-title">${app.title}</span><div class="win-ctrls"><button type="button" data-wact="snapL" title="Snap Left">◧</button><button type="button" data-wact="snapR" title="Snap Right">◨</button><button type="button" data-wact="min" title="Minimize">─</button><button type="button" data-wact="max" title="Maximize">□</button><button type="button" data-wact="close" title="Close">×</button></div></div><div class="win-body" id="body-${app.key}"></div><div class="win-rz win-rz-w" data-rz="w" aria-hidden="true"></div><div class="win-rz win-rz-e" data-rz="e" aria-hidden="true"></div><div class="win-rz win-rz-s" data-rz="s" aria-hidden="true"></div><div class="win-rz win-rz-se" data-rz="se" aria-hidden="true"></div>`;
       host.append(win);
       WM.wins[app.key] = win;
 
@@ -2299,6 +2317,12 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
           win.style.width = startW + 'px'; win.style.height = startH + 'px';
           hdl.setPointerCapture(e.pointerId);
           const mv = ev => {
+            if (dir === 'w') {
+              const dx = ev.clientX - startX;
+              const nl = Math.max(0, Math.min(offL + startW - 300, offL + dx));
+              win.style.left = nl + 'px';
+              win.style.width = (offL + startW - nl) + 'px';
+            }
             if (dir === 'e' || dir === 'se') {
               const nw = Math.max(300, Math.min(deskR.width - offL - 4, startW + (ev.clientX - startX)));
               win.style.width = nw + 'px';
@@ -3078,8 +3102,10 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
       sideHtml = `<div class="vsc-side-hdr">EXPLORER · ORDERFLOW</div>${files.length ? files.map(f => `<button type="button" class="tree-btn ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${isEditable(f) ? '✏️' : '📄'} ${f}</button>`).join('') : '<div class="small muted" style="padding:6px">Empty folder.<br>Clone repo below.</div>'}`;
     }
 
-    host.innerHTML = `<div class="vsc-shell"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button><span title="Source Control">⎇</span><span title="Run & Debug">▷</span><span title="Extensions">⊞</span></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs">${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor"></div><div id="vscBottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
+    host.innerHTML = `<div class="vsc-shell ${S.vscShowSide ? 'force-side' : ''}"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button><span title="Source Control">⎇</span><span title="Run & Debug">▷</span><span title="Extensions">⊞</span></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs"><button type="button" class="vsc-side-tog" id="vscSideToggle" title="Toggle Explorer &amp; Search sidebar">${S.vscShowSide ? '✕' : '❐ ⌕'}</button>${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor"></div><div id="vscBottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
 
+    const stog = host.querySelector('#vscSideToggle');
+    if (stog) stog.onclick = () => { S.vscShowSide = !S.vscShowSide; renderVSCode(); };
     host.querySelectorAll('[data-vact]').forEach(b => { b.onclick = () => { S.vscMode = b.dataset.vact; renderVSCode(); if (S.vscMode === 'search') { const s = $('vscSearchIn'); if (s) s.focus(); } }; });
     const srch = host.querySelector('#vscSearchIn');
     if (srch) srch.oninput = () => { S.vscSearchQ = srch.value; renderVSCode(); const n = $('vscSearchIn'); if (n) { n.focus(); n.setSelectionRange(S.vscSearchQ.length, S.vscSearchQ.length); } };
@@ -4573,6 +4599,8 @@ body.focus-mode .desk-grid,body.focus-mode #deskBtn,body.focus-mode #drillsBtn,b
     $('cmdList').querySelectorAll('[data-ci]').forEach(b => {
       b.onclick = () => { const it = cmdItems[Number(b.dataset.ci)]; closeCmdPalette(); if (it) it.run(); };
     });
+    const selEl = $('cmdList').querySelector('.cmd-item.sel');
+    if (selEl && selEl.scrollIntoView) selEl.scrollIntoView({ block: 'nearest' });
   }
 
   function openCmdPalette() {

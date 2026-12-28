@@ -45,15 +45,17 @@ orderflow-workday-trainer/
 └── README.md
 ```
 
-### Rebuilding `index.html`
+### Rebuilding & Running Tests
 
-If you edit `src/orderflow_win_app.html`, rebuild the single-file deliverable with Python 3:
+If you edit `src/orderflow_win_app.html`, rebuild the single-file deliverable and run the automated checks:
 
 ```bash
 python scripts/build.py
+python -m unittest discover -s tests -v
+node --test tests/test_engines.mjs
 ```
 
-The script bundles `vendor/three.min.js` and `src/orderflow_win_app.html` into `index.html` and verifies there are zero external network asset tags.
+The build script bundles `vendor/three.min.js` and `src/orderflow_win_app.html` into `index.html` and verifies zero external network asset tags. GitHub Actions CI runs these checks on every push and pull request.
 
 ## Scope & Limitations
 
