@@ -1,0 +1,35 @@
+name: OrderFlow CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify reproducible offline build
+        run: |
+          python scripts/build.py
+          git diff --exit-code index.html
+
+      - name: Run Python build & integrity tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run Node.js evaluator engine tests
+        run: node --test tests/test_engines.mjs
