@@ -69,6 +69,8 @@
   function getCommandEntries() {
     const acts = [
       { cat: 'Action', title: 'Snap Mission App Pair Side-by-Side', run: snapMissionPair },
+      { cat: 'Action', title: 'Open 🐧 Real Linux Lab (Docker Container Shell)', kw: 'linux docker ps ss chmod grep awk sadservers', run: () => { S.linuxLab.tab = 'linux'; openApp('terminal'); renderTerminalApp(); } },
+      { cat: 'Action', title: 'Open 🧠 Workplace DSA Patterns (6 Real Python Drills)', kw: 'dsa algorithms interview leetcode hashmap sliding window bfs', run: () => { drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Interview & Outlier AI Eval Arena', run: () => { renderDrills(); $('drillsModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Shift Debrief & Readiness Report', run: () => { renderDebrief(); $('debriefModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Engineering Runbook', run: () => { renderRunbook(); $('runbookModal').classList.add('open'); } },
@@ -139,7 +141,7 @@
   $('runbookBtn').onclick = () => { renderRunbook(); $('runbookModal').classList.add('open'); };
   $('closeRbBtn').onclick = () => $('runbookModal').classList.remove('open');
   $('drillsBtn').onclick = () => { renderDrills(); $('drillsModal').classList.add('open'); };
-  $('closeDrBtn').onclick = () => $('drillsModal').classList.remove('open');
+  $('closeDrBtn').onclick = () => { if (typeof stopVoiceDictation === 'function') stopVoiceDictation(); $('drillsModal').classList.remove('open'); };
   $('debriefBtn').onclick = () => { renderDebrief(); $('debriefModal').classList.add('open'); };
   $('closeDbBtn').onclick = () => $('debriefModal').classList.remove('open');
   $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
@@ -190,7 +192,7 @@
     if ($('livePopover') && !$('livePopover').hidden) { $('livePopover').hidden = true; return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; renderMissionBar(); return; }
     for (const id of ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
-      if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
+      if ($(id).classList.contains('open')) { if (id === 'drillsModal' && typeof stopVoiceDictation === 'function') stopVoiceDictation(); $(id).classList.remove('open'); updateCoachmark(); return; }
     }
     if (!$('startMenu').hidden) { $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); }
   });

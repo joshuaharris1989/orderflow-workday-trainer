@@ -77,11 +77,13 @@
       + `<div class="muted" style="font-size:11px;word-break:break-all">Disk save: <code>${esc(c.progressFile || '~/.orderflow-progress.json')}</code></div>`
       + `<div class="muted" style="font-size:11px;word-break:break-all">Sandbox: <code>${esc(c.sandbox || '')}</code></div>`
       + `</div>`
-      + `<div class="row" style="justify-content:space-between">`
+      + `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px">`
       + `<button type="button" class="btn sm ${LIVE.enabled ? 'good' : 'primary'}" id="liveToggleRun">${LIVE.enabled ? 'Pause Live Mode' : 'Resume Live Mode'}</button>`
+      + `<button type="button" class="btn sm primary" id="liveOpenLinux">🐧 Real Linux Lab</button>`
       + `<button type="button" class="btn sm" id="liveResetSb">🔄 Reset Sandbox</button>`
       + `</div>`;
     pop.querySelector('#livePopClose').onclick = () => { pop.hidden = true; };
+    pop.querySelector('#liveOpenLinux').onclick = () => { pop.hidden = true; S.linuxLab.tab = 'linux'; openApp('terminal'); renderTerminalApp(); };
     pop.querySelector('#liveToggleRun').onclick = () => {
       LIVE.enabled = !LIVE.enabled;
       updateLiveBadge();
@@ -136,6 +138,19 @@
   async function runLiveDocker(action, payload) {
     if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.docker) return null;
     return await livePost('/api/docker', { action, ...(payload || {}) });
+  }
+
+  async function runLiveHttp(payload) {
+    return await livePost('/api/http', payload);
+  }
+
+  async function runLiveCI(payload) {
+    return await livePost('/api/ci', payload);
+  }
+
+  async function runLiveLinux(action, payload) {
+    if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.docker) return null;
+    return await livePost('/api/linux', { action, ...(payload || {}) });
   }
 
   async function fetchLiveLogs() {

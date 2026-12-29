@@ -34,7 +34,8 @@ import tempfile
 import textwrap
 import threading
 import time
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX_HTML = ROOT / "index.html"
@@ -106,6 +107,8 @@ def init_sandbox(sandbox: Path, force: bool = False) -> None:
     compose_dir = sandbox / "docker_compose"
     if force and compose_dir.exists() and (compose_dir / "docker-compose.yml").exists():
         _run(["docker", "compose", "down", "--remove-orphans"], compose_dir, timeout=20)
+    if force:
+        _run(["docker", "rm", "-f", "orderflow-linux-lab"], ROOT, timeout=10)
 
     if force and sandbox.exists():
         def _rm_ro(func, path, _exc):
@@ -525,6 +528,132 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
                     unittest.main(verbosity=2)
                 """
             )
+        elif suite == "dsa":
+            prob = str(ctx.get("problemId", "dedupe_events"))
+            dsa_tests = {
+                "dedupe_events": textwrap.dedent(
+                    """\
+                    import sys, time, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_basic_order_preserved(self):
+                            self.assertEqual(solution.dedupe_events(["e1", "e2", "e1", "e3", "e2"]), ["e1", "e2", "e3"])
+                        def test_empty_and_single(self):
+                            self.assertEqual(solution.dedupe_events([]), [])
+                            self.assertEqual(solution.dedupe_events(["x", "x"]), ["x"])
+                        def test_linear_time(self):
+                            big = [f"evt-{i % 5000}" for i in range(40000)]
+                            t0 = time.perf_counter()
+                            out = solution.dedupe_events(big)
+                            dt = time.perf_counter() - t0
+                            self.assertEqual(len(out), 5000)
+                            self.assertLess(dt, 0.5, f"Too slow ({dt:.2f}s) — use a set() for O(n) lookup, not list scan!")
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "max_burst_window": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_sliding_window(self):
+                            self.assertEqual(solution.max_burst_window([1, 4, 2, 10, 2, 3, 1, 0, 20], 4), 24)
+                            self.assertEqual(solution.max_burst_window([5, 5, 5], 2), 10)
+                        def test_edge_cases(self):
+                            self.assertEqual(solution.max_burst_window([], 3), 0)
+                            self.assertEqual(solution.max_burst_window([7, 8], 5), 15)
+                            self.assertEqual(solution.max_burst_window([2, 9, 1], 1), 9)
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "valid_brackets": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_valid(self):
+                            self.assertTrue(solution.valid_brackets('{"a": [1, (2)]}'))
+                            self.assertTrue(solution.valid_brackets(""))
+                        def test_invalid(self):
+                            self.assertFalse(solution.valid_brackets('{"a": [1, 2)}'))
+                            self.assertFalse(solution.valid_brackets("]"))
+                            self.assertFalse(solution.valid_brackets("((("))
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "find_first_bad_commit": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_bisect(self):
+                            calls = 0
+                            def is_bad(v):
+                                nonlocal calls
+                                calls += 1
+                                return v >= 73421
+                            self.assertEqual(solution.find_first_bad_commit(100000, is_bad), 73421)
+                            self.assertLessEqual(calls, 25, f"Expected O(log n) <= 25 calls, made {calls}!")
+                        def test_boundaries(self):
+                            self.assertEqual(solution.find_first_bad_commit(5, lambda v: v >= 1), 1)
+                            self.assertEqual(solution.find_first_bad_commit(5, lambda v: v >= 5), 5)
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "merge_windows": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_merge_unsorted(self):
+                            self.assertEqual(solution.merge_windows([[8, 10], [1, 3], [2, 6], [15, 18]]), [[1, 6], [8, 10], [15, 18]])
+                        def test_touching_and_empty(self):
+                            self.assertEqual(solution.merge_windows([[1, 4], [4, 5]]), [[1, 5]])
+                            self.assertEqual(solution.merge_windows([]), [])
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "impacted_services": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_bfs_with_cycle(self):
+                            g = {"db": ["orders", "auth"], "orders": ["checkout", "db"], "auth": ["checkout"], "checkout": ["web"], "analytics": []}
+                            res = solution.impacted_services(g, "db")
+                            self.assertEqual(set(res), {"db", "orders", "auth", "checkout", "web"})
+                            self.assertEqual(len(res), 5)
+                        def test_isolated(self):
+                            self.assertEqual(solution.impacted_services({"cache": []}, "cache"), ["cache"])
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+            }
+            runner = dsa_tests.get(prob, dsa_tests["dedupe_events"])
         else:
             runner = textwrap.dedent(
                 """\
@@ -748,6 +877,549 @@ def handle_docker(sandbox: Path, payload: dict) -> dict:
     return {"ok": False, "dockerRunning": True, "out": f"Unsupported docker action: {action}"}
 
 
+def handle_http_live(sandbox: Path, payload: dict) -> dict:
+    """Execute a REAL loopback HTTP POST request against an ephemeral local Python HTTPServer."""
+    mode = str(payload.get("mode", "cors"))
+    origin = str(payload.get("origin", "http://shop.orderflow.local:3000"))
+
+    if mode == "cors":
+        cors_code = str(payload.get("corsCode", ""))
+        web_code = str(payload.get("webCode", ""))
+        free_port = int(payload.get("freePort", 8081))
+
+        allowed_origins: list[str] = []
+        cors_err = ""
+        with tempfile.TemporaryDirectory(dir=str(sandbox), prefix="cors_") as td:
+            tdir = Path(td)
+            safe_write_repo_files(tdir, {"cors_config.py": cors_code})
+            rc, out = _run(
+                [sys.executable, "-c", "import json, cors_config; print(json.dumps(list(getattr(cors_config, 'ALLOWED_ORIGINS', []))))"],
+                tdir,
+                timeout=5,
+            )
+            if rc == 0:
+                try:
+                    allowed_origins = [str(x) for x in json.loads(out.splitlines()[-1])]
+                except Exception as exc:
+                    cors_err = str(exc)
+            else:
+                cors_err = out
+
+        clean_js = re.sub(r"(?<!:)//.*", "", re.sub(r"/\*[\s\S]*?\*/", "", web_code))
+        url_match = re.search(r"fetch\s*\(\s*(['\"`])([^'\"`]+)\1", clean_js)
+        target_url = url_match.group(2) if url_match else ""
+        if not target_url:
+            vm = re.search(r"fetch\s*\(\s*([A-Za-z_$][\w$]*)", clean_js)
+            if vm:
+                decl = re.search(rf"\b(?:const|let|var)\s+{re.escape(vm.group(1))}\s*=\s*(['\"`])([^'\"`]+)\1", clean_js)
+                if decl:
+                    target_url = decl.group(2)
+        if "${" in target_url:
+            for m in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(['\"])([^'\"]+)\2", clean_js):
+                target_url = target_url.replace("${" + m.group(1) + "}", m.group(3))
+
+        path_only = "/" + target_url.split("://", 1)[-1].split("/", 1)[-1] if "://" in target_url else (target_url or "/api/v1/ordres")
+        port_ok = (f":{free_port}/" in target_url) or target_url.startswith("/")
+        cors_allowed = origin in allowed_origins
+
+        class LiveCorsHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                if self.path == "/api/v1/orders" and port_ok:
+                    body = json.dumps({"ok": True, "order_id": "W-209", "engine": "Live PC Loopback HTTP"}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    if cors_allowed:
+                        self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    body = b"<html><h1>404 Not Found</h1></html>"
+                    self.send_response(404)
+                    self.send_header("Content-Type", "text/html")
+                    if cors_allowed:
+                        self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), LiveCorsHandler)
+        ep_port = srv.server_address[1]
+        th = threading.Thread(target=srv.handle_request, daemon=True)
+        th.start()
+        t0 = time.perf_counter()
+        status_code, resp_ct, resp_acao, resp_body = 0, "", "", ""
+        try:
+            req = Request(f"http://127.0.0.1:{ep_port}{path_only}", data=b'{"item":"Pro Keyboard"}', method="POST", headers={"Origin": origin, "Content-Type": "application/json"})
+            with urlopen(req, timeout=4) as resp:
+                status_code = resp.status
+                resp_ct = resp.headers.get("Content-Type", "")
+                resp_acao = resp.headers.get("Access-Control-Allow-Origin", "")
+                resp_body = resp.read().decode("utf-8", errors="replace")
+        except HTTPError as herr:
+            status_code = herr.code
+            resp_ct = herr.headers.get("Content-Type", "")
+            resp_acao = herr.headers.get("Access-Control-Allow-Origin", "")
+            resp_body = herr.read().decode("utf-8", errors="replace")
+            herr.close()
+        finally:
+            srv.server_close()
+        ms = max(1, int((time.perf_counter() - t0) * 1000))
+        ok = (status_code == 200) and (resp_acao == origin) and ("application/json" in resp_ct)
+        record_log("INFO" if ok else "ERROR", str(status_code or 403), "orderflow-api", f"Real HTTP POST {path_only} -> {status_code} (ACAO={resp_acao or 'MISSING'})", resp_body[:240])
+        return {
+            "ok": ok,
+            "corsOk": resp_acao == origin,
+            "pathOk": status_code == 200 and port_ok,
+            "status": status_code,
+            "contentType": resp_ct,
+            "acao": resp_acao,
+            "url": target_url or path_only,
+            "body": resp_body,
+            "ms": ms,
+            "corsErr": cors_err,
+        }
+
+    expected_token = str(payload.get("expectedToken", ""))
+    auth_header = str(payload.get("authHeader", ""))
+    raw_body = str(payload.get("body", ""))
+    strict_order_id = str(payload.get("expectedOrderId", ""))
+    expected_uid = payload.get("expectedUserId")
+    expected_email = str(payload.get("expectedEmail", ""))
+
+    class LiveOrdersHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            ln = int(self.headers.get("Content-Length", "0") or "0")
+            raw = self.rfile.read(ln).decode("utf-8", errors="replace")
+            if expected_token and self.headers.get("Authorization", "").strip() != f"Bearer {expected_token}":
+                b = json.dumps({"error": "unauthorized", "hint": f"Expected Bearer {expected_token}"}).encode()
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            try:
+                data = json.loads(raw)
+            except Exception as exc:
+                b = json.dumps({"error": "validation failed", "details": [f"Invalid JSON: {exc}"]}).encode()
+                self.send_response(422)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            errs: list[str] = []
+            c = data.get("customer") if isinstance(data, dict) else None
+            if not isinstance(c, dict):
+                errs.append("customer must be an object")
+            else:
+                cid = c.get("id")
+                if not isinstance(cid, int) or isinstance(cid, bool):
+                    errs.append("customer.id must be an integer")
+                elif expected_uid is not None and cid != int(expected_uid):
+                    errs.append(f"customer.id must be {expected_uid}")
+                em = c.get("email")
+                if not isinstance(em, str) or not em.strip():
+                    errs.append("customer.email is required (string)")
+                elif expected_email and em.strip().lower() != expected_email.lower():
+                    errs.append(f'customer.email must be "{expected_email}"')
+            oid = data.get("order_id") if isinstance(data, dict) else None
+            if strict_order_id and (not isinstance(oid, str) or oid.strip() != strict_order_id):
+                errs.append(f'order_id must be "{strict_order_id}"')
+            if errs:
+                b = json.dumps({"error": "validation failed", "details": errs}).encode()
+                self.send_response(422)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            final_oid = oid.strip() if isinstance(oid, str) and oid.strip() else "A-102"
+            code = 201 if strict_order_id else 200
+            b = json.dumps({"ok": True, "order_id": final_oid, "customer_id": c["id"], "engine": "Live PC Loopback HTTP"}).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), LiveOrdersHandler)
+    ep_port = srv.server_address[1]
+    th = threading.Thread(target=srv.handle_request, daemon=True)
+    th.start()
+    t0 = time.perf_counter()
+    status_code, resp_body = 0, ""
+    try:
+        hdrs = {"Content-Type": "application/json"}
+        if auth_header:
+            hdrs["Authorization"] = auth_header
+        req = Request(f"http://127.0.0.1:{ep_port}/orders", data=raw_body.encode("utf-8"), method="POST", headers=hdrs)
+        with urlopen(req, timeout=4) as resp:
+            status_code = resp.status
+            resp_body = resp.read().decode("utf-8", errors="replace")
+    except HTTPError as herr:
+        status_code = herr.code
+        resp_body = herr.read().decode("utf-8", errors="replace")
+        herr.close()
+    finally:
+        srv.server_close()
+    ms = max(1, int((time.perf_counter() - t0) * 1000))
+    ok = status_code in (200, 201)
+    record_log("INFO" if ok else "ERROR", str(status_code), "orderflow-api", f"Real HTTP POST /orders -> {status_code} ({ms} ms)", resp_body[:240])
+    return {"ok": ok, "status": status_code, "body": resp_body, "ms": ms}
+
+
+def handle_ci_live(sandbox: Path, payload: dict) -> dict:
+    """Parse .github/workflows/ci.yml and run a REAL isolated subprocess CI test with only declared env vars."""
+    ci_yaml = str(payload.get("ciYaml", ""))
+    env_key = str(payload.get("envKey", "SERVICE_TOKEN")).strip()
+    cart_py = str(payload.get("cartPy", ""))
+    lines = ci_yaml.splitlines()
+
+    has_checkout = False
+    has_py = False
+    install_idx = -1
+    test_idx = -1
+    env_vars: dict[str, str] = {}
+
+    in_env = False
+    env_indent = -1
+    step_idx = -1
+    cur_step_is_test = False
+    in_run_block = False
+    run_indent = -1
+    for ln in lines:
+        if not ln.strip() or ln.strip().startswith("#"):
+            continue
+        ind = len(ln) - len(ln.lstrip(" "))
+        st = ln.strip()
+        if in_run_block:
+            if ind > run_indent:
+                if re.search(r"\bpip3?\s+install\b.*-r\s+\S*requirements\.txt", st):
+                    if install_idx < 0:
+                        install_idx = step_idx
+                if re.search(r"\bpytest\b", st):
+                    test_idx = step_idx
+                    cur_step_is_test = True
+                continue
+            in_run_block = False
+        if in_env:
+            if ind > env_indent:
+                em = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$", st)
+                if em:
+                    val = em.group(2).strip().strip('"').strip("'")
+                    if val and val.lower() not in ("null", "~"):
+                        if env_indent <= 4 or cur_step_is_test:
+                            env_vars[em.group(1)] = val
+                continue
+            in_env = False
+        if re.match(r"^-\s+", st):
+            step_idx += 1
+            cur_step_is_test = False
+        if re.search(r"uses\s*:\s*actions/checkout@", st):
+            has_checkout = True
+        if re.search(r"uses\s*:\s*actions/setup-python@", st):
+            has_py = True
+        rm = re.match(r"^(?:-\s*)?run\s*:\s*(.*)$", st)
+        if rm:
+            rhs = rm.group(1).strip()
+            if rhs in ("|", ">", "|-", ">-"):
+                in_run_block = True
+                run_indent = ind
+            else:
+                if re.search(r"\bpip3?\s+install\b.*-r\s+\S*requirements\.txt", rhs):
+                    if install_idx < 0:
+                        install_idx = step_idx
+                if re.search(r"\bpytest\b", rhs):
+                    test_idx = step_idx
+                    cur_step_is_test = True
+                    im = re.search(rf"\b{re.escape(env_key)}=([^\s]+)", rhs)
+                    if im:
+                        env_vars[env_key] = im.group(1).strip('"').strip("'")
+        if re.match(r"^(?:-\s*)?env\s*:\s*$", st):
+            in_env = True
+            env_indent = ind
+
+    install_before_test = install_idx >= 0 and test_idx >= 0 and install_idx <= test_idx
+    if not (has_checkout and has_py and install_before_test):
+        return {
+            "ok": False,
+            "hasCheckout": has_checkout,
+            "hasPy": has_py,
+            "hasInstallBeforeTest": install_before_test,
+            "hasToken": env_key in env_vars,
+            "out": (
+                "✗ actions/checkout@v4 missing" if not has_checkout else
+                "✗ actions/setup-python@v5 missing" if not has_py else
+                "✗ ModuleNotFoundError: No module named 'pytest' — add `pip install -r requirements.txt` BEFORE `pytest -q`!"
+            ),
+        }
+
+    clean_env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
+    clean_env.update(env_vars)
+    with tempfile.TemporaryDirectory(dir=str(sandbox), prefix="cirun_") as td:
+        tdir = Path(td)
+        files = {
+            "tests/test_ci_config.py": textwrap.dedent(
+                f"""\
+                import os, unittest
+
+                class TestCIConfig(unittest.TestCase):
+                    def test_required_env_var(self):
+                        tok = os.environ[{env_key!r}]
+                        self.assertTrue(len(tok.strip()) > 0)
+
+                if __name__ == "__main__":
+                    unittest.main(verbosity=2)
+                """
+            )
+        }
+        if cart_py.strip():
+            files["src/cart.py"] = cart_py
+        safe_write_repo_files(tdir, files)
+        rc, out = _run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], tdir, timeout=10, env=clean_env)
+        record_log("INFO" if rc == 0 else "ERROR", "200" if rc == 0 else "500", "orderflow-api", f"Real Local CI Runner: {'GREEN' if rc == 0 else 'FAILED'}", out[-350:])
+        return {
+            "ok": rc == 0,
+            "hasCheckout": has_checkout,
+            "hasPy": has_py,
+            "hasInstallBeforeTest": install_before_test,
+            "hasToken": env_key in env_vars,
+            "rc": rc,
+            "out": out,
+        }
+
+
+LINUX_SHIMS_SETUP = r"""
+cat <<'EOF' > /usr/local/bin/ps
+#!/usr/bin/env python3
+import os
+print(f"{'PID':>6} {'STAT':<5} COMMAND")
+for pid in sorted((int(p) for p in os.listdir('/proc') if p.isdigit())):
+    try:
+        cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\x00', b' ').decode('utf-8', 'replace').strip()
+        if not cmd:
+            cmd = '[' + open(f'/proc/{pid}/comm').read().strip() + ']'
+        stat = open(f'/proc/{pid}/stat').read().split()[2]
+        print(f"{pid:>6} {stat:<5} {cmd}")
+    except Exception:
+        pass
+EOF
+cat <<'EOF' > /usr/local/bin/ss
+#!/usr/bin/env python3
+import os, socket, struct
+inode_map = {}
+for pid in (p for p in os.listdir('/proc') if p.isdigit()):
+    fd_dir = f'/proc/{pid}/fd'
+    try:
+        cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\x00', b' ').decode('utf-8', 'replace').strip()
+        for fd in os.listdir(fd_dir):
+            link = os.readlink(f'{fd_dir}/{fd}')
+            if link.startswith('socket:['):
+                inode_map[link[8:-1]] = (pid, cmd)
+    except Exception:
+        pass
+print(f"{'State':<8} {'Local Address:Port':<24} Process")
+for line in open('/proc/net/tcp').readlines()[1:]:
+    parts = line.split()
+    if parts[3] != '0A':
+        continue
+    ip_hex, port_hex = parts[1].split(':')
+    ip = socket.inet_ntoa(struct.pack('<L', int(ip_hex, 16)))
+    port = int(port_hex, 16)
+    pid, cmd = inode_map.get(parts[9], ('?', '?'))
+    print(f"{'LISTEN':<8} {f'{ip}:{port}':<24} pid={pid} ({cmd})")
+EOF
+cat <<'EOF' > /usr/local/bin/curl
+#!/usr/bin/env python3
+import sys
+from urllib.request import urlopen
+from urllib.error import HTTPError
+args = sys.argv[1:]
+show_hdr = any(a in ('-i', '-I', '--include') for a in args)
+url = next((a for a in args if a.startswith('http://') or a.startswith('https://')), '')
+if not url:
+    print('curl: missing URL', file=sys.stderr)
+    sys.exit(2)
+try:
+    with urlopen(url, timeout=4) as r:
+        if show_hdr:
+            print(f"HTTP/1.1 {r.status} {r.reason}")
+            for k, v in r.headers.items():
+                print(f"{k}: {v}")
+            print()
+        print(r.read().decode('utf-8', 'replace'))
+except HTTPError as e:
+    if show_hdr:
+        print(f"HTTP/1.1 {e.code} {e.reason}")
+    print(e.read().decode('utf-8', 'replace'))
+    sys.exit(22)
+except Exception as e:
+    print(f"curl: (7) Failed to connect: {e}", file=sys.stderr)
+    sys.exit(7)
+EOF
+chmod +x /usr/local/bin/ps /usr/local/bin/ss /usr/local/bin/curl
+mkdir -p /opt /etc/orderflow /var/log
+"""
+
+
+def _pick_linux_image() -> str:
+    for img in ("local/orderflow-api:latest", "python:3.12-slim"):
+        rc, out = _run(["docker", "images", "-q", img], ROOT, timeout=4)
+        if rc == 0 and out.strip():
+            return img
+    return "python:3.12-slim"
+
+
+def handle_linux(sandbox: Path, payload: dict) -> dict:
+    """Real unscripted Linux container lab powered by Docker Desktop (--network=none, disposable)."""
+    dk_ok, ver = check_docker_running()
+    if not dk_ok:
+        return {"ok": False, "dockerRunning": False, "out": "Docker Desktop is not running. Start Docker Desktop to launch the Real Linux Lab."}
+
+    action = str(payload.get("action", "status"))
+    scenario = str(payload.get("scenario", "port_hog"))
+    cname = "orderflow-linux-lab"
+
+    if action == "stop":
+        rc, out = _run(["docker", "rm", "-f", cname], ROOT, timeout=10)
+        return {"ok": True, "dockerRunning": True, "running": False, "out": out or "Linux lab container stopped."}
+
+    if action == "status":
+        rc, out = _run(["docker", "inspect", "-f", "{{.State.Running}}", cname], ROOT, timeout=5)
+        running = rc == 0 and out.strip() == "true"
+        return {"ok": True, "dockerRunning": True, "running": running, "version": ver}
+
+    if action == "start":
+        img = _pick_linux_image()
+        _run(["docker", "rm", "-f", cname], ROOT, timeout=10)
+        rc, out = _run(
+            ["docker", "run", "-d", "--rm", "--name", cname, "--network=none", "--memory=256m", "--cpus=0.5", "--pids-limit=64", img, "sleep", "3600"],
+            ROOT,
+            timeout=20,
+        )
+        if rc != 0:
+            return {"ok": False, "dockerRunning": True, "out": f"Failed to start Linux lab container ({img}): {out}"}
+
+        setup_script = LINUX_SHIMS_SETUP
+        if scenario == "port_hog":
+            setup_script += r"""
+cat <<'EOF' > /opt/rogue_worker.py
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(503); self.end_headers(); self.wfile.write(b'{"error":"rogue legacy worker hogging port 8080"}')
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+cat <<'EOF' > /opt/orderflow_api.py
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = b'{"status":"healthy","service":"orderflow-api"}'
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+cat <<'EOF' > /opt/start_api.sh
+#!/bin/sh
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/orderflow_api.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/orderflow.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.4
+echo "Attempted to start orderflow-api (check ss -tlnp or curl -i http://127.0.0.1:8080/health)"
+EOF
+chmod +x /opt/start_api.sh
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/rogue_worker.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/rogue.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.3
+echo "FATAL: Address already in use (127.0.0.1:8080) — orderflow_api could not bind!" > /var/log/orderflow.log
+"""
+        elif scenario == "bad_perms":
+            setup_script += r"""
+echo "API_MODE=production" > /etc/orderflow/secret.conf
+chmod 000 /etc/orderflow/secret.conf
+cat <<'EOF' > /opt/orderflow_api.py
+import os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+os.setgid(65534); os.setuid(65534)
+try:
+    cfg = open('/etc/orderflow/secret.conf').read().strip()
+except Exception as e:
+    print(f"FATAL startup error: {type(e).__name__}: {e}", flush=True)
+    sys.exit(1)
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = f'{{"status":"healthy","service":"orderflow-api","cfg":"{cfg}"}}'.encode()
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+print("INFO orderflow-api listening on 127.0.0.1:8080", flush=True)
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+cat <<'EOF' > /opt/start_api.sh
+#!/bin/sh
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/orderflow_api.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/orderflow.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.5
+cat /var/log/orderflow.log
+EOF
+chmod +x /opt/start_api.sh
+python3 /opt/orderflow_api.py > /var/log/orderflow.log 2>&1 || true
+"""
+        else:
+            setup_script += r"""
+python3 -c '
+import random
+random.seed(42)
+ips = [f"203.0.113.{i}" for i in range(10, 22)]
+lines = []
+for i in range(1660):
+    ip = random.choice(ips)
+    path = random.choice(["GET /health 200", "GET /api/orders 200", "POST /api/orders 201", "POST /api/login 200"])
+    lines.append(f"{ip} - - [28/Dec/2026:14:{i%60:02d}:01] \"{path}\"")
+for i in range(340):
+    lines.append(f"198.51.100.77 - - [28/Dec/2026:14:{i%60:02d}:12] \"POST /api/login 429\"")
+random.shuffle(lines)
+open("/var/log/nginx-access.log", "w").write("\n".join(lines) + "\n")
+'
+rm -f /tmp/blocked_ip.txt
+"""
+        rc2, out2 = _run(["docker", "exec", cname, "sh", "-c", setup_script], ROOT, timeout=15)
+        if rc2 != 0:
+            return {"ok": False, "dockerRunning": True, "out": f"Linux lab setup failed: {out2}"}
+        record_log("INFO", "200", "orderflow-api", f"Real Linux Lab booted ({scenario} on {img})", "Isolated --network=none container ready")
+        return {"ok": True, "dockerRunning": True, "running": True, "scenario": scenario, "image": img, "out": f"✓ Booted isolated Linux container ({img}, --network=none) for scenario: {scenario}"}
+
+    if action == "exec":
+        cmd = str(payload.get("cmd", "")).strip()
+        if not cmd:
+            return {"ok": False, "dockerRunning": True, "out": "Empty command"}
+        rc, out = _run(["docker", "exec", cname, "sh", "-c", cmd], ROOT, timeout=10)
+        return {"ok": rc == 0, "dockerRunning": True, "rc": rc, "out": out or "(no output)"}
+
+    if action == "verify":
+        if scenario in ("port_hog", "bad_perms"):
+            rc, out = _run(["docker", "exec", cname, "curl", "-i", "http://127.0.0.1:8080/health"], ROOT, timeout=6)
+            ok = rc == 0 and '"service":"orderflow-api"' in out.replace(" ", "") and "200" in out
+            return {
+                "ok": ok,
+                "dockerRunning": True,
+                "out": "✓ Real Linux verification PASSED! orderflow-api responded 200 OK on 127.0.0.1:8080/health!\n" + out if ok else "✗ Not solved yet — http://127.0.0.1:8080/health is not serving orderflow-api 200 OK:\n" + out,
+            }
+        rc, out = _run(["docker", "exec", cname, "cat", "/tmp/blocked_ip.txt"], ROOT, timeout=5)
+        ok = rc == 0 and out.strip() == "198.51.100.77"
+        return {
+            "ok": ok,
+            "dockerRunning": True,
+            "out": "✓ Exact match! /tmp/blocked_ip.txt contains abusive IP 198.51.100.77 (340 POST /api/login 429 hits)." if ok else f"✗ Expected /tmp/blocked_ip.txt to contain the top offender IP (got: {out.strip() or '(missing file)'}).",
+        }
+
+    return {"ok": False, "dockerRunning": True, "out": f"Unsupported linux action: {action}"}
+
+
 def make_handler(sandbox: Path, progress_file: Path):
     class LiveBridgeHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args) -> None:
@@ -848,6 +1520,12 @@ def make_handler(sandbox: Path, progress_file: Path):
                 self._send_json(200, handle_burst(sandbox, payload))
             elif self.path == "/api/docker":
                 self._send_json(200, handle_docker(sandbox, payload))
+            elif self.path == "/api/http":
+                self._send_json(200, handle_http_live(sandbox, payload))
+            elif self.path == "/api/ci":
+                self._send_json(200, handle_ci_live(sandbox, payload))
+            elif self.path == "/api/linux":
+                self._send_json(200, handle_linux(sandbox, payload))
             elif self.path == "/api/reset":
                 init_sandbox(sandbox, force=True)
                 if payload.get("clearProgress") and progress_file.exists():
@@ -885,6 +1563,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        _run(["docker", "rm", "-f", "orderflow-linux-lab"], ROOT, timeout=8)
         srv.server_close()
 
 

@@ -35,6 +35,9 @@
       bugHuntSolved: {},
       parsonsSolved: {},
       aiEvalSolved: {},
+      dsaSolved: {},
+      linuxSolved: {},
+      linuxLab: { tab: 'win', scenario: 'port_hog', running: false, log: ['# Pick a real Linux incident above and click "Boot Linux Container" (isolated --network=none Docker container).'] },
       repo: { cloned: false, inDir: false, branch: 'main', checkedStatus: false, selectedFile: 'README.md', log: ['PS C:\\work> # Ready.'], history: [] },
       build: { envCopied: false, imageBuilt: false, staged: false, committed: false, pushed: false, log: ['PS C:\\work\\orderflow> # Start by copying .env.example to local .env'], history: [] },
       author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or the Worked Example above), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
@@ -137,6 +140,8 @@
           if (Number.isInteger(d.recallStreak)) S.recallStreak = Math.max(0, d.recallStreak);
           if (d.recallDone && typeof d.recallDone === 'object') S.recallDone = d.recallDone;
           if (d.postmortemSolved && typeof d.postmortemSolved === 'object') S.postmortemSolved = d.postmortemSolved;
+          if (d.dsaSolved && typeof d.dsaSolved === 'object') S.dsaSolved = d.dsaSolved;
+          if (d.linuxSolved && typeof d.linuxSolved === 'object') S.linuxSolved = d.linuxSolved;
           if (d.docker && typeof d.docker === 'object') Object.assign(S.docker, { status: String(d.docker.status || S.docker.status), port: String(d.docker.port || S.docker.port), health: String(d.docker.health || S.docker.health), logs: String(d.docker.logs || S.docker.logs) });
           if (d.sqlState && typeof d.sqlState === 'object') {
             S.sql.foundMaya = !!d.sqlState.foundMaya;
@@ -210,7 +215,7 @@
         author: { createdOrderId: S.author.createdOrderId, postOk: S.author.postOk, sqlVerified: S.author.sqlVerified },
         dbIndex: { hasIndex: S.dbIndex.hasIndex, ranSeqScan: S.dbIndex.ranSeqScan, ranIdxScan: S.dbIndex.ranIdxScan },
         mf: { pytestPassed: S.mf.pytestPassed },
-        recallStreak: S.recallStreak, recallDone: S.recallDone, postmortemSolved: S.postmortemSolved,
+        recallStreak: S.recallStreak, recallDone: S.recallDone, postmortemSolved: S.postmortemSolved, dsaSolved: S.dsaSolved, linuxSolved: S.linuxSolved,
         docker: { status: S.docker.status, port: S.docker.port, health: S.docker.health, logs: S.docker.logs },
         sqlState: { foundMaya: S.sql.foundMaya, unlocked: S.sql.unlocked },
         authz: { reproSeen: S.authz.reproSeen, mayaBlocked: S.authz.mayaBlocked, leoAllowed: S.authz.leoAllowed },

@@ -150,6 +150,61 @@ class TestLiveBridge(unittest.TestCase):
         )
         self.assertTrue(r_good["ok"], r_good)
 
+    def test_real_loopback_http_cors_ci_and_dsa_runners(self):
+        # 1. Real loopback HTTP + CORS (#111)
+        c_bad = self._post("/api/http", {
+            "mode": "cors",
+            "corsCode": 'ALLOWED_ORIGINS = ["http://localhost:3000"]\n',
+            "webCode": 'fetch("http://localhost:8081/api/v1/ordres")',
+            "freePort": 8081,
+        })
+        self.assertFalse(c_bad["ok"])
+        self.assertFalse(c_bad["corsOk"])
+        self.assertEqual(c_bad["status"], 404)
+
+        c_good = self._post("/api/http", {
+            "mode": "cors",
+            "corsCode": 'ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]\n',
+            "webCode": 'fetch("http://localhost:8081/api/v1/orders")',
+            "freePort": 8081,
+        })
+        self.assertTrue(c_good["ok"], c_good)
+        self.assertEqual(c_good["status"], 200)
+        self.assertEqual(c_good["acao"], "http://shop.orderflow.local:3000")
+
+        # 2. Real loopback HTTP POST /orders (#103 / #105)
+        o_bad = self._post("/api/http", {"mode": "orders", "expectedToken": "tok-1", "authHeader": "Bearer wrong", "body": "{}"})
+        self.assertEqual(o_bad["status"], 401)
+        o_good = self._post("/api/http", {
+            "mode": "orders", "expectedToken": "tok-1", "authHeader": "Bearer tok-1",
+            "body": '{"order_id":"ORD-1","customer":{"id":42,"email":"maya@example.com"}}',
+            "expectedOrderId": "ORD-1", "expectedUserId": 42, "expectedEmail": "maya@example.com",
+        })
+        self.assertTrue(o_good["ok"], o_good)
+        self.assertEqual(o_good["status"], 201)
+
+        # 3. Real isolated subprocess CI runner (#113)
+        ci_bad = self._post("/api/ci", {
+            "envKey": "SERVICE_TOKEN",
+            "ciYaml": "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - run: pip install -r requirements.txt\n      - run: pytest -q\n",
+        })
+        self.assertFalse(ci_bad["ok"], "CI without SERVICE_TOKEN should fail with KeyError")
+
+        ci_good = self._post("/api/ci", {
+            "envKey": "SERVICE_TOKEN",
+            "ciYaml": "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - run: pip install -r requirements.txt\n      - run: pytest -q\n        env:\n          SERVICE_TOKEN: ci-local-token\n",
+        })
+        self.assertTrue(ci_good["ok"], ci_good)
+
+        # 4. Real Python DSA unittest suite (dedupe_events + binary search)
+        d_bad = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "dedupe_events"}, "files": {"src/solution.py": "def dedupe_events(events): return list(set(events))\n"}})
+        self.assertFalse(d_bad["ok"], "Unordered set should fail or test should catch bad order/dup")
+        d_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "dedupe_events"}, "files": {"src/solution.py": "def dedupe_events(events):\n    seen = set()\n    out = []\n    for e in events:\n        if e not in seen:\n            seen.add(e)\n            out.append(e)\n    return out\n"}})
+        self.assertTrue(d_good["ok"], d_good)
+
+        b_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "find_first_bad_commit"}, "files": {"src/solution.py": "def find_first_bad_commit(n, is_bad):\n    lo, hi = 1, n\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if is_bad(mid): hi = mid\n        else: lo = mid + 1\n    return lo\n"}})
+        self.assertTrue(b_good["ok"], b_good)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -515,6 +515,147 @@
   ];
   let pmPos = 0, pmDrafts = {}, pmFb = {};
 
+  // 6 High-ROI Workplace DSA Patterns (Graded by REAL Python unittest in Live PC Mode!)
+  const DSA_PROBLEMS = [
+    {
+      id: 'dedupe_events', pattern: 'HashMap / Set · O(n)',
+      title: '1. Deduplicate Webhook Event IDs (Preserve Order)',
+      prompt: 'Webhooks arrive with duplicate event_ids. Return a new list keeping only the FIRST occurrence of each id, in original order. Must run in O(n) time (not O(n²) list scanning).',
+      example: '# Parallel pattern: unique log tags in O(n)\ndef unique_tags(tags):\n    seen = set()\n    out = []\n    for t in tags:\n        if t not in seen:\n            seen.add(t)\n            out.append(t)\n    return out',
+      keys: [
+        ['seen = set()', 'O(1) average membership check (vs O(n) for `in out`)'],
+        ['out.append(x)', 'Preserves exact arrival order while skipping duplicates'],
+        ['Big-O', 'Time O(n) · Space O(n)']
+      ],
+      starter: 'def dedupe_events(events):\n    # Return unique event IDs in original order in O(n) time\n    pass\n',
+      offlineCheck: code => /def\s+dedupe_events/.test(code) && (/\bset\s*\(|\bdict\.fromkeys\b/.test(code)) && /return\b/.test(code)
+    },
+    {
+      id: 'max_burst_window', pattern: 'Sliding Window · O(n)',
+      title: '2. Peak Request Burst Across Any k-Second Window',
+      prompt: 'Given per-second request counts `nums` and window size `k`, return the maximum sum of any contiguous `k` seconds (return 0 if empty; sum(nums) if len <= k).',
+      example: '# Parallel pattern: rolling window sum in O(n)\ndef max_window(vals, k):\n    if not vals: return 0\n    if len(vals) <= k: return sum(vals)\n    cur = best = sum(vals[:k])\n    for i in range(k, len(vals)):\n        cur += vals[i] - vals[i - k]\n        best = max(best, cur)\n    return best',
+      keys: [
+        ['sum(vals[:k])', 'Initialize the first k-element window once'],
+        ['+ vals[i] - vals[i-k]', 'Slide window in O(1) instead of re-summing k elements'],
+        ['Big-O', 'Time O(n) · Space O(1)']
+      ],
+      starter: 'def max_burst_window(nums, k):\n    # Return max sum of any contiguous k-length subarray\n    pass\n',
+      offlineCheck: code => /def\s+max_burst_window/.test(code) && /\bfor\b/.test(code) && /return\b/.test(code) && !/\bpass\b/.test(code)
+    },
+    {
+      id: 'valid_brackets', pattern: 'Stack · O(n)',
+      title: '3. Validate Nested JSON / Config Brackets',
+      prompt: 'Return True iff every opening bracket `(`, `[`, `{` in string `s` is closed in exact LIFO order by `)`, `]`, `}` (ignore non-bracket characters).',
+      example: '# Parallel pattern: LIFO bracket stack\ndef balanced(text):\n    pairs = {")": "(", "]": "[", "}": "{"}\n    st = []\n    for ch in text:\n        if ch in "([{": st.append(ch)\n        elif ch in pairs:\n            if not st or st.pop() != pairs[ch]: return False\n    return not st',
+      keys: [
+        ['st.append(ch)', 'Push opening brackets onto the LIFO stack'],
+        ['st.pop() != pairs[ch]', 'Mismatch or empty stack means invalid nesting'],
+        ['return not st', 'Catches unclosed opening brackets like "(((" · O(n)']
+      ],
+      starter: 'def valid_brackets(s):\n    # Return True if brackets ()[]{} are properly nested\n    pass\n',
+      offlineCheck: code => /def\s+valid_brackets/.test(code) && /\.pop\s*\(/.test(code) && /return\b/.test(code)
+    },
+    {
+      id: 'find_first_bad_commit', pattern: 'Binary Search · O(log n)',
+      title: '4. Git Bisect — Find First Failing Commit',
+      prompt: 'Commits 1..n start good then turn bad at some commit v. Given `is_bad(v) -> bool`, return the FIRST bad commit number in O(log n) calls (<= 25 calls for n=100,000).',
+      example: '# Parallel pattern: binary search first True\ndef first_true(n, check):\n    lo, hi = 1, n\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if check(mid): hi = mid\n        else: lo = mid + 1\n    return lo',
+      keys: [
+        ['mid = (lo + hi) // 2', 'Cuts search space in half every step'],
+        ['hi = mid / lo = mid + 1', 'Preserves mid when True so we find the FIRST bad commit'],
+        ['Big-O', 'Time O(log n) (~17 calls for 100k) · Space O(1)']
+      ],
+      starter: 'def find_first_bad_commit(n, is_bad):\n    # Return smallest commit in 1..n where is_bad(v) is True\n    pass\n',
+      offlineCheck: code => /def\s+find_first_bad_commit/.test(code) && /\/\/\s*2/.test(code) && /while\b/.test(code)
+    },
+    {
+      id: 'merge_windows', pattern: 'Sort + Intervals · O(n log n)',
+      title: '5. Merge Overlapping Maintenance Windows',
+      prompt: 'Given unsorted `[start, end]` maintenance intervals, return a sorted list with all overlapping or touching intervals (`next_start <= prev_end`) merged.',
+      example: '# Parallel pattern: merge busy blocks\ndef merge_blocks(blocks):\n    if not blocks: return []\n    blocks.sort(key=lambda x: x[0])\n    out = [blocks[0][:]]\n    for s, e in blocks[1:]:\n        if s <= out[-1][1]: out[-1][1] = max(out[-1][1], e)\n        else: out.append([s, e])\n    return out',
+      keys: [
+        ['sort(key=lambda x: x[0])', 'Sorting by start time puts all overlapping intervals adjacent'],
+        ['s <= out[-1][1]', 'Overlap/touch condition — extend end with max(...)'],
+        ['Big-O', 'Time O(n log n) · Space O(n)']
+      ],
+      starter: 'def merge_windows(intervals):\n    # Merge overlapping [start, end] maintenance windows\n    pass\n',
+      offlineCheck: code => /def\s+merge_windows/.test(code) && /\.sort|sorted\s*\(/.test(code) && /max\s*\(/.test(code)
+    },
+    {
+      id: 'impacted_services', pattern: 'BFS Graph · O(V + E)',
+      title: '6. Blast Radius — Find Downstream Impacted Services',
+      prompt: 'Given adjacency dict `graph` (`service -> [dependents]`) and failing `start` service, return a list of all reachable services (including `start`) without infinite loops on cycles.',
+      example: '# Parallel pattern: BFS with visited set\nfrom collections import deque\ndef reachable(adj, root):\n    seen = {root}\n    q = deque([root])\n    while q:\n        cur = q.popleft()\n        for nxt in adj.get(cur, []):\n            if nxt not in seen:\n                seen.add(nxt); q.append(nxt)\n    return list(seen)',
+      keys: [
+        ['seen = {start}', 'Prevents infinite loops when service graphs have cycles'],
+        ['deque / queue', 'Explores downstream dependencies level by level'],
+        ['Big-O', 'Time O(V + E) · Space O(V)']
+      ],
+      starter: 'def impacted_services(graph, start):\n    # Return list of all services reachable from start (handle cycles!)\n    pass\n',
+      offlineCheck: code => /def\s+impacted_services/.test(code) && /\b(set|visited|seen)\b/.test(code) && /\b(while|def\s+dfs)\b/.test(code)
+    }
+  ];
+  let dsaPos = 0, dsaDrafts = {}, dsaFb = {}, dsaShowPat = true;
+
+  // Browser-native Spoken Walkthrough Voice-to-Text (Web Speech API — 0 external API keys)
+  let activeRecog = null, speakTimerId = null, speakSecs = 60, speakTargetId = '';
+  function stopVoiceDictation() {
+    if (activeRecog) { try { activeRecog.stop(); } catch (_) {} activeRecog = null; }
+    if (speakTimerId) { clearInterval(speakTimerId); speakTimerId = null; }
+    speakTargetId = '';
+  }
+  function toggleVoiceDictation(taId, onText, statusElId) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showToast('Voice dictation needs Chrome/Edge SpeechRecognition — type your walkthrough below.');
+      return;
+    }
+    if (activeRecog && speakTargetId === taId) {
+      stopVoiceDictation();
+      const sEl = $(statusElId); if (sEl) sEl.textContent = 'Mic off';
+      return;
+    }
+    stopVoiceDictation();
+    const ta = $(taId); if (!ta) return;
+    const baseText = ta.value ? ta.value.trimEnd() + ' ' : '';
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    speakTargetId = taId;
+    speakSecs = 60;
+    const sEl = $(statusElId);
+    if (sEl) sEl.textContent = '🎙️ Listening (60s)... speak out loud';
+    speakTimerId = setInterval(() => {
+      speakSecs = Math.max(0, speakSecs - 1);
+      const st = $(statusElId);
+      if (st) st.textContent = speakSecs > 0 ? `🎙️ Listening (${speakSecs}s)...` : '⏱ 60s complete — review transcript';
+      if (speakSecs === 0) stopVoiceDictation();
+    }, 1000);
+    rec.onresult = ev => {
+      let spoken = '';
+      for (let i = 0; i < ev.results.length; i++) spoken += ev.results[i][0].transcript;
+      const combined = (baseText + spoken).trimStart();
+      const el = $(taId);
+      if (el) { el.value = combined; onText(combined); }
+    };
+    rec.onerror = ev => {
+      stopVoiceDictation();
+      const st = $(statusElId); if (st) st.textContent = `Mic stopped (${ev.error || 'unavailable'})`;
+    };
+    rec.onend = () => {
+      if (activeRecog === rec) stopVoiceDictation();
+    };
+    try {
+      activeRecog = rec;
+      rec.start();
+    } catch (_) {
+      stopVoiceDictation();
+      showToast('Could not start microphone — check browser mic permissions or type below.');
+    }
+  }
+
   // Daily 5-Min Adaptive ADHD Warmup state (targets weakest Support/Solutions + Backend/SDET skills)
   let wuAnswers = {}, wuFb = {}, wuSession = null;
   function getAdaptiveWarmupItems(forceRefresh) {
@@ -558,7 +699,48 @@
   }
 
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'dsa' ? 'active' : ''}" data-dm="dsa">🧠 DSA (${Object.keys(S.dsaSolved || {}).length}/${DSA_PROBLEMS.length})</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+
+    if (drMode === 'dsa') {
+      dsaPos = ((dsaPos % DSA_PROBLEMS.length) + DSA_PROBLEMS.length) % DSA_PROBLEMS.length;
+      const p = DSA_PROBLEMS[dsaPos];
+      if (dsaDrafts[p.id] === undefined) dsaDrafts[p.id] = p.starter;
+      const fb = dsaFb[p.id];
+      const liveReady = !!(LIVE.active && LIVE.enabled);
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge purple">${esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Solved</span>' : ''}</div><div class="row"><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+        + `<b style="display:block;margin-bottom:4px">${esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
+        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>Pattern Blueprint · ${esc(p.pattern)}</span><button type="button" class="btn sm ${dsaShowPat ? 'primary' : ''}" id="dsaPatBtn">${dsaShowPat ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button></div>${dsaShowPat ? `<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel pattern (mirror structure below ↓):</div><pre class="pattern-code">${highlight(p.example)}</pre></div><div><div class="small muted" style="margin-bottom:3px">Key lines &amp; Big-O:</div><div class="pattern-keys">${p.keys.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div></div></div>` : ''}</div>`
+        + `<div id="dsaEdSlot"></div>`
+        + `<div class="row" style="margin-top:8px"><button type="button" class="btn primary sm" id="dsaRunBtn">▶ Run Python Tests</button><button type="button" class="btn sm" id="dsaRstBtn">Reset Starter</button></div>`
+        + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`;
+      $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 145));
+      $('dsaPrev').onclick = () => { dsaPos--; renderDrills(); };
+      $('dsaNext').onclick = () => { dsaPos++; renderDrills(); };
+      $('dsaPatBtn').onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
+      $('dsaRstBtn').onclick = () => { dsaDrafts[p.id] = p.starter; delete dsaFb[p.id]; renderDrills(); };
+      $('dsaRunBtn').onclick = async () => {
+        const code = dsaDrafts[p.id] || '';
+        if (liveReady) {
+          dsaFb[p.id] = { ok: false, msg: 'Running real Python unittest suite...', mono: true };
+          renderDrills();
+          const r = await runLivePython('dsa', { 'src/solution.py': code }, { problemId: p.id });
+          if (r) {
+            dsaFb[p.id] = { ok: r.ok, mono: true, msg: (r.ok ? '✓ REAL PYTHON UNITTEST PASSED (edge cases + Big-O speed verified!)\n' : '✗ REAL PYTHON UNITTEST FAILED:\n') + (r.out || '') };
+            playChime(r.ok ? 'good' : 'bad');
+            if (r.ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = true; saveStorage(); showToast(`✓ DSA Pattern passed (${Object.keys(S.dsaSolved).length}/${DSA_PROBLEMS.length})!`); }
+            renderDrills();
+            return;
+          }
+        }
+        const ok = p.offlineCheck(code);
+        dsaFb[p.id] = { ok, mono: false, msg: ok ? '✓ Core pattern structure looks solid! (Launch OrderFlow Live PC to run full real Python edge-case + Big-O speed tests.)' : '✗ Incomplete or missing core pattern — check the 2-column Worked Pattern above.' };
+        playChime(ok ? 'good' : 'bad');
+        if (ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = true; saveStorage(); }
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
 
     if (drMode === 'warmup') {
       const items = getAdaptiveWarmupItems(false);
@@ -604,7 +786,7 @@
           ? `<div class="analogy-card">4 compact real-work stages in 15 minutes (pausable anytime):<br><b>1.</b> Fix JWT expiry bug in Python (<code>exp &lt;= now -&gt; 401</code>) · <b>2.</b> Write a B-Tree index for <code>orders(user_id)</code> · <b>3.</b> Write a 4-part Support/Incident Postmortem · <b>4.</b> Blind Model A vs B Code Eval.</div>`
           : `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>1. Backend Python · Enforce JWT Expiry (401)</b>${sc.py !== null ? `<span class="badge ${sc.py ? 'good' : 'bad'}">${sc.py ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPy" class="handoff mono" style="min-height:82px"></textarea></div>`
             + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>2. SQL Performance · Index orders(user_id)</b>${sc.sql !== null ? `<span class="badge ${sc.sql ? 'good' : 'bad'}">${sc.sql ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><input id="mkSql" class="pm-url" style="font-size:12.5px;padding:6px 8px" value="${esc(ms.sqlCode)}"></div>`
-            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>3. Support/Solutions · Root-Cause Postmortem (POST /payments double-charge on retry)</b>${sc.pm !== null ? `<span class="badge ${sc.pm ? 'good' : 'bad'}">${sc.pm ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPm" class="handoff" style="min-height:68px" placeholder="60+ chars with causal reasoning: evidence (retry/key), root cause (missing cache check), fix (return cached), and test..."></textarea></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>3. Support/Solutions · Root-Cause Postmortem (POST /payments double-charge on retry)</b><div class="row"><button type="button" class="btn sm" id="mkPmVoiceBtn">🎙️ Speak (60s)</button><span class="small muted" id="mkPmVoiceSt"></span>${sc.pm !== null ? `<span class="badge ${sc.pm ? 'good' : 'bad'}">${sc.pm ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div></div><textarea id="mkPm" class="handoff" style="min-height:68px" placeholder="Type or click 🎙️ Speak (60s) to explain out loud: evidence (retry/key), root cause (missing cache check), fix (return cached), and test..."></textarea></div>`
             + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>4. Blind Code Eval · Which SQL query works in Postgres?</b>${sc.ev !== null ? `<span class="badge ${sc.ev ? 'good' : 'bad'}">${sc.ev ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><div class="eval-grid" style="margin:4px 0"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span></div><pre>SELECT plan, COUNT(*) FROM subs\nWHERE COUNT(*) &gt; 1 GROUP BY plan;</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span></div><pre>SELECT plan, COUNT(*) FROM subs\nGROUP BY plan HAVING COUNT(*) &gt; 1;</pre></div></div><div class="row" style="margin:5px 0"><button type="button" class="btn sm" data-mkev="A" aria-pressed="${ms.evPick === 'A'}">Model A</button><button type="button" class="btn sm" data-mkev="B" aria-pressed="${ms.evPick === 'B'}">Model B</button><input id="mkEvNote" class="pm-url" style="font-size:12px;padding:4px 8px" value="${esc(ms.evNote)}" placeholder="Why does your pick win? (mention WHERE vs HAVING + because...)"></div></div>`
             + `<div class="row" style="justify-content:space-between"><button type="button" class="btn primary" id="mockSubmitBtn">Grade Complete Screen →</button>${ms.finished ? `<span class="badge ${passedCnt >= 3 ? 'good' : passedCnt === 2 ? 'warn' : 'bad'}" style="font-size:13px">${verdict} · Time left ${mm}:${ss}</span>` : ''}</div>`);
 
@@ -614,6 +796,7 @@
       const mkPy = $('mkPy'); if (mkPy) { mkPy.value = ms.pyCode; mkPy.oninput = () => { ms.pyCode = mkPy.value; }; }
       const mkSql = $('mkSql'); if (mkSql) mkSql.oninput = () => { ms.sqlCode = mkSql.value; };
       const mkPm = $('mkPm'); if (mkPm) { mkPm.value = ms.pmText; mkPm.oninput = () => { ms.pmText = mkPm.value; }; }
+      const mkPmV = $('mkPmVoiceBtn'); if (mkPmV) mkPmV.onclick = () => toggleVoiceDictation('mkPm', v => { ms.pmText = v; }, 'mkPmVoiceSt');
       const mkEvN = $('mkEvNote'); if (mkEvN) mkEvN.oninput = () => { ms.evNote = mkEvN.value; };
       $('drBody').querySelectorAll('[data-mkev]').forEach(b => { b.onclick = () => { ms.evPick = b.dataset.mkev; renderDrills(); }; });
       const sub = $('mockSubmitBtn');
@@ -647,12 +830,15 @@
       const txt = pmDrafts[pm.id] || '';
       const fb = pmFb[pm.id];
       const hits = pm.checks.map(c => ({ lbl: c.lbl, met: c.rx.test(txt) }));
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><p class="small muted" style="margin:0 0 6px">${esc(pm.prompt)}</p><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Evidence: ... Root cause: ... Fix: ... Prevention/test: ..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="small muted" style="margin:0">${esc(pm.prompt)}</p><div class="row"><button type="button" class="btn sm" id="pmVoiceBtn">🎙️ Speak Your Answer (60s)</button><span class="small muted" id="pmVoiceSt"></span></div></div><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Type or click 🎙️ Speak Your Answer to explain out loud: Evidence, Root cause, Fix, Prevention/test..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
       const ta = $('pmTa'); ta.value = txt;
-      ta.oninput = () => {
-        pmDrafts[pm.id] = ta.value;
-        $('pmRub').innerHTML = pm.checks.map(c => { const m = c.rx.test(ta.value); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(c.lbl)}</span>`; }).join('');
+      const syncPmRub = val => {
+        pmDrafts[pm.id] = val;
+        const rubEl = $('pmRub');
+        if (rubEl) rubEl.innerHTML = pm.checks.map(c => { const m = c.rx.test(val); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(c.lbl)}</span>`; }).join('');
       };
+      ta.oninput = () => syncPmRub(ta.value);
+      const pmv = $('pmVoiceBtn'); if (pmv) pmv.onclick = () => toggleVoiceDictation('pmTa', syncPmRub, 'pmVoiceSt');
       $('pmPrev').onclick = () => { pmPos--; renderDrills(); };
       $('pmNext').onclick = () => { pmPos++; renderDrills(); };
       $('pmGradeBtn').onclick = () => {
@@ -827,18 +1013,18 @@
     const blindCnt = S.blindSolves.filter(Boolean).length;
     const ftTotal = S.defenseFirstTry.reduce((sum, obj) => sum + Object.values(obj || {}).filter(Boolean).length, 0);
     const ftMax = MISSIONS.length * 2;
-    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length;
+    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaCnt = Object.keys(S.dsaSolved || {}).length, lxCnt = Object.keys(S.linuxSolved || {}).length;
     const skills = computeSkillMastery();
-    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🧠 Recall Streak: ${S.recallStreak}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Endless On-Call</span><b>${S.oncallSolved}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview Readiness Report (.md)</button><button type="button" class="btn good sm" id="dbOncallBtn">⚡ Endless On-Call →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/3 · 🧠 DSA: ${dsaCnt}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + DSA</span><b>${lxCnt + dsaCnt}/${3 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
     $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
-    $('dbOncallBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
+    $('dbDsaBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('exportMdBtn').onclick = () => {
       const starStories = MISSIONS.map((m, i) => {
         if (!S.closed[i]) return '';
         return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
       }).filter(Boolean).join('\n');
-      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- First-Try Defense Mastery: ${ftTotal}/${ftMax} | Endless On-Call: ${S.oncallSolved}\n- Interview Drills: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/3 | DSA Patterns: ${dsaCnt}/${DSA_PROBLEMS.length} | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
       const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');

@@ -118,17 +118,29 @@
       };
       main.innerHTML = `<div id="pmFreshViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders" readonly><button type="button" class="btn orange" id="pmFreshSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Body (raw · JSON)</button><button type="button" class="subtab" disabled>Authorization ✓</button></div><div id="freshPillHost">${jsonPills(S.drafts.freshApiBody)}</div><div class="small muted">Target values: <code>order_id: "${V.api.freshOrderId}"</code>, <code>customer.id: ${V.user.id}</code>, <code>customer.email: "${V.user.email}"</code>.</div><div id="pmFreshSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${au.postOk ? 'good' : au.status.includes('422') ? 'bad' : ''}">${esc(au.status)}</span><span>36 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(au.resp)}</pre>`;
       main.querySelector('#pmFreshViz').append(buildVizStrip(2));
-      const sendFresh = () => {
+      const sendFresh = async () => {
         const res = evalBlankJsonOrder(S.drafts.freshApiBody);
+        let liveMs = 36, viaLive = false;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLiveHttp({ mode: 'orders', body: S.drafts.freshApiBody, expectedOrderId: V.api.freshOrderId, expectedUserId: V.user.id, expectedEmail: V.user.email });
+          if (lr && lr.status) {
+            viaLive = true; liveMs = lr.ms || 12;
+            if (!lr.ok) {
+              au.postOk = false; au.status = `${lr.status} Unprocessable Entity (⚡ Live HTTP)`;
+              au.resp = lr.body;
+              playChime('bad'); saveStorage(); renderAll(); return;
+            }
+          }
+        }
         if (!res.ok) {
           au.postOk = false; au.status = '422 Unprocessable Entity';
           au.resp = JSON.stringify({ error: 'validation failed', details: res.errors }, null, 2);
           playChime('bad'); saveStorage(); renderAll(); return;
         }
         const oid = res.data.order_id.trim();
-        au.createdOrderId = oid; au.postOk = true; au.status = '201 Created · Saved to public.orders ✓';
+        au.createdOrderId = oid; au.postOk = true; au.status = viaLive ? `201 Created · ⚡ Live Loopback HTTP (${liveMs} ms) ✓` : '201 Created · Saved to public.orders ✓';
         if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: res.data.customer.id, status: 'created' });
-        au.resp = JSON.stringify({ ok: true, order_id: oid, user_id: res.data.customer.id, db_table: 'public.orders', next: `Now query SELECT ... FROM orders WHERE order_id = '${oid}'; in Supabase!` }, null, 2);
+        au.resp = JSON.stringify({ ok: true, order_id: oid, user_id: res.data.customer.id, db_table: 'public.orders', engine: viaLive ? 'Live PC Loopback HTTP' : 'Browser Sim', next: `Now query SELECT ... FROM orders WHERE order_id = '${oid}'; in Supabase!` }, null, 2);
         playChime('good'); saveStorage(); showToast(`✓ 201 Created! Order ${oid} saved — verify it in Supabase.`); renderAll();
       };
       const ed = makeEditor('freshApiBody', S.drafts.freshApiBody, v => { S.drafts.freshApiBody = v; saveStorage(); const ph = main.querySelector('#freshPillHost'); if (ph) ph.innerHTML = jsonPills(v); renderRibbon(); }, 130);
@@ -274,7 +286,7 @@
     main.innerHTML = `<div id="pmVizHost"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="${url}" readonly><button type="button" class="btn orange" id="pmSendBtn" title="Send Request (Ctrl+Enter)">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab" disabled>Params</button><button type="button" class="subtab ${st.subtab === 'headers' ? 'active' : ''}" data-pst="headers">Headers (${hdrs.length})</button><button type="button" class="subtab ${st.subtab === 'body' ? 'active' : ''}" data-pst="body">Body</button></div>${st.subtab === 'body' ? '<div class="pm-radios"><span>○ none</span><span>○ form-data</span><span class="on">● raw</span><span class="badge info" style="padding:1px 6px">JSON</span><span class="small muted" style="margin-left:auto">Ctrl+Enter to Send</span></div>' : ''}<div id="pmSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${st.ok ? 'good' : 'bad'}">${esc(st.status)}</span><span>42 ms</span><span>${respSize} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(st.response)}</pre>`;
     if (!isStg) main.querySelector('#pmVizHost').append(buildVizStrip(4));
 
-    const sendReq = () => {
+    const sendReq = async () => {
       const auth = hdrs.find(h => h.k.trim().toLowerCase() === 'authorization')?.v.trim() || '';
       const now = new Date().toTimeString().slice(0, 8);
       if (isStg) {
@@ -296,6 +308,23 @@
         S.oncall.selectedLog = S.oncall.logs.length - 1; S.verified[7] = true; saveStorage(); showToast('✓ Staging checkout 200 OK!'); openApp('chat'); renderAll(); return;
       }
       const rid = 'req-' + (101 + S.api.logs.length);
+      if (LIVE.active && LIVE.enabled) {
+        const lr = await runLiveHttp({ mode: 'orders', expectedToken: V.api.token, authHeader: auth, body: S.drafts.apiBody });
+        if (lr && lr.status) {
+          if (!lr.ok) {
+            st.status = `${lr.status} ${lr.status === 401 ? 'Unauthorized' : 'Unprocessable Entity'} (⚡ Live HTTP · ${lr.ms}ms)`;
+            st.ok = false; st.response = lr.body;
+            S.api.logs.push({ id: rid, time: now, level: lr.status === 401 ? 'WARN' : 'ERROR', status: String(lr.status), service: 'orderflow-api', msg: `POST /orders -> ${lr.status} (Live PC HTTP)`, detail: `request_id: ${rid}\n${lr.body}` });
+            S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = false; playChime('bad'); saveStorage(); renderAll(); return;
+          }
+          let oid = 'A-102', cid = V.user.id;
+          try { const pj = JSON.parse(lr.body); oid = pj.order_id || oid; cid = pj.customer_id || cid; } catch (_) {}
+          if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: cid, status: 'queued' });
+          st.status = `200 OK · ⚡ Live Loopback HTTP (${lr.ms} ms)`; st.ok = true; st.response = lr.body;
+          S.api.logs.push({ id: rid, time: now, level: 'INFO', status: '200', service: 'orderflow-api', msg: `POST /orders -> 200 order ${oid} (Live PC HTTP)`, detail: `request_id: ${rid}\n✓ Real Python HTTPServer validated auth & schema in ${lr.ms}ms · Inserted ${oid} into public.orders.` });
+          S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = true; playChime('good'); saveStorage(); showToast(`✓ 200 OK via Live PC HTTP · ${oid} added!`); openApp('chat'); renderAll(); return;
+        }
+      }
       if (auth !== `Bearer ${V.api.token}`) {
         st.status = '401 Unauthorized'; st.ok = false; st.response = `{"error":"unauthorized","hint":"Expected Bearer ${V.api.token}"}`;
         S.api.logs.push({ id: rid, time: now, level: 'WARN', status: '401', service: 'orderflow-api', msg: 'POST /orders -> 401 unauthorized', detail: `request_id: ${rid}\nMissing/invalid Authorization header.` });
@@ -529,11 +558,29 @@
   }
 
   // --- APP 7: MULTI-TAB BROWSER (GitHub PR #184 + GitHub Actions CI #111 + OrderFlow Web + Chrome DevTools F12 #109) ---
-  function runSimulatedCI() {
+  async function runSimulatedCI() {
+    S.browser.ciRuns++;
+    if (LIVE.active && LIVE.enabled) {
+      const lr = await runLiveCI({ ciYaml: S.drafts.ciYaml, envKey: V.docker.env, cartPy: S.drafts.python });
+      if (lr && typeof lr.hasCheckout === 'boolean') {
+        S.browser.ciLogs = [
+          { name: 'Checkout repository (actions/checkout@v4)', ok: lr.hasCheckout, log: lr.hasCheckout ? '✓ Synced orderflow/backend @ HEAD' : '✗ actions/checkout@v4 missing' },
+          { name: 'Setup Python 3.12 (actions/setup-python@v5)', ok: lr.hasPy, log: lr.hasPy ? '✓ Local Python 3 ready (clean isolated env)' : '✗ actions/setup-python missing' },
+          { name: 'Install dependencies (pip install -r requirements.txt)', ok: lr.hasInstallBeforeTest, log: lr.hasInstallBeforeTest ? '✓ Dependency step verified before test step' : '✗ MISSING STEP: Run pip install -r requirements.txt before pytest.' },
+          { name: '⚡ Live Subprocess CI Test (isolated env)', ok: lr.ok, log: (lr.out || '') + (lr.ok ? `\n✓ Real local Python subprocess exited 0 (${V.docker.env} injected from your ci.yml!).` : `\n✗ Real local subprocess failed (exit ${lr.rc ?? 1}) — ensure ${V.docker.env} is set in env:.`) }
+        ];
+        playChime(lr.ok ? 'good' : 'bad');
+        if (lr.ok) {
+          S.verified[12] = true;
+          showToast('✓ Real Local CI Subprocess GREEN!');
+          openApp('chat');
+        }
+        saveStorage(); renderAll(); return;
+      }
+    }
     const res = evalCIYaml(S.drafts.ciYaml);
     const livePy = evalPython(S.drafts.python, S.drafts.testCart);
     const liveSummary = livePy.allPass ? '4/4 live cart tests passing (from your #107 fix!)' : 'core config/smoke suite passed (note: src/cart.py still has unpatched #107 edits)';
-    S.browser.ciRuns++;
     S.browser.ciLogs = [
       { name: 'Checkout repository (actions/checkout@v4)', ok: res.hasCheckout, log: res.hasCheckout ? '✓ Synced orderflow/backend @ HEAD (ubuntu-latest)' : '✗ actions/checkout@v4 missing' },
       { name: 'Setup Python 3.12 (actions/setup-python@v5)', ok: res.hasPy, log: res.hasPy ? '✓ Python 3.12.4 ready (clean environment — 0 local packages pre-installed)' : '✗ actions/setup-python missing' },
@@ -570,8 +617,27 @@
       host.querySelectorAll('[data-brt]').forEach(b => { b.onclick = () => { br.tab = b.dataset.brt; renderGitHub(); }; });
       host.querySelectorAll('[data-dtt]').forEach(b => { b.onclick = () => { br.dtTab = b.dataset.dtt; renderGitHub(); }; });
       host.querySelector('#webFixBtn').onclick = () => { S.vscFile = !st.corsOk ? 'src/cors_config.py' : 'web/checkout.js'; openApp('vscode', 'right'); };
-      host.querySelector('#webPlaceBtn').onclick = () => {
+      host.querySelector('#webPlaceBtn').onclick = async () => {
         br.webAttempted = true;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLiveHttp({ mode: 'cors', corsCode: S.drafts.corsConfig, webCode: S.drafts.webCheckout, freePort: V.docker.freePort, origin: 'http://shop.orderflow.local:3000' });
+          if (lr && typeof lr.corsOk === 'boolean') {
+            if (!lr.corsOk) {
+              br.webConsole = [{ ok: false, txt: `[⚡ Live PC Loopback HTTP · ${lr.ms}ms] Access to fetch at '${lr.url}' from origin 'http://shop.orderflow.local:3000' blocked by CORS policy: Access-Control-Allow-Origin header was '${lr.acao || 'MISSING'}'.${lr.corsErr ? '\ncors_config.py error: ' + lr.corsErr : ''}\n  Fix: add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS in src/cors_config.py.` }];
+              br.webNet = [{ url: lr.url, status: 'CORS blocked', type: lr.contentType || 'fetch', ok: false, detail: `Real loopback response had ACAO=${lr.acao || '(none)'}` }];
+              playChime('bad');
+            } else if (!lr.pathOk) {
+              br.webConsole = [{ ok: false, txt: `[⚡ Live PC Loopback HTTP · ${lr.ms}ms] POST ${lr.url} ${lr.status} (Not Found)\nContent-Type: ${lr.contentType}\nUncaught (in promise) SyntaxError: Unexpected token '<', "${lr.body.slice(0, 32)}"... is not valid JSON — fix URL typo (/ordres -> /orders)!` }];
+              br.webNet = [{ url: lr.url, status: `${lr.status} Not Found`, type: lr.contentType || 'text/html', ok: false, detail: lr.body.slice(0, 90) }];
+              playChime('bad');
+            } else {
+              br.webConsole = [{ ok: true, txt: `✓ [⚡ Live PC Loopback HTTP · ${lr.ms}ms] POST ${lr.url} -> ${lr.status} OK\nAccess-Control-Allow-Origin: ${lr.acao}\nContent-Type: ${lr.contentType}\nBody: ${lr.body}` }];
+              br.webNet = [{ url: lr.url, status: `${lr.status} OK`, type: lr.contentType, ok: true, detail: `ACAO: ${lr.acao} · ${lr.body}` }];
+              S.verified[10] = true; playChime('good'); showToast('✓ Live Loopback HTTP + CORS 200 OK!'); openApp('chat');
+            }
+            saveStorage(); renderAll(); return;
+          }
+        }
         const cur = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
         if (!cur.corsOk) {
           br.webConsole = [{ ok: false, txt: `Access to fetch at '${cur.url || `http://localhost:${V.docker.freePort}/api/v1/ordres`}' from origin 'http://shop.orderflow.local:3000' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header matches origin.\n  Fix: add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS in src/cors_config.py.` }];
@@ -668,9 +734,110 @@
     });
   }
 
-  // --- APP 8: WINDOWS TERMINAL (Tab Strip + Diagnostics #108 + Prod Revert #110 + Secret/Package Check #112) ---
+  // --- APP 8: WINDOWS TERMINAL (PowerShell Diagnostics/Revert/Audit + 🐧 Real Docker Linux Lab) ---
+  const LINUX_SCENARIOS = [
+    {
+      id: 'port_hog', title: '1. Port :8080 Hog (ps / ss / kill)',
+      goal: 'A rogue legacy worker is hogging 127.0.0.1:8080 so orderflow-api failed to bind. Find its PID (ps aux or ss -tlnp), kill it, start /opt/start_api.sh, and verify curl -i http://127.0.0.1:8080/health.',
+      pattern: 'ss -tlnp\nps aux\nkill <ROGUE_PID>\n/opt/start_api.sh\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['cat /var/log/orderflow.log', 'ss -tlnp', 'ps aux', '/opt/start_api.sh', 'curl -i http://127.0.0.1:8080/health']
+    },
+    {
+      id: 'bad_perms', title: '2. Broken Permissions (chmod 000)',
+      goal: 'orderflow-api crashes as non-root user nobody because /etc/orderflow/secret.conf has mode 000. Inspect /var/log/orderflow.log & ls -la, fix permissions with chmod 644, run /opt/start_api.sh, and curl /health.',
+      pattern: 'cat /var/log/orderflow.log\nls -la /etc/orderflow/secret.conf\nchmod 644 /etc/orderflow/secret.conf\n/opt/start_api.sh\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['cat /var/log/orderflow.log', 'ls -la /etc/orderflow/secret.conf', 'chmod 644 /etc/orderflow/secret.conf', '/opt/start_api.sh', 'curl -i http://127.0.0.1:8080/health']
+    },
+    {
+      id: 'log_forensics', title: '3. Log Forensics (grep | awk | uniq)',
+      goal: '2,000 lines in /var/log/nginx-access.log hide one abusive IP hammering POST /api/login with 429s. Use real Linux pipes to find the top offender IP and write it to /tmp/blocked_ip.txt.',
+      pattern: 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5\necho <OFFENDER_IP> > /tmp/blocked_ip.txt',
+      chips: ['wc -l /var/log/nginx-access.log', 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5', 'cat /tmp/blocked_ip.txt']
+    }
+  ];
+
   function renderTerminalApp() {
     const host = $('body-terminal');
+    const ll = S.linuxLab || (S.linuxLab = { tab: 'win', scenario: 'port_hog', running: false, log: [] });
+    const dockerReady = !!(LIVE.active && LIVE.enabled && LIVE.caps && LIVE.caps.docker);
+    const solvedLx = Object.keys(S.linuxSolved || {}).length;
+    const wtTabsHtml = `<div class="wt-tabs"><button type="button" class="wt-tab" data-wtab="win" style="border:0;opacity:${ll.tab === 'win' ? '1' : '.65'};background:${ll.tab === 'win' ? '#0c0c0c' : '#1f1f1f'}"><span>&gt;_</span><span>Windows PowerShell</span></button><button type="button" class="wt-tab" data-wtab="linux" style="border:0;opacity:${ll.tab === 'linux' ? '1' : '.65'};background:${ll.tab === 'linux' ? '#0c0c0c' : '#1f1f1f'}"><span>🐧</span><span>Real Linux Lab (${solvedLx}/3)</span>${dockerReady ? '<span class="badge good" style="padding:0 5px;font-size:10px">Docker</span>' : ''}</button></div>`;
+
+    if (ll.tab === 'linux') {
+      const sc = LINUX_SCENARIOS.find(x => x.id === ll.scenario) || LINUX_SCENARIOS[0];
+      host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c;min-height:0">${wtTabsHtml}`
+        + `<div style="padding:8px 10px;background:#0e1726;border-bottom:1px solid #243854;display:flex;flex-direction:column;gap:6px">`
+        + `<div class="row" style="justify-content:space-between"><div class="row">${LINUX_SCENARIOS.map(s => `<button type="button" class="btn sm ${s.id === ll.scenario ? 'primary' : ''}" data-lsc="${s.id}">${S.linuxSolved[s.id] ? '✓ ' : ''}${esc(s.title)}</button>`).join('')}</div><div class="row"><button type="button" class="btn emerald sm" id="lxBootBtn">${ll.running ? '↻ Reset Container' : '▶ Boot Linux Container'}</button><button type="button" class="btn good sm" id="lxVerifyBtn" ${ll.running ? '' : 'disabled'}>✓ Verify Fix</button>${ll.running ? '<button type="button" class="btn sm ghost" id="lxStopBtn">Stop</button>' : ''}</div></div>`
+        + `<div class="small" style="color:#dbeafe"><b>Goal:</b> ${esc(sc.goal)}</div>`
+        + (!dockerReady ? `<div class="fb fb-warn" style="margin:0;padding:6px 8px">Requires <b>OrderFlow Live PC</b> + <b>Docker Desktop</b> running locally (no external site needed — boots an isolated <code>--network=none</code> Linux container on your PC).</div>` : `<details class="quick-drawer" style="background:transparent;border:0;padding:0"><summary style="color:#7dd3fc">📖 Linux Command Pattern (zero spoilers — works with ANY valid Unix command)</summary><pre class="pattern-code" style="margin-top:4px;max-height:95px">${esc(sc.pattern)}</pre></details>`)
+        + `</div>`
+        + `<pre class="term-out" id="lxOut" style="flex:1;height:auto;color:#d1fae5"></pre>`
+        + `<div class="term-in-wrap"><span class="term-prompt" style="color:#34d399">root@orderflow-linux:~#</span><input id="lxIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="${ll.running ? 'Run any real Linux command (ps aux, ss -tlnp, grep, awk, chmod, kill, curl...)' : 'Click Boot Linux Container above first...'}" ${ll.running ? '' : 'disabled'}><button type="button" class="btn primary sm" id="lxRunBtn" ${ll.running ? '' : 'disabled'}>Run</button></div>`
+        + `<details class="quick-drawer"><summary>Quick commands ▸</summary><div class="row" style="margin-top:5px">${sc.chips.map(c => `<button type="button" class="btn sm" data-lxc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
+
+      host.querySelectorAll('[data-wtab]').forEach(b => { b.onclick = () => { ll.tab = b.dataset.wtab; renderTerminalApp(); }; });
+      host.querySelectorAll('[data-lsc]').forEach(b => { b.onclick = () => { ll.scenario = b.dataset.lsc; renderTerminalApp(); }; });
+      const lxOut = host.querySelector('#lxOut'); lxOut.textContent = ll.log.join('\n'); requestAnimationFrame(() => { lxOut.scrollTop = lxOut.scrollHeight; });
+      const lxIn = host.querySelector('#lxIn');
+      host.querySelectorAll('[data-lxc]').forEach(b => { b.onclick = () => { if (!lxIn.disabled) { lxIn.value = b.dataset.lxc; lxIn.focus(); } }; });
+
+      const bootBtn = host.querySelector('#lxBootBtn');
+      if (bootBtn) bootBtn.onclick = async () => {
+        if (!dockerReady) { showToast('Start Docker Desktop & open OrderFlow via OrderFlow Live PC.'); return; }
+        ll.log.push(`$ Booting isolated Linux container (--network=none) for "${sc.id}"...`);
+        renderTerminalApp();
+        const r = await runLiveLinux('start', { scenario: sc.id });
+        if (r && r.ok) {
+          ll.running = true;
+          ll.log.push(r.out, '# Real Debian Linux shell ready! Try: cat /var/log/orderflow.log | ps aux | ss -tlnp');
+          playChime('good'); showToast('🐧 Real Linux container booted (--network=none)!');
+        } else {
+          ll.running = false;
+          ll.log.push('✗ ' + (r?.out || 'Could not start Linux container.'));
+          playChime('bad');
+        }
+        renderTerminalApp();
+      };
+
+      const stopBtn = host.querySelector('#lxStopBtn');
+      if (stopBtn) stopBtn.onclick = async () => {
+        await runLiveLinux('stop', {});
+        ll.running = false;
+        ll.log.push('# Container stopped & removed.');
+        renderTerminalApp();
+      };
+
+      const runLx = async () => {
+        const cmd = (lxIn?.value || '').trim();
+        if (!cmd || !ll.running) return;
+        ll.log.push(`root@orderflow-linux:~# ${cmd}`);
+        lxIn.value = '';
+        renderTerminalApp();
+        const r = await runLiveLinux('exec', { cmd });
+        if (r) ll.log.push(r.out || '(no output)');
+        else ll.log.push('✗ Bridge did not respond.');
+        renderTerminalApp();
+        const nextIn = $('lxIn'); if (nextIn) nextIn.focus();
+      };
+      const rb = host.querySelector('#lxRunBtn'); if (rb) rb.onclick = runLx;
+      if (lxIn) lxIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runLx(); } });
+
+      const vb = host.querySelector('#lxVerifyBtn');
+      if (vb) vb.onclick = async () => {
+        const r = await runLiveLinux('verify', { scenario: sc.id });
+        if (r && r.ok) {
+          S.linuxSolved[sc.id] = true;
+          ll.log.push(r.out);
+          playChime('good'); saveStorage(); showToast(`✓ Real Linux Lab "${sc.title}" solved!`);
+        } else {
+          ll.log.push(r?.out || '✗ Verification failed.');
+          playChime('bad');
+        }
+        renderTerminalApp();
+      };
+      return;
+    }
+
     const isProd = S.mission === 9, isSec = S.mission === 11;
     const useGhost = SHIFT_SEED === 0 && !S.blindMode;
     const log = isProd ? S.triage.log : isSec ? S.secrets.log : S.oncall.diagLog;
@@ -682,7 +849,8 @@
         : (!S.oncall.diagDone.dns ? 'nslookup staging.orderflow.local' : !S.oncall.diagDone.tcp ? `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}` : 'cat .env.example');
     const chips = isProd ? ['git log --oneline', 'git diff HEAD~1', `git revert ${V.git.sha}`, 'git status'] : isSec ? ['git status', 'pip check'] : ['ipconfig', 'nslookup staging.orderflow.local', `Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}`, 'cat .env.example'];
 
-    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c"><div class="wt-tabs"><span class="wt-tab"><span>&gt;_</span><span>Windows PowerShell</span><span class="muted">×</span></span><span class="small muted" style="padding:0 6px">+</span></div><div id="wtVizHost"></div><div class="term-hdr" data-tour="wt-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · no real network</span>'}</div><pre class="term-out" id="wtOut" data-tour="wt-out" style="flex:1;height:auto"></pre><div class="term-in-wrap" data-tour="wt-in"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${useGhost ? esc(expected) : ''}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command" placeholder="${useGhost ? '' : 'Type command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
+    host.innerHTML = `<div style="display:flex;flex-direction:column;flex:1;background:#0c0c0c">${wtTabsHtml}<div id="wtVizHost"></div><div class="term-hdr" data-tour="wt-hdr"><span>${isProd ? 'Prod Recovery (main)' : isSec ? 'Pre-Push Secret & Package Audit' : 'Staging Network Diagnostics'}</span>${isProd ? '<button type="button" class="btn good sm" id="trVerifyBtn">Verify Prod Checkout</button>' : isSec ? '<button type="button" class="btn good sm" id="secVerifyBtn">Verify Pre-Push Hygiene</button>' : '<span class="small muted">Simulated · switch to 🐧 Real Linux Lab for live Docker shell</span>'}</div><pre class="term-out" id="wtOut" data-tour="wt-out" style="flex:1;height:auto"></pre><div class="term-in-wrap" data-tour="wt-in"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="wtGb"><div class="ghost-layer" id="wtGl">${useGhost ? esc(expected) : ''}</div><input id="wtIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Windows Terminal command" placeholder="${useGhost ? '' : 'Type command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="wtTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="wtRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px">${chips.map(c => `<button type="button" class="btn sm" data-wtc="${esc(c)}">${esc(c)}</button>`).join('')}</div></details></div>`;
+    host.querySelectorAll('[data-wtab]').forEach(b => { b.onclick = () => { ll.tab = b.dataset.wtab; renderTerminalApp(); }; });
     host.querySelector('#wtVizHost').append(buildVizStrip(isProd ? 9 : isSec ? 11 : 7));
     const out = host.querySelector('#wtOut'); out.textContent = log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
     const inp = host.querySelector('#wtIn'), gl = host.querySelector('#wtGl'), gb = host.querySelector('#wtGb');
