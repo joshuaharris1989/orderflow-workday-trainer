@@ -59,7 +59,7 @@
     if (!LIVE.active) { btn.hidden = true; return; }
     btn.hidden = false;
     const c = LIVE.caps || {};
-    const capsList = ['Python', 'SQLite', c.git ? 'Git' : '', c.docker ? 'Docker' : ''].filter(Boolean).join(' · ');
+    const capsList = ['Python', 'SQLite', c.git ? 'Git' : '', c.node ? 'Node' : '', c.docker ? 'Docker' : ''].filter(Boolean).join(' · ');
     btn.textContent = LIVE.enabled ? '⚡ LIVE PC' : 'Live PC (Paused)';
     btn.className = 'btn sm ' + (LIVE.enabled ? 'good' : 'ghost');
     btn.title = LIVE.enabled
@@ -74,6 +74,7 @@
       + `<div class="small" style="display:grid;gap:4px;margin-bottom:8px;color:#cbd5e1">`
       + `<div>Python: <b style="color:#86efac">${esc(c.python || '?')}</b> · SQLite: <b style="color:#86efac">${esc(c.sqlite || '?')}</b></div>`
       + `<div>Git: <b style="color:${c.git ? '#86efac' : '#fda4af'}">${c.git ? 'Ready ✓' : 'Missing'}</b> · Docker: <b style="color:${c.docker ? '#86efac' : '#fde68a'}">${c.docker ? 'Running (' + esc(c.dockerVersion) + ') ✓' : 'Off (Sim fallback)'}</b></div>`
+      + `<div>Node.js: <b style="color:${c.node ? '#86efac' : '#fde68a'}">${c.node ? esc(c.nodeVersion) + (c.tsc ? ' (tsc ✓)' : c.nodeTs ? ' (TS strip ✓)' : ' (TS sim)') : 'Missing (Sim fallback)'}</b></div>`
       + `<div class="muted" style="font-size:11px;word-break:break-all">Disk save: <code>${esc(c.progressFile || '~/.orderflow-progress.json')}</code></div>`
       + `<div class="muted" style="font-size:11px;word-break:break-all">Sandbox: <code>${esc(c.sandbox || '')}</code></div>`
       + `</div>`
@@ -116,15 +117,31 @@
   }
 
   async function runLiveNode(code, suite) {
-    return await livePost('/api/node', { code, suite: suite || 'async' });
+    const s = suite || 'async';
+    if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.node) return null;
+    if (s === 'typescript' && !LIVE.caps?.nodeTs) return null;
+    return await livePost('/api/node', { code, suite: s });
   }
 
   async function runLiveMigration(sql) {
     return await livePost('/api/migration', { sql });
   }
 
+  function getActiveSqlSeed() {
+    if (typeof S === 'undefined' || !S.sql) return null;
+    return {
+      users: (S.sql.users || []).map(u => ({ id: u.id, email: u.email, locked: !!u.locked })),
+      subscriptions: (S.sql.subscriptions || []).map(s => ({ user_id: s.user_id, plan: s.plan, status: s.status })),
+      orders: (S.sql.orders || []).map(o => ({ order_id: o.order_id, user_id: o.user_id, status: o.status }))
+    };
+  }
+
   async function runLiveSql(sql) {
-    return await livePost('/api/sql', { sql });
+    return await livePost('/api/sql', { sql, seed: getActiveSqlSeed() });
+  }
+
+  async function syncLiveSqlDb() {
+    return await livePost('/api/sql', { resetOnly: true, seed: getActiveSqlSeed() });
   }
 
   async function runLiveBurst(payCode, key, amount) {

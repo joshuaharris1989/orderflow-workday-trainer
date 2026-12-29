@@ -9,11 +9,26 @@ Instead of flashcards or passive reading, you pick up tickets from teammates ins
 
 ## Quick Start
 
-No installation, backend server, or internet connection is required.
+No installation, backend server, or internet connection is required for Browser Mode.
 
-1. Open the **[Live Demo](https://joshuaharris1989.github.io/orderflow-workday-trainer/)** — or clone this repo and open `index.html` directly in Chrome, Edge, or Firefox.
-2. **Optional Live PC Engine Mode (Real Python, SQLite3, Git & Docker on Windows):** Double-click `Start-OrderFlow-Live.bat` (or run `Pin-To-Desktop.bat` once to create a Desktop shortcut). It launches a localhost-only sandboxed bridge at `http://127.0.0.1:8787/` and lights up a green **`⚡ LIVE PC`** badge automatically — keeping GitHub Pages 100% offline-capable.
-3. Progress saves locally in your browser (`localStorage`). Use an Incognito window or click **Reset** in the taskbar to start a fresh run or launch a randomized variant shift (`Shift #2+`).
+1. **Zero-Setup Browser Mode:** Open the **[Live Demo](https://joshuaharris1989.github.io/orderflow-workday-trainer/)** — or clone/download this repo and open `index.html` directly in Chrome, Edge, or Firefox.
+2. **Optional Live PC Engine Mode (Real Python, SQLite3, Git, Node.js & Docker):**
+   - **Windows:** Double-click `Start-OrderFlow-Live.bat` (or run `Pin-To-Desktop.bat` once to create a Desktop shortcut).
+   - **macOS / Linux:** Run `./start-orderflow-live.sh` (or `python3 scripts/live_bridge.py --port 8787` and open `http://127.0.0.1:8787/`).
+   - It launches a localhost-only sandboxed bridge at `http://127.0.0.1:8787/` and lights up a green **`⚡ LIVE PC`** badge automatically — keeping GitHub Pages 100% offline-capable.
+3. Progress saves locally in your browser (`localStorage`, plus `~/.orderflow-progress.json` in Live PC Mode). Use an Incognito window or click **Reset** in the taskbar to start a fresh run or launch a randomized variant shift (`Shift #2+`).
+
+### Sharing & Setup Prerequisites (Live PC Mode)
+
+Anyone can clone or download this repo and run it safely on their own computer — **no personal GitHub credentials, SSH keys, Docker Hub logins, or `pip`/`npm` installs are required**:
+
+- **Isolated by default:** The bridge creates a disposable local bare Git remote (`origin.git`) and SQLite database inside your OS temp directory (`orderflow-live-sandbox`), supplies fallback Git author env vars, and saves progress locally to `~/.orderflow-progress.json`. Your personal repos and global Git config are never modified.
+- **Required for Live PC Mode:** Python 3.9+ (uses stdlib only; zero third-party packages).
+- **Optional real tool runtimes** (any missing tool automatically falls back to the built-in browser simulator):
+  - **Git CLI** on `PATH` — real cloning, branching, and 2-branch merge conflicts against the local temp `origin.git`.
+  - **Docker Desktop / Docker Engine** (running) — real `docker build`, crashable `docker compose up`, and the isolated `--network=none` Real Linux Lab. On first use, Docker pulls `python:3.12-slim` anonymously from Docker Hub (you can pre-pull once with `docker pull python:3.12-slim`).
+  - **Node.js 18+** on `PATH` — real `node --test` execution for Chapter 5 JS/React/Express tickets; **Node 22.18+ / 24+** enables native `.ts` execution for `#125`.
+- **Ports:** The bridge defaults to `127.0.0.1:8787` (override with `--port 8788` or `./start-orderflow-live.sh 8788`); the live Docker Compose exercise maps host port `8081`.
 
 ## What You Practice
 
@@ -36,8 +51,9 @@ The simulator includes **25 connected tickets** organized into **5 chapters** (~
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~777 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~802 KB, 0 external deps)
 ├── Start-OrderFlow-Live.bat    # 1-click Windows launcher for Live PC Engine (http://127.0.0.1:8787)
+├── start-orderflow-live.sh     # macOS / Linux launcher for Live PC Engine (http://127.0.0.1:8787)
 ├── Pin-To-Desktop.bat          # Creates an "OrderFlow Live PC" shortcut on your Windows Desktop
 ├── src/
 │   ├── styles.css              # Desktop, app themes, half-screen tabs, container queries

@@ -248,8 +248,8 @@
   function openMissionWorkspace(mIdx) {
     const idx = mIdx !== undefined ? mIdx : S.mission;
     const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
-    // Single-focus solo workspace for #101, #102, #106, #117, #118, #119 until verified -> TeamChat pings in!
-    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17 || idx === 18) && !S.verified[idx]) {
+    // Single-focus solo workspace for code/SQL-first tickets until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17 || idx === 18 || idx === 21 || idx === 22 || idx === 23 || idx === 24) && !S.verified[idx]) {
       const soloKey = (idx === 5 || idx === 16) ? 'supabase' : 'vscode';
       closeAllApps();
       const w = WM.wins[soloKey];
@@ -309,7 +309,7 @@
       name: 'VS Code',
       stops: [
         { sel: '[data-tour="vsc-tabs"]', title: '1 / 3 · Project Files & Tabs', body: 'This is VS Code. Click files in the left Explorer (or tabs here) to inspect repo files. Editable files show a pencil icon; others are read-only reference files.' },
-        { sel: '[data-tour="vsc-editor"]', title: '2 / 3 · Live Code Editor', body: 'Existing project files are preloaded here so you can fix broken config or code directly. Tab indents 4 spaces; click "Show ▾" above if you want a visual hint.' },
+        { sel: '[data-tour="vsc-editor"]', title: '2 / 3 · Live Code Editor', body: 'Existing project files are preloaded here so you can fix broken config or code directly. Tab indents 4 spaces; click "📖 Worked Example ▾" above if you want a parallel pattern.' },
         { sel: '[data-tour="vsc-bottom"]', title: '3 / 3 · Integrated Terminal', body: 'Run Git commands or pytest right here at the bottom—just like a real developer workstation. Replay this tour anytime with ? in the window bar.' }
       ]
     },
@@ -852,10 +852,10 @@
       if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
       return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
     }
-    if (m === 21) return stepObj('STEP 1/2 · FIX REACT HOOKS & STATE', 'VS Code (`web/CartPanel.js`): Pass `[]` to `useEffect(..., [])` and replace `items.push()` with `setItems(prev => [...prev, newItem])`, then click `▶ Run React Tests`.');
-    if (m === 22) return stepObj('STEP 1/2 · FIX MIDDLEWARE ORDER & RETURN', 'VS Code (`node/api_router.js`): Add `return` before `res.status(401)` AND move `app.use(jsonParser)` + `app.use(requireAuth)` ABOVE `app.post(...)`, then click `▶ Run Middleware Tests`.');
-    if (m === 23) return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Add `DEFAULT \'\'` (or remove `NOT NULL`) so existing rows survive, then click `▶ Test Migration on Populated DB`.');
-    return stepObj('STEP 1/2 · ENFORCE STRICT TYPESCRIPT', 'VS Code (`ts/order_total.ts`): Replace `order: any` with `order: OrderInput`, return `0` when `order.status !== "paid"`, and read `order.discount?.percent ?? 0`, then click `▶ Run TypeScript Tests`.');
+    if (m === 21) return stepObj('STEP 1/2 · FIX REACT HOOKS & STATE', 'VS Code (`web/CartPanel.js`): Stop the infinite `useEffect` fetch loop and make `addItem` update state immutably, then click `▶ Run React Tests`.');
+    if (m === 22) return stepObj('STEP 1/2 · FIX MIDDLEWARE ORDER & RETURN', 'VS Code (`node/api_router.js`): Short-circuit `requireAuth` on 401 and mount middleware before the route, then click `▶ Run Middleware Tests`.');
+    if (m === 23) return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Make adding `phone` backward-compatible for populated rows without dropping data, then click `▶ Test Migration on Populated DB`.');
+    return stepObj('STEP 1/2 · ENFORCE STRICT TYPESCRIPT', 'VS Code (`ts/order_total.ts`): Replace `any` with `OrderInput`, narrow the discriminated union to `"paid"`, and handle optional `discount?`, then click `▶ Run TypeScript Tests`.');
   }
 
   function renderMissionBar() {
@@ -868,9 +868,11 @@
     const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
     const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
     const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
+    const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
+    const displayTxt = narrow ? act.text.replace(/\s*\((?:left|right)\)/gi, '') : act.text;
     const formatBarText = txt => esc(txt).replace(/`([^`]+)`/g, '<code>$1</code>');
     const tagPrefix = act.cls === 'done' ? '✓ ' : act.cls === 'incident' ? '⚠ ' : '👉 ';
-    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${tagPrefix}${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${tagPrefix}${esc(act.tag)}</span><span class="mb-text">${formatBarText(displayTxt)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
     const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
     const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
   }
@@ -1035,6 +1037,7 @@
   function showConceptPopup(mIdx, initialTab) {
     clearSpotlight();
     endAppTour(false);
+    if (S.blindMode || SHIFT_SEED > 0) { S.assisted[mIdx] = true; saveStorage(); }
     const m = MISSIONS[mIdx], c = m.concept, pb = getPlaybook(mIdx);
     const primaryTool = m.pair.find(k => TOURABLE_APPS.has(k)) || '';
     $('conceptTitle').textContent = `${m.code} Guide · ${m.title}`;

@@ -50,6 +50,9 @@ class TestLiveBridge(unittest.TestCase):
         self.assertTrue(h["ok"])
         self.assertEqual(h["mode"], "live")
         self.assertTrue(h["git"])
+        self.assertIn("node", h)
+        self.assertIn("nodeVersion", h)
+        self.assertIn("nodeTs", h)
 
         # Disk progress sync
         p0 = self._get("/api/progress")
@@ -155,7 +158,7 @@ class TestLiveBridge(unittest.TestCase):
         c_bad = self._post("/api/http", {
             "mode": "cors",
             "corsCode": 'ALLOWED_ORIGINS = ["http://localhost:3000"]\n',
-            "webCode": 'fetch("http://localhost:8081/api/v1/ordres")',
+            "webCode": 'fetch("http://localhost:8081/api/v1/ordres", { method: "POST" })',
             "freePort": 8081,
         })
         self.assertFalse(c_bad["ok"])
@@ -165,14 +168,32 @@ class TestLiveBridge(unittest.TestCase):
         c_good = self._post("/api/http", {
             "mode": "cors",
             "corsCode": 'ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]\n',
-            "webCode": 'fetch("http://localhost:8081/api/v1/orders")',
+            "webCode": 'fetch("http://localhost:8081/api/v1/orders", { method: "POST" })',
             "freePort": 8081,
         })
         self.assertTrue(c_good["ok"], c_good)
         self.assertEqual(c_good["status"], 200)
         self.assertEqual(c_good["acao"], "http://shop.orderflow.local:3000")
 
-        # 2. Real loopback HTTP POST /orders (#103 / #105)
+        # GET rejected with 405; /orders accepted; backtick template vars handled without crashing!
+        c_get = self._post("/api/http", {
+            "mode": "cors",
+            "corsCode": 'ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]\n',
+            "webCode": 'fetch("http://localhost:8081/api/v1/orders", { method: "GET" })',
+            "freePort": 8081,
+        })
+        self.assertFalse(c_get["ok"])
+        self.assertEqual(c_get["status"], 405)
+
+        c_tpl = self._post("/api/http", {
+            "mode": "cors",
+            "corsCode": 'ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]\n',
+            "webCode": 'const BASE = `http://localhost:8081`; fetch(`${BASE}/orders`, { method: "POST" })',
+            "freePort": 8081,
+        })
+        self.assertTrue(c_tpl["ok"], c_tpl)
+
+        # 2. Real loopback HTTP POST /orders (#103 / #105) ALSO persists into orderflow.sqlite3!
         o_bad = self._post("/api/http", {"mode": "orders", "expectedToken": "tok-1", "authHeader": "Bearer wrong", "body": "{}"})
         self.assertEqual(o_bad["status"], 401)
         o_good = self._post("/api/http", {
@@ -182,6 +203,9 @@ class TestLiveBridge(unittest.TestCase):
         })
         self.assertTrue(o_good["ok"], o_good)
         self.assertEqual(o_good["status"], 201)
+        sql_ord = self._post("/api/sql", {"sql": "SELECT order_id, user_id FROM orders WHERE order_id = 'ORD-1';"})
+        self.assertTrue(sql_ord["ok"])
+        self.assertEqual(sql_ord["count"], 1)
 
         # 3. Real isolated subprocess CI runner (#113)
         ci_bad = self._post("/api/ci", {
@@ -232,10 +256,45 @@ class TestLiveBridge(unittest.TestCase):
         self.assertTrue(mg_good["ok"], mg_good)
 
         # 7. Real Node 24 native TypeScript execution (#125)
-        ts_bad = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: any): number { return 0; }\n'})
+        ts_bad = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:Discount}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: any): number { return 0; }\n'})
         self.assertFalse(ts_bad["ok"])
-        ts_good = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: OrderInput): number { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); }\n'})
+        ts_bad_ret = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:Discount}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: OrderInput): string { if (order.status !== "paid") return 0; return Math.round(order.subtotalCents * (1 - (order.discount?.percent ?? 0) / 100)); }\n'})
+        self.assertFalse(ts_bad_ret["ok"])
+        ts_good = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:Discount}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export const netPaidCents = (order: OrderInput): number => { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); };\n'})
         self.assertTrue(ts_good["ok"], ts_good)
+
+    def test_adversarial_bridge_hardening(self):
+        # 1. /api/burst rejects overwriting PROCESSED_KEYS without checking cache first!
+        overwrite_pay = 'PROCESSED_KEYS = {}\ndef charge_order(h, b):\n    k = h.get("Idempotency-Key", "").strip()\n    if not k: return 400, {}\n    r = {"ok": True, "charge_id": "chg-new-" + k}\n    PROCESSED_KEYS[k] = r\n    return 200, r\n'
+        self.assertFalse(self._post("/api/burst", {"payCode": overwrite_pay, "key": "pay-1", "amount": 14900})["ok"])
+
+        # 2. /api/ci passes env: BEFORE run: pytest -q, rejects echo stubs, and fails on broken cart.py syntax!
+        ci_env_before = "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - run: pip install -r requirements.txt\n      - name: Run tests\n        env:\n          SERVICE_TOKEN: ci-test\n        run: pytest -q\n"
+        self.assertTrue(self._post("/api/ci", {"envKey": "SERVICE_TOKEN", "ciYaml": ci_env_before})["ok"])
+        ci_echo = "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - env:\n          SERVICE_TOKEN: ci-test\n        run: |\n          echo pip install -r requirements.txt\n          echo pytest -q\n"
+        self.assertFalse(self._post("/api/ci", {"envKey": "SERVICE_TOKEN", "ciYaml": ci_echo})["ok"])
+        self.assertFalse(self._post("/api/ci", {"envKey": "SERVICE_TOKEN", "ciYaml": ci_env_before, "cartPy": "def broken(:\n"})["ok"])
+
+        # 3. /api/migration allows harmless comment & blocks UPDATE users SET email = NULL
+        self.assertTrue(self._post("/api/migration", {"sql": "-- never DROP TABLE users\nALTER TABLE users ADD COLUMN phone TEXT DEFAULT '';"})["ok"])
+        self.assertFalse(self._post("/api/migration", {"sql": "ALTER TABLE users ADD COLUMN phone TEXT; UPDATE users SET email = NULL;"})["ok"])
+
+        # 4. /api/python catches #107 wrong test assertions, #109 403 order leak, #114 %(email)s, #118 exp==now & bad tests
+        self.assertFalse(self._post("/api/python", {"suite": "cart", "files": {"src/cart.py": "def add_item(item, items=None):\n    return [*(items or []), item]\n", "tests/test_cart.py": "from cart import add_item\ndef test_wrong():\n    assert add_item('sku-1') == ['WRONG']\n"}})["ok"])
+        self.assertFalse(self._post("/api/python", {"suite": "authz", "files": {"src/orders_get.py": "def get_order(h, oid):\n    if not h: return 401, {}\n    if oid == 99999: return 404, {}\n    return 403, {'id': oid, 'user_id': 87, 'item': 'Pro Keyboard'}\n"}})["ok"])
+        self.assertTrue(self._post("/api/python", {"suite": "sqli", "files": {"src/user_search.py": 'def search_user_by_email(c, email):\n    return c.execute("SELECT id, email FROM users WHERE email = %(email)s", {"email": email})\n'}})["ok"])
+        self.assertFalse(self._post("/api/python", {"suite": "multifile", "files": {"src/auth.py": "def verify_jwt_claims(c, now):\n    if not c or not c.get('sub') or c.get('exp', 0) < now: return 401, {}\n    return 200, c\n", "src/orders_repo.py": "def list_orders_page(r, c=0, l=2): return [x for x in r if x['id'] > c][:l]\n"}})["ok"])
+
+        # 5. /api/sql auto-syncs Shift #2 users and rollback resetOnly
+        shift2_seed = {"users": [{"id": 54, "email": "elena@example.com", "locked": True}], "subscriptions": [{"user_id": 54, "plan": "pro", "status": "active"}], "orders": []}
+        s2 = self._post("/api/sql", {"sql": "SELECT id, email FROM users WHERE email = 'elena@example.com';", "seed": shift2_seed})
+        self.assertTrue(s2["ok"] and s2["count"] == 1, s2)
+        self.assertTrue(self._post("/api/sql", {"resetOnly": True, "seed": shift2_seed})["ok"])
+
+        # 6. /api/node catches #119 hardcoding, #122 items.push+spread, #123 route-level middleware
+        self.assertFalse(self._post("/api/node", {"suite": "async", "code": "export async function getReceiptSummary() { return { ok: true, status: 200, orderId: 'O-901', totalCents: 14900 }; }\n"})["ok"])
+        self.assertFalse(self._post("/api/node", {"suite": "react", "code": "export function createCartPanel(R,f){const{useState,useEffect}=R;return function(){const[a,s]=useState([]);useEffect(()=>{f().then(s);},[]);return{items:a,addItem:x=>{a.push(x);s([...a]);}};};}\n"})["ok"])
+        self.assertTrue(self._post("/api/node", {"suite": "express", "code": "export function requireAuth(q,s,n){if(!q.headers.authorization)return s.status(401).json({});q.user={id:42};n();} export function buildOrdersApp(a,j){a.post('/api/orders',j,requireAuth,(q,s)=>s.status(201).json({item:q.body.item,user:q.user.id}));return a;}\n"})["ok"])
 
 
 if __name__ == "__main__":

@@ -8,35 +8,40 @@ import { getShiftVariant } from './variants.js';
 
   export function evalDockerfile(src) {
     const lines = (src || '').replace(/\r/g, '').split('\n').map(l => l.replace(/#.*$/, '').trim()).filter(Boolean);
-    let fromIdx = -1, workdirIdx = -1, copyReqIdx = -1, runInstIdx = -1, copyAppIdx = -1, cmdIdx = -1;
+    let fromIdx = -1, workdirIdx = -1, copyReqIdx = -1, runInstIdx = -1, copyAppIdx = -1, cmdIdx = -1, badEntrypoint = false;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       if (/^FROM\s+python:\S+/i.test(l) && fromIdx === -1) fromIdx = i;
       else if (/^WORKDIR\s+\/\S+/i.test(l) && workdirIdx === -1) workdirIdx = i;
       else if (/^(?:COPY|ADD)\s+/i.test(l)) {
-        if (/requirements\.txt|\.\s+\./i.test(l) && copyReqIdx === -1) copyReqIdx = i;
-        if (/\.\s+\.|src\b/i.test(l)) copyAppIdx = i;
+        if (/\brequirements\.txt\b/i.test(l) && copyReqIdx === -1) copyReqIdx = i;
+        else if (/\.\s+\.|src\b/i.test(l)) copyAppIdx = i;
       } else if (/^RUN\s+.*(?:python3?\s+-m\s+)?pip3?\s+install\b.*-r\s+(?:\.\/)?requirements\.txt/i.test(l)) {
         if (runInstIdx === -1) runInstIdx = i;
       } else if (/^(?:CMD|ENTRYPOINT)\s+/i.test(l)) {
-        if (/(?:python3?|flask|gunicorn|uvicorn)/i.test(l)) cmdIdx = i;
+        if (/(?:python3?|flask|gunicorn|uvicorn)/i.test(l)) {
+          if (/\bapp\.py\b/i.test(l) && !/src\/routes\.py/i.test(l)) badEntrypoint = true;
+          else cmdIdx = i;
+        }
       }
     }
     const reasons = [];
     if (fromIdx === -1) reasons.push('FROM python:3.12-slim base image missing');
     if (workdirIdx === -1 || workdirIdx < fromIdx) reasons.push('WORKDIR /app missing (set after FROM)');
-    if (copyReqIdx === -1) reasons.push('COPY requirements.txt . (or COPY . .) missing');
+    if (copyReqIdx === -1) reasons.push('COPY requirements.txt . missing (copy requirements.txt separately before pip install for Docker layer caching)');
     if (runInstIdx === -1) reasons.push('RUN pip install -r requirements.txt missing');
-    else if (copyReqIdx !== -1 && runInstIdx < copyReqIdx) reasons.push('COPY requirements.txt must run BEFORE RUN pip install');
-    if (copyAppIdx === -1) reasons.push('COPY . . (to copy app source code) missing');
-    if (cmdIdx === -1) reasons.push('CMD ["python", "src/routes.py"] (or flask/gunicorn/uvicorn start command) missing');
+    else if (copyReqIdx !== -1 && runInstIdx < copyReqIdx) reasons.push('COPY requirements.txt . must run BEFORE RUN pip install');
+    if (copyAppIdx === -1) reasons.push('COPY . . (to copy app source code after pip install) missing');
+    else if (runInstIdx !== -1 && copyAppIdx < runInstIdx) reasons.push('Place COPY . . AFTER RUN pip install so code edits do not bust your pip cache');
+    if (badEntrypoint) reasons.push('CMD points to app.py (from the example) — this repo entrypoint is src/routes.py!');
+    else if (cmdIdx === -1) reasons.push('CMD ["python", "src/routes.py"] (or flask/gunicorn/uvicorn start command) missing');
     return {
       ok: reasons.length === 0,
       hasFrom: fromIdx !== -1,
       hasWorkdir: workdirIdx !== -1 && workdirIdx > fromIdx,
       hasInstall: copyReqIdx !== -1 && runInstIdx > copyReqIdx,
-      hasCopyApp: copyAppIdx !== -1,
-      hasCmd: cmdIdx !== -1,
+      hasCopyApp: copyAppIdx !== -1 && (runInstIdx === -1 || copyAppIdx > runInstIdx),
+      hasCmd: cmdIdx !== -1 && !badEntrypoint,
       reasons
     };
   }
@@ -93,10 +98,13 @@ import { getShiftVariant } from './variants.js';
       svcLines.push(lines[i]);
     }
 
-    // Parse ALL ports under api-service (block list, zero-indent YAML list, flow array, host-bound IP, /tcp, or long syntax)
+    // Parse ALL ports under api-service (block list, zero-indent YAML list, flow array, IPv4/IPv6 host-bound, /tcp only, or long syntax)
+    let badUdp = false;
     const parsePortSpec = spec => {
-      const s = spec.trim().replace(/^["']|["']$/g, '').replace(/\/(?:tcp|udp)$/i, '');
-      const m = s.match(/^(?:(?:\d{1,3}\.){3}\d{1,3}:)?(\d+):(\d+)$/);
+      const cleaned = spec.trim().replace(/^["']|["']$/g, '');
+      if (/\/udp$/i.test(cleaned)) { badUdp = true; return null; }
+      const s = cleaned.replace(/\/tcp$/i, '');
+      const m = s.match(/^(?:(?:\[[^\]]+\]|(?:\d{1,3}\.){3}\d{1,3}|::):)?(\d+):(\d+)$/);
       return m ? [Number(m[1]), Number(m[2])] : null;
     };
     const ports = [];
@@ -111,8 +119,14 @@ import { getShiftVariant } from './variants.js';
         }
       } else {
         const pInd = (pLine.match(/^([ \t]*)/) || ['', ''])[1].length;
-        let longPub = 0, longTgt = 0;
-        const flushLong = () => { if (longPub && longTgt) { ports.push([longPub, longTgt]); longPub = 0; longTgt = 0; } };
+        let longPub = 0, longTgt = 0, longProto = 'tcp';
+        const flushLong = () => {
+          if (longPub && longTgt) {
+            if (longProto === 'udp') badUdp = true;
+            else ports.push([longPub, longTgt]);
+            longPub = 0; longTgt = 0; longProto = 'tcp';
+          }
+        };
         for (let i = pi + 1; i < svcLines.length; i++) {
           const line = svcLines[i];
           const ind = (line.match(/^([ \t]*)/) || ['', ''])[1].length;
@@ -126,8 +140,10 @@ import { getShiftVariant } from './variants.js';
           }
           const pubM = line.match(/^\s*-?\s*published\s*:\s*["']?(\d+)["']?/);
           const tgtM = line.match(/^\s*-?\s*target\s*:\s*["']?(\d+)["']?/);
+          const proM = line.match(/^\s*-?\s*protocol\s*:\s*["']?(tcp|udp)["']?/i);
           if (pubM) longPub = Number(pubM[1]);
           if (tgtM) longTgt = Number(tgtM[1]);
+          if (proM) longProto = proM[1].toLowerCase();
         }
         flushLong();
       }
@@ -138,7 +154,7 @@ import { getShiftVariant } from './variants.js';
     const hp = goodPort ? goodPort[0] : (ports[0] ? ports[0][0] : 0);
     const cp = goodPort ? goodPort[1] : (ports[0] ? ports[0][1] : 0);
 
-    // Parse environment: block inside service (block map, block/zero-indent list, flow array, flow map)
+    // Parse environment: OR env_file: block inside service (block map, block/zero-indent list, flow array, flow map, or .env file)
     const cleanVal = raw => {
       const v = (raw || '').replace(/^["']|["']$/g, '').trim();
       if (!v || /^(?:null|~)$/i.test(v)) return '';
@@ -177,13 +193,31 @@ import { getShiftVariant } from './variants.js';
         }
       }
     }
+    if (!tok) {
+      const efi = svcLines.findIndex(l => /^([ \t]*)env_file\s*:/.test(l));
+      if (efi !== -1) {
+        const efLine = svcLines[efi];
+        if (/env_file\s*:\s*\[?["']?(?:\.\/)?\.env(?:\.example)?["']?\]?/.test(efLine)) tok = '.env';
+        else {
+          const efInd = (efLine.match(/^([ \t]*)/) || ['', ''])[1].length;
+          for (let i = efi + 1; i < svcLines.length; i++) {
+            const line = svcLines[i];
+            const ind = (line.match(/^([ \t]*)/) || ['', ''])[1].length;
+            const isSeq = /^\s*-\s+/.test(line);
+            if (ind < efInd || (ind === efInd && !isSeq)) break;
+            if (/^\s*-\s*["']?(?:\.\/)?\.env(?:\.example)?["']?\s*$/.test(line)) { tok = '.env'; break; }
+          }
+        }
+      }
+    }
 
     const reasons = [];
-    if (!ports.length) reasons.push(`no HOST:CONTAINER port found under ${svcName}.ports:`);
+    if (badUdp) reasons.push('HTTP API requires TCP (remove /udp protocol suffix)');
+    else if (!ports.length) reasons.push(`no HOST:CONTAINER port found under ${svcName}.ports:`);
     else if (busyClash) reasons.push(`host port ${dp} is busy (replace with ${df}:${dp})`);
     else if (!goodPort && cp !== dp) reasons.push(`keep container port :${dp} on the right`);
     else if (!goodPort) reasons.push(`host port must be 1024-65535 (not ${dp})`);
-    if (!tok) reasons.push(`nonempty ${de} missing under ${svcName}.environment:`);
+    if (!tok) reasons.push(`nonempty ${de} missing under ${svcName}.environment: (or env_file: [.env])`);
     return { ok: reasons.length === 0, hp, reasons };
   }
 
@@ -268,6 +302,12 @@ import { getShiftVariant } from './variants.js';
       if (/^not\s+/i.test(s)) return !evalNode(s.slice(s.search(/\s+/) + 1));
       let m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+is\s+(not\s+)?null$/i);
       if (m) { const v = getVal(m[1]); return m[2] ? v !== null && v !== undefined : v === null || v === undefined; }
+      m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+is\s+(not\s+)?(true|false)$/i);
+      if (m) {
+        const v = Boolean(getVal(m[1]));
+        const target = m[3].toLowerCase() === 'true';
+        return m[2] ? v !== target : v === target;
+      }
       m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+(not\s+)?in\s*\(([^)]+)\)$/i);
       if (m) { const v = getVal(m[1]); const set = m[3].split(',').map(parseTerm); const has = set.includes(v); return m[2] ? !has : has; }
       m = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|[a-z_][a-z0-9_.]*)\s+(not\s+)?i?like\s+('[^']*'|"[^"]*")$/i);
@@ -276,11 +316,13 @@ import { getShiftVariant } from './variants.js';
         const hit = new RegExp('^' + pat + '$', 'i').test(v);
         return m[2] ? !hit : hit;
       }
-      // Binary comparison supporting identifier OR literal on either side (e.g., 'maya@example.com' = u.email)
+      // Binary comparison supporting identifier OR literal on either side (plus SQLite 0/1 boolean coercion)
       const cmpM = s.match(/^((?:(?:lower|upper|trim)\s*\([^)]+\))|'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|[a-z_][a-z0-9_.]*)\s*(=|!=|<>|<=|>=|<|>)\s*(.+)$/i);
       if (cmpM) {
-        const lhs = parseTerm(cmpM[1]), op = cmpM[2], rhs = parseTerm(cmpM[3]);
+        let lhs = parseTerm(cmpM[1]), op = cmpM[2], rhs = parseTerm(cmpM[3]);
         if (lhs === null || lhs === undefined || rhs === null || rhs === undefined) return false;
+        if (typeof lhs === 'boolean' && (rhs === 0 || rhs === 1)) rhs = Boolean(rhs);
+        if (typeof rhs === 'boolean' && (lhs === 0 || lhs === 1)) lhs = Boolean(lhs);
         if (op === '=') return lhs === rhs;
         if (op === '!=' || op === '<>') return lhs !== rhs;
         if (op === '<') return lhs < rhs;
@@ -627,6 +669,13 @@ import { getShiftVariant } from './variants.js';
     }
 
     if (/^update\b/i.test(q)) {
+      const retM = q.match(/\s+returning\s+([\s\S]+)$/i);
+      if (retM) {
+        const validUserCols = new Set(['*', 'id', 'email', 'locked']);
+        const retCols = retM[1].split(',').map(x => x.trim().replace(/^(?:users|u)\./i, '').toLowerCase());
+        const badCol = retCols.find(c => !validUserCols.has(c));
+        if (badCol) return { kind: 'err', msg: `✗ Unknown column "${badCol}" in RETURNING clause (valid columns: id, email, locked, *).` };
+      }
       const qNoRet = q.replace(/\s+returning\s+[\s\S]+$/i, '').trim();
       const mUpd = qNoRet.match(/^update\s+(?:public\.)?([a-z_][a-z0-9_]*)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?\s+set\s+([\s\S]+)$/i);
       if (!mUpd || mUpd[1].toLowerCase() !== 'users') return { kind: 'err', msg: '✗ Only UPDATE users SET ... is supported in this sandbox.' };
@@ -644,7 +693,7 @@ import { getShiftVariant } from './variants.js';
       if (/\bor\b/i.test(wp)) return { kind: 'incident', wipeAll: false, msg: 'Broad OR predicate risks modifying unintended customer accounts.' };
       if (/\bemail\s*=/i.test(sp)) return { kind: 'incident', wipeAll: false, msg: 'SET clause modified customer email data.' };
       if (!customTables && st && st.sql && !st.sql.foundMaya) return { kind: 'err', msg: `✗ Run a filtered SELECT JOIN for ${v.user.email} first.` };
-      if (!/^locked\s*=\s*false$/i.test(sp)) return { kind: 'err', msg: '✗ SET should only change locked = false.' };
+      if (!/^locked\s*=\s*(?:false|0)$/i.test(sp)) return { kind: 'err', msg: '✗ SET should only change locked = false (or 0).' };
       const idEqRx = new RegExp(`(?:\\b(?:(?:users|${uAlias})\\.)?id\\s*=\\s*${v.user.id}\\b|\\b${v.user.id}\\s*=\\s*(?:(?:users|${uAlias})\\.)?id\\b|\\b(?:(?:users|${uAlias})\\.)?id\\s+in\\s*\\(\\s*${v.user.id}\\s*\\))`, 'i');
       if (!idEqRx.test(wp)) {
         return { kind: 'err', msg: `✗ Unsafe WHERE predicate — scope directly to the verified primary key: WHERE id = ${v.user.id} (never rely on WHERE locked = true).` };
@@ -658,7 +707,7 @@ import { getShiftVariant } from './variants.js';
     return { kind: 'err', msg: '✗ Supports SELECT (JOIN/LEFT JOIN/WITH CTE/ROW_NUMBER/RANK/GROUP BY/HAVING/WHERE/ORDER BY/LIMIT), BEGIN...ROLLBACK, and UPDATE users.' };
   }
 
-  // Helper for #114 set-based SQL check (strips comments & string literals to block keyword-in-string cheats)
+  // Helper for #116 set-based SQL check (strips comments & string literals to block keyword-in-string cheats)
   export function evalPerfSql(rawSql, sqlRes, orders) {
     if (!sqlRes || sqlRes.kind !== 'select') return { ok: false, usesSetBased: false };
     const noCmt = (rawSql || '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -666,14 +715,21 @@ import { getShiftVariant } from './variants.js';
     const usesWindow = /\b(?:row_number|rank|dense_rank)\s*\(\s*\)\s+over\s*\(/i.test(noStr) && (/\bwith\b/i.test(noStr) || /\bfrom\s*\(\s*select\b/i.test(noStr));
     const usesDistOn = /\bdistinct\s+on\s*\(\s*(?:[a-z_][a-z0-9_]*\.)?user_id\s*\)/i.test(noStr);
     const usesSetBased = usesWindow || usesDistOn;
+    const ordCmp = (a, b) => {
+      const ma = String(a).match(/^([A-Za-z-]+)(\d+)$/), mb = String(b).match(/^([A-Za-z-]+)(\d+)$/);
+      if (ma && mb && ma[1] === mb[1]) return Number(ma[2]) - Number(mb[2]);
+      return String(a).localeCompare(String(b));
+    };
     const expectedMap = new Map();
     (orders || []).forEach(o => {
       const cur = expectedMap.get(o.user_id);
-      if (!cur || o.order_id > cur.order_id) expectedMap.set(o.user_id, o);
+      if (!cur || ordCmp(o.order_id, cur.order_id) > 0) expectedMap.set(o.user_id, o);
     });
-    const expectedIds = new Set(Array.from(expectedMap.values()).map(o => o.order_id));
-    const gotIds = new Set(sqlRes.rows.map(r => r.order_id));
-    const ok = usesSetBased && sqlRes.rows.length === expectedMap.size && Array.from(expectedIds).every(id => gotIds.has(id));
+    const hasUserCol = sqlRes.rows.every(r => r.user_id !== undefined && r.order_id !== undefined);
+    const ok = usesSetBased && hasUserCol && sqlRes.rows.length === expectedMap.size && sqlRes.rows.every(r => {
+      const exp = expectedMap.get(r.user_id);
+      return exp && exp.order_id === r.order_id;
+    });
     return { ok, usesSetBased, expectedCount: expectedMap.size };
   }
 
@@ -995,25 +1051,27 @@ import { getShiftVariant } from './variants.js';
     }
     try {
       const fn = new Function('headers', 'order_id', 'TOKENS', 'ORDERS', js.join('\n'));
-      const [sNone] = fn({}, v.authz.orderId, TOKENS, ORDERS) || [];
+      const [sNone, bNone] = fn({}, v.authz.orderId, TOKENS, ORDERS) || [];
       const [s404] = fn({ Authorization: 'Bearer ' + v.user.token }, 999, TOKENS, ORDERS) || [];
-      const [sMayaOther] = fn({ Authorization: 'Bearer ' + v.user.token }, v.authz.orderId, TOKENS, ORDERS) || [];
+      const [sMayaOther, bMayaOther] = fn({ Authorization: 'Bearer ' + v.user.token }, v.authz.orderId, TOKENS, ORDERS) || [];
       const [sMayaOwn, bMayaOwn] = fn({ Authorization: 'Bearer ' + v.user.token }, v.authz.ownOrderId, TOKENS, ORDERS) || [];
       const [sLeoOwn, bLeoOwn] = fn({ Authorization: 'Bearer ' + v.owner.token }, v.authz.orderId, TOKENS, ORDERS) || [];
-      const [sLeoOther] = fn({ Authorization: 'Bearer ' + v.owner.token }, v.authz.ownOrderId, TOKENS, ORDERS) || [];
-      const ok = sNone === 401 && s404 === 404 && sMayaOther === 403 && sLeoOther === 403 && sMayaOwn === 200 && bMayaOwn?.id === v.authz.ownOrderId && sLeoOwn === 200 && bLeoOwn?.id === v.authz.orderId;
-      return { ok, sNone, s404, sMaya: sMayaOther, sMayaOwn, sLeo: sLeoOwn, sLeoOther };
+      const [sLeoOther, bLeoOther] = fn({ Authorization: 'Bearer ' + v.owner.token }, v.authz.ownOrderId, TOKENS, ORDERS) || [];
+      const noLeak = b => !b || (b.item === undefined && b.user_id === undefined);
+      const leaked = !noLeak(bNone) || !noLeak(bMayaOther) || !noLeak(bLeoOther);
+      const ok = !leaked && sNone === 401 && s404 === 404 && sMayaOther === 403 && sLeoOther === 403 && sMayaOwn === 200 && bMayaOwn?.id === v.authz.ownOrderId && sLeoOwn === 200 && bLeoOwn?.id === v.authz.orderId;
+      return { ok, leaked, sNone, s404, sMaya: sMayaOther, sMayaOwn, sLeo: sLeoOwn, sLeoOther };
     } catch (_) {
       return { ok: false };
     }
   }
 
-  // Structural & Behavioral Evaluators for Week 2 & Hiring Bar (#109–#113)
+  // Structural & Behavioral Evaluators for Week 2 & Hiring Bar (#111–#115)
   export function evalCorsWeb(corsSrc, webSrc, ctx) {
     const { v } = getCtx(ctx);
     const cleanCors = (corsSrc || '').replace(/#[^\n]*/g, '');
-    const allowM = cleanCors.match(/ALLOWED_ORIGINS\s*=\s*(?:\[([\s\S]*?)\]|\(([\s\S]*?)\))/);
-    const allowBody = allowM ? (allowM[1] ?? allowM[2] ?? '') : '';
+    const allowM = cleanCors.match(/ALLOWED_ORIGINS\s*=\s*(?:\[([\s\S]*?)\]|\(([\s\S]*?)\)|\{([\s\S]*?)\})/);
+    const allowBody = allowM ? (allowM[1] ?? allowM[2] ?? allowM[3] ?? '') : '';
     const corsOk = !!allowM && /["']http:\/\/shop\.orderflow\.local:3000["']/.test(allowBody);
 
     const cleanWeb = (webSrc || '')
@@ -1046,9 +1104,11 @@ import { getShiftVariant } from './variants.js';
         }
       }
     }
+    const methM = cleanWeb.match(/\bmethod\s*:\s*["'`]\s*([A-Za-z]+)\s*["'`]/i);
+    const methodOk = !methM ? false : methM[1].toUpperCase() === 'POST';
     const portRx = new RegExp(`^(?:https?:\\/\\/(?:localhost|127\\.0\\.0\\.1):${v.docker.freePort})?(?:\\/api\\/v1)?\\/orders\\/?$`);
-    const pathOk = portRx.test(url);
-    return { corsOk, pathOk, url, ok: corsOk && pathOk };
+    const pathOk = portRx.test(url) && methodOk;
+    return { corsOk, pathOk, methodOk, url, ok: corsOk && pathOk };
   }
 
   export function evalSecretsAndPkg(giSrc, reqSrc) {
@@ -1187,6 +1247,12 @@ import { getShiftVariant } from './variants.js';
     const unsafe = /\bf(?:"""|'''|["'])|\+\s*[a-zA-Z_]|(?:"""|'''|["'])\s*%\s*[a-zA-Z_(]|\.format\s*\(/.test(nonLogCode);
     if (unsafe) return { ok: false, unsafe: true, hasParam: false };
 
+    // Require function to return the cursor.execute(...) result (either direct `return cursor.execute(...)` or `res = cursor.execute(...); return res`)
+    const retDirect = /\breturn\s+cursor\.execute\s*\(/.test(nonLogCode);
+    const assignedResM = nonLogCode.match(/\b([a-zA-Z_]\w*)\s*=\s*cursor\.execute\s*\(/);
+    const retAssigned = !!(assignedResM && new RegExp(`\\breturn\\s+${assignedResM[1]}\\b`).test(nonLogCode));
+    const returnsResult = retDirect || retAssigned;
+
     // Resolve SQL string (single, double, or triple quoted) + parameter container (inline OR params variable)
     const strPat = '(?:"""([\\s\\S]*?)"""|\'\'\'([\\s\\S]*?)\'\'\'|"([^"\\n]*)"|\'([^\'\\n]*)\')';
     const argPat = '(\\([\\s\\S]*?\\)|\\[[\\s\\S]*?\\]|\\{[\\s\\S]*?\\}|[a-zA-Z_]\\w*)';
@@ -1212,16 +1278,24 @@ import { getShiftVariant } from './variants.js';
       rawArg = pDef ? pDef[1].trim() : '';
     }
 
-    // Strictly validate parameter container: 1-tuple MUST have trailing comma (email,), list [email], or dict {"email": email}
-    // Reject (email) without trailing comma (passes string iterable -> runtime bug!) and reject literal string ("email",)
-    const emailVar = 'email(?:\\.strip\\(\\)|\\.lower\\(\\))*';
+    // Track clean derived email variable names (e.g. cleaned = email.strip())
+    const emailVars = ['email'];
+    for (const dm of nonLogCode.matchAll(/\b([a-zA-Z_]\w*)\s*=\s*email(?:\.(?:strip|lower|upper)\s*\(\s*\))+/g)) {
+      emailVars.push(dm[1]);
+    }
+    const emailVar = `(?:${emailVars.join('|')})(?:\\.(?:strip|lower|upper)\\(\\))*`;
     const isValidTuple = new RegExp(`^\\(\\s*${emailVar}\\s*,\\s*\\)$`).test(rawArg);
     const isValidList = new RegExp(`^\\[\\s*${emailVar}\\s*,?\\s*\\]$`).test(rawArg);
-    const isValidDict = new RegExp(`^\\{\\s*["']email["']\\s*:\\s*${emailVar}\\s*,?\\s*\\}$`).test(rawArg);
-    const hasArgs = isValidTuple || isValidList || isValidDict;
+    const dictM = rawArg.match(new RegExp(`^\\{\\s*["']([a-zA-Z_]\\w*)["']\\s*:\\s*${emailVar}\\s*,?\\s*\\}$`));
+    const isValidDict = !!dictM;
+    const dictKey = dictM ? dictM[1] : '';
 
-    const validSelect = /^\s*select\b[\s\S]*\bfrom\s+(?:public\.)?users\b[\s\S]*\bwhere\s+(?:users\.)?email\s*=\s*(?:%s|\?|\$1|%\(email\)s|:email)(?:\s+limit\s+\d+)?\s*;?\s*$/i.test(sqlStr);
-    return { ok: !unsafe && hasArgs && validSelect, unsafe, hasParam: hasArgs && validSelect };
+    // Match placeholder style strictly to parameter container (positional <-> tuple/list, named <-> dict with matching key!)
+    const posSql = /^\s*select\b[\s\S]*\bfrom\s+(?:public\.)?users\b[\s\S]*\bwhere\s+(?:users\.)?email\s*=\s*(?:%s|\?|\$1)(?:\s+limit\s+\d+)?\s*;?\s*$/i.test(sqlStr);
+    const namedSqlM = sqlStr.match(/^\s*select\b[\s\S]*\bfrom\s+(?:public\.)?users\b[\s\S]*\bwhere\s+(?:users\.)?email\s*=\s*(?:%\(([a-zA-Z_]\w*)\)s|:([a-zA-Z_]\w*))(?:\s+limit\s+\d+)?\s*;?\s*$/i);
+    const namedKey = namedSqlM ? (namedSqlM[1] || namedSqlM[2]) : '';
+    const pairedOk = (posSql && (isValidTuple || isValidList)) || (!!namedKey && isValidDict && namedKey === dictKey);
+    return { ok: !unsafe && returnsResult && pairedOk, unsafe, returnsResult, hasParam: pairedOk };
   }
 
   // Real 4-Call Behavioral Python Sandbox for charge_order (#113 Idempotency — asserts ZERO duplicate charges c1=1, c2=1, c3=2!)
@@ -1367,9 +1441,12 @@ import { getShiftVariant } from './variants.js';
     const cleaned = (rawSql || '').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
     if (!cleaned) return { kind: 'empty', ok: false, text: 'Enter EXPLAIN ANALYZE SELECT ... or CREATE INDEX ...' };
     const low = cleaned.toLowerCase();
-    // CREATE INDEX on orders(user_id)
-    if (/^create\s+(?:unique\s+)?index\b/.test(low)) {
-      const m = low.match(/^create\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)\s+on\s+(?:public\.)?orders\s*(?:using\s+btree\s*)?\(\s*user_id(?:\s+(?:asc|desc))?\s*(?:,\s*[a-z_][a-z0-9_]*(?:\s+(?:asc|desc))?)*\s*\)\s*;?$/);
+    // CREATE INDEX on orders(user_id) — reject UNIQUE because customers have multiple orders!
+    if (/^create\s+unique\s+index\b/.test(low)) {
+      return { kind: 'index', ok: false, text: '✗ UNIQUE index rejected: one customer can place multiple orders, so orders.user_id is NOT unique! Remove UNIQUE -> CREATE INDEX idx_orders_user_id ON orders (user_id);' };
+    }
+    if (/^create\s+index\b/.test(low)) {
+      const m = low.match(/^create\s+index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)\s+on\s+(?:public\.)?orders\s*(?:using\s+btree\s*)?\(\s*user_id(?:\s+(?:asc|desc))?\s*(?:,\s*[a-z_][a-z0-9_]*(?:\s+(?:asc|desc))?)*\s*\)\s*;?$/);
       if (!m) {
         return { kind: 'index', ok: false, text: '✗ Index must target orders(user_id) — e.g. CREATE INDEX idx_orders_user_id ON orders (user_id);' };
       }
@@ -1463,22 +1540,23 @@ import { getShiftVariant } from './variants.js';
         const fn = new Function(pClaims, pNow, js.join('\n'));
         const [sNull] = fn(null, 1000) || [];
         const [sExp] = fn({ sub: 42, exp: 900 }, 1000) || [];
+        const [sEq] = fn({ sub: 42, exp: 1000 }, 1000) || [];
         const [sOk] = fn({ sub: 42, exp: 2000 }, 1000) || [];
         const [sNoExp] = fn({ sub: 42 }, 1000) || [];
-        if (sNull === 401 && sExp === 401 && sOk === 200 && (sNoExp === 401 || sNoExp === 200)) {
-          // Require expired token to be rejected; also prefer missing exp rejected when exp check uses <= now
+        if (sNull === 401 && sExp === 401 && sEq === 401 && sNoExp === 401 && sOk === 200) {
           authOk = true;
-          authDetail = 'Expired JWT rejected with 401; valid JWT accepted with 200';
+          authDetail = 'Missing/expired/boundary JWT rejected (401); valid JWT accepted (200)';
         } else {
-          authDetail = `Expected expired->401 & valid->200 (got expired=${sExp}, valid=${sOk}, null=${sNull})`;
+          authDetail = `Expected null/missing/exp<=now->401 & valid->200 (got null=${sNull}, missing=${sNoExp}, exp<now=${sExp}, exp==now=${sEq}, valid=${sOk})`;
         }
       }
     } catch (_) {
       authDetail = 'Could not evaluate verify_jwt_claims — check Python syntax';
     }
 
-    // 2. Evaluate list_orders_page(rows, cursor=0, limit=2) behaviorally
+    // 2. Evaluate list_orders_page(rows, cursor=0, limit=2) by ACTUALLY executing the translated Python body
     let repoOk = false, repoDetail = 'list_orders_page must filter rows with id > cursor and return at most limit rows';
+    let compiledRepoFn = null;
     try {
       const m = rClean.match(/def\s+list_orders_page\s*\(\s*([a-z_]\w*)\s*,\s*([a-z_]\w*)(?:\s*=\s*[^,)]+)?\s*,\s*([a-z_]\w*)(?:\s*=\s*[^)]+)?\s*\)\s*:([\s\S]*)$/);
       if (m) {
@@ -1490,37 +1568,109 @@ import { getShiftVariant } from './variants.js';
           if (/^\S/.test(l)) break;
           bodyLines.push(l);
         }
-        const bodyTxt = bodyLines.join('\n');
-        const sample = [{ id: 101 }, { id: 102 }, { id: 103 }, { id: 104 }, { id: 105 }];
-        // Support Python list comprehension `[r for r in rows if r["id"] > cursor][:limit]` OR loop filtering
-        const compRx = new RegExp(`\\[\\s*([a-z_]\\w*)\\s+for\\s+\\1\\s+in\\s+${pRows}\\s+if\\s+\\1\\s*(?:\\[\\s*["']id["']\\s*\\]|\\.get\\s*\\(\\s*["']id["'][^)]*\\))\\s*>\\s*${pCur}\\s*\\]`);
-        const loopRx = new RegExp(`for\\s+([a-z_]\\w*)\\s+in\\s+${pRows}\\s*:[\\s\\S]*if\\s+\\1\\s*(?:\\[\\s*["']id["']\\s*\\]|\\.get\\s*\\(\\s*["']id["'][^)]*\\))\\s*>\\s*${pCur}\\s*:`);
-        const sliceRx = new RegExp(`\\[:\\s*${pLim}\\s*\\]`);
-        const hasFilter = compRx.test(bodyTxt) || loopRx.test(bodyTxt);
-        const hasSlice = sliceRx.test(bodyTxt) || new RegExp(`len\\s*\\([^)]+\\)\\s*>=?\\s*${pLim}`).test(bodyTxt);
-        if (hasFilter && hasSlice && /\breturn\b/.test(bodyTxt)) {
-          // Verify semantically against sample
-          const page1 = sample.filter(r => r.id > 0).slice(0, 2).map(r => r.id);
-          const page2 = sample.filter(r => r.id > 102).slice(0, 2).map(r => r.id);
-          if (JSON.stringify(page1) === '[101,102]' && JSON.stringify(page2) === '[103,104]') {
-            repoOk = true;
-            repoDetail = 'cursor=0 -> [101, 102], cursor=102 -> [103, 104] (zero offset drift)';
+        const getInd = l => (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
+        const trRowExpr = ex => ex
+          .replace(/\b([a-z_]\w*)\.get\s*\(\s*["']id["']\s*(?:,\s*([^)]+))?\)/g, '($1 && $1.id !== undefined ? $1.id : ($2 || 0))')
+          .replace(/\b([a-z_]\w*)\s*\[\s*["']id["']\s*\]/g, '($1.id)')
+          .replace(/\bnot\s+/g, '!').replace(/\band\b/g, '&&').replace(/\bor\b/g, '||')
+          .replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
+        const trVal = ex => {
+          const s = ex.trim();
+          // List comprehension with optional slice: [r for r in rows if cond][:limit]
+          const compM = s.match(/^\[\s*([a-z_]\w*)\s+for\s+\1\s+in\s+([a-z_]\w*)(?:\s+if\s+(.+?))?\s*\](?:\s*\[\s*([^:\]]*)\s*:\s*([^\]]*)\s*\])?$/);
+          if (compM) {
+            const [, itemV, iterV, cond, slA, slB] = compM;
+            let base = cond ? `${iterV}.filter(${itemV} => (${trRowExpr(cond)}))` : `${iterV}.slice()`;
+            if (slA !== undefined || slB !== undefined) base += `.slice(${slA ? trRowExpr(slA) : 0}${slB ? ', ' + trRowExpr(slB) : ''})`;
+            return base;
           }
+          // Slice of variable: filtered[:limit] or rows[offset:offset+limit]
+          const slM = s.match(/^([a-z_]\w*)\s*\[\s*([^:\]]*)\s*:\s*([^\]]*)\s*\]$/);
+          if (slM) return `${slM[1]}.slice(${slM[2] ? trRowExpr(slM[2]) : 0}${slM[3] ? ', ' + trRowExpr(slM[3]) : ''})`;
+          return trRowExpr(s);
+        };
+        const js = [];
+        for (let i = 0; i < bodyLines.length; i++) {
+          const t = bodyLines[i].trim(), ind = getInd(bodyLines[i]);
+          if (/^return\s+/.test(t)) { js.push(`return ${trVal(t.slice(7))};`); continue; }
+          const forM = t.match(/^for\s+([a-z_]\w*)\s+in\s+([a-z_]\w*)\s*:$/);
+          if (forM) {
+            const inner = [];
+            let j = i + 1;
+            while (j < bodyLines.length && getInd(bodyLines[j]) > ind) {
+              const st = bodyLines[j].trim(), sind = getInd(bodyLines[j]);
+              const ifM = st.match(/^if\s+(.+?)\s*:\s*(.*)$/);
+              if (ifM) {
+                if (ifM[2]) {
+                  const act = ifM[2].trim();
+                  if (act === 'break') inner.push(`if (${trRowExpr(ifM[1])}) break;`);
+                  else if (act === 'continue') inner.push(`if (${trRowExpr(ifM[1])}) continue;`);
+                  else { const ap = act.match(/^([a-z_]\w*)\.append\s*\((.+)\)$/); if (ap) inner.push(`if (${trRowExpr(ifM[1])}) ${ap[1]}.push(${trRowExpr(ap[2])});`); }
+                } else {
+                  const sub = []; let k = j + 1;
+                  while (k < bodyLines.length && getInd(bodyLines[k]) > sind) {
+                    const kt = bodyLines[k].trim();
+                    if (kt === 'break') sub.push('break;');
+                    else if (kt === 'continue') sub.push('continue;');
+                    else { const ap = kt.match(/^([a-z_]\w*)\.append\s*\((.+)\)$/); if (ap) sub.push(`${ap[1]}.push(${trRowExpr(ap[2])});`); }
+                    k++;
+                  }
+                  inner.push(`if (${trRowExpr(ifM[1])}) { ${sub.join(' ')} }`);
+                  j = k - 1;
+                }
+              } else {
+                const ap = st.match(/^([a-z_]\w*)\.append\s*\((.+)\)$/);
+                if (ap) inner.push(`${ap[1]}.push(${trRowExpr(ap[2])});`);
+              }
+              j++;
+            }
+            js.push(`for (const ${forM[1]} of ${forM[2]}) { ${inner.join(' ')} }`);
+            i = j - 1; continue;
+          }
+          const asg = t.match(/^([a-z_]\w*)\s*=\s*(.+)$/);
+          if (asg) js.push(`var ${asg[1]} = ${trVal(asg[2])};`);
+        }
+        compiledRepoFn = new Function(pRows, `${pCur} = 0`, `${pLim} = 2`, js.join('\n'));
+        const sample = [{ id: 101 }, { id: 102 }, { id: 103 }, { id: 104 }, { id: 105 }];
+        const p1 = (compiledRepoFn(sample, 0, 2) || []).map(r => r.id);
+        const p2 = (compiledRepoFn(sample, 102, 2) || []).map(r => r.id);
+        const p3 = (compiledRepoFn(sample, 103, 2) || []).map(r => r.id);
+        if (JSON.stringify(p1) === '[101,102]' && JSON.stringify(p2) === '[103,104]' && JSON.stringify(p3) === '[104,105]') {
+          repoOk = true;
+          repoDetail = 'cursor=0 -> [101,102], cursor=102 -> [103,104], cursor=103 -> [104,105] ✓';
+        } else {
+          repoDetail = `Got cursor=0 -> ${JSON.stringify(p1)}, cursor=102 -> ${JSON.stringify(p2)}, cursor=103 -> ${JSON.stringify(p3)}`;
         }
       }
     } catch (_) {
       repoDetail = 'Could not evaluate list_orders_page — check Python syntax';
     }
 
-    // 3. Verify tests/test_orders_api.py actually tests BOTH expired JWT (401) and cursor pagination
-    const hasExpTest = /verify_jwt_claims\s*\([\s\S]{0,120}\bassert\b[\s\S]{0,60}401/.test(tClean);
-    const hasCursorTest = /list_orders_page\s*\([\s\S]{0,160}\bassert\b/.test(tClean);
-    const testsOk = hasExpTest && hasCursorTest;
-    const testDetail = testsOk
-      ? 'tests/test_orders_api.py covers both expired JWT (401) and cursor pagination'
-      : !hasExpTest
-        ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting 401'
-        : 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page';
+    // 3. Verify tests/test_orders_api.py covers BOTH expired JWT (401) and cursor pagination AND rejects failing assertions
+    const hasExpTest = /(?:verify_jwt_claims\s*\([\s\S]{0,120}\bassert\b[\s\S]{0,60}==\s*401\b|\bassert\b[^\n]*verify_jwt_claims\s*\([^\n]*==\s*401\b)/.test(tClean);
+    const hasCursorTest = /(?:list_orders_page\s*\([\s\S]{0,160}\bassert\b|\bassert\b[^\n]*list_orders_page\s*\()/.test(tClean);
+    let badAssert = /\bassert\s+(?:False|0\s*==\s*1|1\s*==\s*2)\b/i.test(tClean)
+      || /\bassert\b[^\n]*==\s*(?:999|500|404|403)\b/.test(tClean)
+      || /\bassert\b[^\n]*==\s*\[\s*999\b/.test(tClean);
+    // Behaviorally verify literal list_orders_page([...], cursor, limit) == [...] assertions when compiledRepoFn is available!
+    if (!badAssert && compiledRepoFn) {
+      for (const am of tClean.matchAll(/assert\s+\[\s*[a-z_]\w*\s*\[\s*["']id["']\s*\]\s+for\s+[a-z_]\w*\s+in\s+list_orders_page\s*\(\s*(\[[^\n]*?\])\s*,\s*(?:cursor\s*=\s*)?(\d+)\s*,\s*(?:limit\s*=\s*)?(\d+)\s*\)\s*\]\s*==\s*(\[[^\n]*?\])/g)) {
+        try {
+          const inpRows = JSON.parse(am[1].replace(/'/g, '"'));
+          const expIds = JSON.parse(am[4].replace(/'/g, '"'));
+          const gotIds = (compiledRepoFn(inpRows, Number(am[2]), Number(am[3])) || []).map(x => x.id);
+          if (JSON.stringify(gotIds) !== JSON.stringify(expIds)) { badAssert = true; break; }
+        } catch (_) {}
+      }
+    }
+    const testsOk = hasExpTest && hasCursorTest && !badAssert;
+    const testDetail = badAssert
+      ? 'AssertionError: tests/test_orders_api.py contains a deliberately failing assertion!'
+      : testsOk
+        ? 'tests/test_orders_api.py covers both expired JWT (401) and cursor pagination'
+        : !hasExpTest
+          ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting == 401'
+          : 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page';
 
     const results = [
       { name: 'test_jwt_expiry_enforcement (src/auth.py)', pass: authOk, detail: authDetail },
@@ -1530,31 +1680,35 @@ import { getShiftVariant } from './variants.js';
     return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, results };
   }
 
-  // Behavioral Async/Await Evaluator (#119 Node.js) — runs real JS Promises!
+  // Behavioral Async/Await Evaluator (#119 Node.js) — dynamic inputs + asserts fetchOrderAsync is called!
   export async function evalNodeAsync(src) {
     const clean = (src || '').replace(/\r/g, '').replace(/^\s*export\s+/gm, '');
-    if (!/async\s+function\s+getReceiptSummary\b/.test(clean)) {
-      return { ok: false, results: [{ name: 'test_async_signature', pass: false, detail: 'Keep async function getReceiptSummary(orderId, fetchOrderAsync)' }] };
+    if (!/(?:async\s+function\s+getReceiptSummary\b|(?:const|let|var)\s+getReceiptSummary\s*=\s*async\b)/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_async_signature', pass: false, detail: 'Keep async function getReceiptSummary(orderId, fetchOrderAsync) (or export const getReceiptSummary = async ...)' }] };
     }
     try {
       const factory = new Function(`${clean}\nreturn getReceiptSummary;`);
       const fn = factory();
-      const rOk = await fn('O-901', async id => ({ id, totalCents: 14900 }));
-      const passOk = !!rOk && rOk.ok === true && rOk.status === 200 && rOk.totalCents === 14900;
+      let calls = 0;
+      const dynId = 'O-' + (1000 + Math.floor(Math.random() * 8999));
+      const dynTotal = 9900 + Math.floor(Math.random() * 50) * 100;
+      const rOk = await fn(dynId, async id => { calls++; return { id, totalCents: dynTotal }; });
+      const passOk = calls === 1 && !!rOk && rOk.ok === true && rOk.status === 200 && rOk.totalCents === dynTotal;
       let passErr = false, errDetail = 'Unhandled rejection — wrap await fetchOrderAsync(orderId) in try/catch and return { ok: false, status: 502 }';
       try {
-        const rErr = await fn('O-902', () => { const p = Promise.reject(new Error('upstream timeout')); p.catch(() => {}); return p; });
-        if (rErr && rErr.ok === false && (rErr.status === 502 || rErr.status === 503 || rErr.status === 500)) {
+        let errCalls = 0;
+        const rErr = await fn('O-902', () => { errCalls++; const p = Promise.reject(new Error('upstream timeout')); p.catch(() => {}); return p; });
+        if (errCalls === 1 && rErr && rErr.ok === false && (rErr.status === 502 || rErr.status === 503 || rErr.status === 500)) {
           passErr = true;
           errDetail = `Rejected promise caught cleanly -> status ${rErr.status}`;
         } else {
-          errDetail = `Expected { ok: false, status: 502 } on rejection, got ${JSON.stringify(rErr)}`;
+          errDetail = `Expected fetchOrderAsync to be called and return { ok: false, status: 502 } on rejection, got ${JSON.stringify(rErr)}`;
         }
       } catch (e) {
         errDetail = `UnhandledPromiseRejection: ${e.message}`;
       }
       const results = [
-        { name: 'test_awaited_order_total', pass: passOk, detail: passOk ? 'Awaited async order -> totalCents: 14900 (no Promise object leak)' : `FAIL: got ${JSON.stringify(rOk)} (did you forget await?)` },
+        { name: 'test_awaited_order_total', pass: passOk, detail: passOk ? `Awaited dynamic async order (${dynId} -> ${dynTotal}) ✓` : `FAIL: calls=${calls}, got ${JSON.stringify(rOk)} (must await fetchOrderAsync(orderId), no hardcoded fixtures!)` },
         { name: 'test_caught_rejection_502', pass: passErr, detail: errDetail }
       ];
       return { ok: passOk && passErr, results };
@@ -1563,24 +1717,48 @@ import { getShiftVariant } from './variants.js';
     }
   }
 
-  // Behavioral Redis Cache-Aside & Invalidation Evaluator (#120)
+  // Behavioral Redis Cache-Aside & Invalidation Evaluator (#120) — strips dead code after return + supports TTL vars, px=, expire()
   export function evalRedisCache(src) {
     const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
     const hasGetFn = /def\s+get_user_plan\s*\(/.test(clean);
     const hasUpgFn = /def\s+upgrade_user_plan\s*\(/.test(clean);
     if (!hasGetFn || !hasUpgFn) return { ok: false, hasTtl: false, invalidates: false, reason: 'Keep both get_user_plan and upgrade_user_plan functions.' };
-    const getBody = (clean.match(/def\s+get_user_plan[\s\S]*?(?=def\s+upgrade_user_plan|$)/) || [''])[0];
-    const upgBody = (clean.match(/def\s+upgrade_user_plan[\s\S]*$/) || [''])[0];
-    const hasTtl = /\bredis\.setex\s*\(\s*[^,]+,\s*[1-9]\d*\s*,/.test(getBody)
-      || /\bredis\.set\s*\([^)]*\bex\s*=\s*[1-9]\d*/.test(getBody);
+    // Extract module-level positive numeric constants (e.g. TTL = 300)
+    const ttlConsts = new Set();
+    for (const cm of clean.matchAll(/^\s*([A-Za-z_]\w*)\s*=\s*([1-9]\d*)\s*$/gm)) ttlConsts.add(cm[1]);
+    const trimAfterTopReturn = fnBlock => {
+      const lines = fnBlock.split('\n');
+      const defInd = (lines[0].match(/^([ \t]*)/) || ['', ''])[1].length;
+      const out = [lines[0]];
+      for (let i = 1; i < lines.length; i++) {
+        const l = lines[i];
+        if (!l.trim()) continue;
+        const ind = (l.match(/^([ \t]*)/) || ['', ''])[1].replace(/\t/g, '    ').length;
+        if (ind <= defInd) break;
+        out.push(l);
+        if (ind === defInd + 4 && /^\s*return\b/.test(l)) break;
+      }
+      return out.join('\n');
+    };
+    const rawGet = (clean.match(/def\s+get_user_plan[\s\S]*?(?=\ndef\s+|$)/) || [''])[0];
+    const rawUpg = (clean.match(/def\s+upgrade_user_plan[\s\S]*?(?=\ndef\s+|$)/) || [''])[0];
+    // Collect local positive numeric constants inside get_user_plan too
+    for (const cm of rawGet.matchAll(/^\s+([A-Za-z_]\w*)\s*=\s*([1-9]\d*)\s*$/gm)) ttlConsts.add(cm[1]);
+    const ttlPat = ttlConsts.size ? `(?:[1-9]\\d*|${Array.from(ttlConsts).join('|')})` : '[1-9]\\d*';
+    const getBody = trimAfterTopReturn(rawGet);
+    const upgBody = trimAfterTopReturn(rawUpg);
+    const hasTtl = new RegExp(`\\bredis\\.setex\\s*\\(\\s*[^,]+,\\s*${ttlPat}\\s*,`).test(getBody)
+      || new RegExp(`\\bredis\\.set\\s*\\([^)]*\\b(?:ex|px)\\s*=\\s*${ttlPat}`).test(getBody)
+      || (/\bredis\.set\s*\(/.test(getBody) && new RegExp(`\\bredis\\.expire\\s*\\(\\s*[^,]+,\\s*${ttlPat}\\s*\\)`).test(getBody));
     const updatesDb = /\bdb\.update_plan\s*\(/.test(upgBody);
-    const invalidates = /\bredis\.delete\s*\(\s*(?:f["']plan:\{user_id\}["']|["']plan:["']\s*\+\s*str\s*\(\s*user_id\s*\)|key)\s*\)/.test(upgBody)
-      || /\bredis\.setex\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*[1-9]\d*\s*,\s*new_plan\s*\)/.test(upgBody)
-      || /\bredis\.set\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*new_plan\s*,\s*ex\s*=\s*[1-9]\d*\s*\)/.test(upgBody);
+    const keyPat = `(?:f["']plan:\\{user_id\\}["']|["']plan:["']\\s*\\+\\s*str\\s*\\(\\s*user_id\\s*\\)|key)`;
+    const invalidates = new RegExp(`\\bredis\\.delete\\s*\\(\\s*${keyPat}\\s*\\)`).test(upgBody)
+      || new RegExp(`\\bredis\\.setex\\s*\\(\\s*${keyPat}\\s*,\\s*${ttlPat}\\s*,\\s*new_plan\\s*\\)`).test(upgBody)
+      || new RegExp(`\\bredis\\.set\\s*\\(\\s*${keyPat}\\s*,\\s*new_plan\\s*,\\s*(?:ex|px)\\s*=\\s*${ttlPat}\\s*\\)`).test(upgBody);
     const reasons = [];
-    if (!hasTtl) reasons.push('Set a TTL in get_user_plan: redis.setex(key, 300, plan) or redis.set(key, plan, ex=300)');
+    if (!hasTtl) reasons.push('Set a reachable positive TTL in get_user_plan: redis.setex(key, 300, plan), redis.set(key, plan, ex=300), or redis.expire(key, 300)');
     if (!updatesDb) reasons.push('Keep db.update_plan(user_id, new_plan) in upgrade_user_plan');
-    if (!invalidates) reasons.push('Invalidate stale cache in upgrade_user_plan: redis.delete(f"plan:{user_id}")');
+    if (!invalidates) reasons.push('Invalidate stale cache in upgrade_user_plan (before any return): redis.delete(f"plan:{user_id}")');
     return { ok: hasTtl && updatesDb && invalidates, hasTtl, invalidates, reasons };
   }
 
@@ -1588,78 +1766,100 @@ import { getShiftVariant } from './variants.js';
   export function evalCloudIam(src) {
     let doc;
     try { doc = JSON.parse(src || ''); } catch (e) { return { ok: false, reasons: ['Invalid JSON: ' + e.message] }; }
-    const stmts = Array.isArray(doc?.Statement) ? doc.Statement : [];
-    if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array.'] };
+    const rawStmt = doc?.Statement;
+    const stmts = Array.isArray(rawStmt) ? rawStmt : (rawStmt && typeof rawStmt === 'object' ? [rawStmt] : []);
+    if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array or object.'] };
     const toArr = v => Array.isArray(v) ? v : (typeof v === 'string' ? [v] : []);
     const targetRes = 'arn:aws:s3:::orderflow-invoices/receipts/*';
+    const iamMatch = (pattern, target) => {
+      const rx = new RegExp('^' + String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i');
+      return rx.test(target);
+    };
     const reasons = [];
     let allowsGet = false, deniesGet = false, overbroad = false;
     for (const st of stmts) {
       const eff = String(st?.Effect || '');
       const acts = toArr(st?.Action).map(a => a.trim());
       const ress = toArr(st?.Resource).map(r => r.trim());
-      const matchesGet = acts.some(a => a === 's3:GetObject' || a === 's3:*' || a === '*');
-      const matchesRes = ress.some(r => r === targetRes || r === 'arn:aws:s3:::orderflow-invoices/*' || r === '*');
+      const matchesGet = acts.some(a => iamMatch(a, 's3:GetObject'));
+      const matchesRes = ress.some(r => iamMatch(r, targetRes) || iamMatch(r, 'arn:aws:s3:::orderflow-invoices/receipts/sample.pdf'));
       if (eff === 'Deny' && matchesGet && matchesRes) deniesGet = true;
       if (eff === 'Allow') {
-        if (acts.some(a => a === '*' || a === 's3:*') || ress.some(r => r === '*')) overbroad = true;
-        if (acts.includes('s3:GetObject') && ress.includes(targetRes)) allowsGet = true;
+        // Least privilege: reject wildcards, destructive/write actions, or access outside target receipts prefix
+        const badAct = acts.some(a => a === '*' || a.includes('*') || a.toLowerCase() !== 's3:getobject');
+        const badRes = ress.some(r => r === '*' || r !== targetRes);
+        if (badAct || badRes) overbroad = true;
+        if (acts.some(a => a.toLowerCase() === 's3:getobject') && ress.includes(targetRes)) allowsGet = true;
       }
     }
     if (deniesGet) reasons.push('Explicit Deny overrides Allow in AWS IAM — remove the Deny statement blocking s3:GetObject.');
-    if (overbroad) reasons.push('Least-privilege violation: avoid wildcard Action ("*" / "s3:*") or Resource ("*").');
+    if (overbroad) reasons.push('Least-privilege violation: grant ONLY "s3:GetObject" on Resource "arn:aws:s3:::orderflow-invoices/receipts/*" (no wildcards, DeleteObject, PutObject, or extra buckets).');
     if (!allowsGet) reasons.push(`Allow "s3:GetObject" specifically on Resource "${targetRes}".`);
     return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
   }
 
-  // Behavioral React Hooks Evaluator (#122: useEffect dep array + immutable state update)
+  // Behavioral React Hooks Evaluator (#122: multi-useState hook array + Object.freeze immutability + useEffect deps)
   export async function evalReactFix(code) {
     const clean = (code || '').replace(/\r/g, '');
-    if (!/function\s+createCartPanel\s*\(/.test(clean)) {
+    if (!/(?:function\s+createCartPanel\s*\(|(?:const|let|var)\s+createCartPanel\s*=)/.test(clean)) {
       return { ok: false, results: [{ name: 'test_export', pass: false, detail: 'Keep export function createCartPanel(React, fetchOrders)' }] };
     }
     const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
     try {
       const factory = new Function(`${body}\nreturn createCartPanel;`)();
-      let stateVal = undefined, init = false, renders = 0, fetchCalls = 0, effectDeps = undefined, effectRan = false;
+      const states = [];
+      const effects = [];
+      let hookIdx = 0, effIdx = 0, renders = 0, fetchCalls = 0;
       const ReactMock = {
         useState(initial) {
-          if (!init) { stateVal = initial; init = true; }
+          const idx = hookIdx++;
+          if (!(idx in states)) states[idx] = typeof initial === 'function' ? initial() : initial;
           const setState = next => {
-            const resolved = typeof next === 'function' ? next(stateVal) : next;
-            if (Object.is(resolved, stateVal)) return; // Real React bailout on mutated same-reference array!
-            stateVal = resolved;
+            const cur = states[idx];
+            const resolved = typeof next === 'function' ? next(cur) : next;
+            if (Object.is(resolved, cur)) return;
+            states[idx] = Array.isArray(resolved) ? Object.freeze([...resolved]) : resolved;
             renders++;
           };
-          return [stateVal, setState];
+          return [states[idx], setState];
         },
         useEffect(fn, deps) {
-          if (!effectRan || deps === undefined || (Array.isArray(deps) && (!Array.isArray(effectDeps) || deps.some((d, i) => !Object.is(d, effectDeps[i]))))) {
-            effectRan = true;
-            effectDeps = deps;
+          const idx = effIdx++;
+          const prev = effects[idx];
+          const changed = !prev || deps === undefined || (Array.isArray(deps) && (!Array.isArray(prev) || deps.some((d, i) => !Object.is(d, prev[i]))));
+          if (changed) {
+            effects[idx] = deps;
             fn();
           }
         }
       };
-      const fetchOrders = async () => { fetchCalls++; return [{ id: 1, name: 'Keyboard' }]; };
+      const fetchOrders = async () => { fetchCalls++; return Object.freeze([{ id: 1, name: 'Keyboard' }]); };
       const Comp = factory(ReactMock, fetchOrders);
-      // Render 3 times to expose missing [] infinite loop
-      Comp();
+      const runRender = () => { hookIdx = 0; effIdx = 0; return Comp(); };
+      runRender();
       await Promise.resolve();
-      Comp();
-      const view = Comp();
+      await Promise.resolve();
+      runRender();
+      const view = runRender();
       const noLoop = fetchCalls === 1;
+      const prevItemsRef = view.items;
+      const prevLen = Array.isArray(prevItemsRef) ? prevItemsRef.length : 0;
       const beforeRenders = renders;
-      view.addItem({ id: 2, name: 'Mouse' });
-      const afterView = Comp();
-      const immutableOk = renders > beforeRenders && Array.isArray(afterView.items) && afterView.items.length === 2 && afterView.items.some(x => x && x.name === 'Mouse');
+      let mutatedErr = '';
+      try {
+        view.addItem({ id: 2, name: 'Mouse' });
+      } catch (e) {
+        mutatedErr = 'In-place mutation detected (items.push on frozen state)! Use setItems(prev => [...prev, newItem]).';
+      }
+      const afterView = runRender();
+      const immutableOk = !mutatedErr && prevItemsRef.length === prevLen && renders > beforeRenders && Array.isArray(afterView.items) && afterView.items.length === 2 && afterView.items.some(x => x && x.name === 'Mouse');
       return {
         ok: noLoop && immutableOk,
         noLoop,
         immutableOk,
         results: [
           { name: 'test_useEffect_runs_once', pass: noLoop, detail: noLoop ? 'useEffect ran 1 time across 3 renders (no infinite API loop ✓)' : `FAIL: fetchOrders called ${fetchCalls} times across 3 renders — add [] dependency array to useEffect(..., [])!` },
-          { name: 'test_immutable_state_update', pass: immutableOk, detail: immutableOk ? 'addItem passed a new array reference -> React re-rendered with 2 items ✓' : 'FAIL: React skipped re-render because items.push() mutated the same array reference! Use setItems(prev => [...prev, newItem]).' }
+          { name: 'test_immutable_state_update', pass: immutableOk, detail: immutableOk ? 'addItem passed a new array reference without mutating state -> React re-rendered with 2 items ✓' : (mutatedErr || 'FAIL: React skipped re-render because items.push() mutated the same array reference! Use setItems(prev => [...prev, newItem]).') }
         ]
       };
     } catch (e) {
@@ -1667,20 +1867,35 @@ import { getShiftVariant } from './variants.js';
     }
   }
 
-  // Behavioral Express / REST Middleware Pipeline Evaluator (#123)
+  // Behavioral Express / REST Middleware Pipeline Evaluator (#123 — variadic handlers + isolated requireAuth + dynamic payload)
   export function evalExpressMiddleware(code) {
     const clean = (code || '').replace(/\r/g, '');
-    if (!/function\s+requireAuth\s*\(/.test(clean) || !/function\s+buildOrdersApp\s*\(/.test(clean)) {
+    const hasAuth = /(?:function\s+requireAuth\s*\(|(?:const|let|var)\s+requireAuth\s*=)/.test(clean);
+    const hasApp = /(?:function\s+buildOrdersApp\s*\(|(?:const|let|var)\s+buildOrdersApp\s*=)/.test(clean);
+    if (!hasAuth || !hasApp) {
       return { ok: false, results: [{ name: 'test_exports', pass: false, detail: 'Keep both export function requireAuth and export function buildOrdersApp.' }] };
     }
     const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
     try {
       const mod = new Function(`${body}\nreturn { requireAuth, buildOrdersApp };`)();
+      // 1. Test requireAuth in isolation so an empty requireAuth cannot cheat!
+      let isoStatus = 0, isoNext = false;
+      mod.requireAuth(
+        { headers: {} },
+        { status(c) { isoStatus = c; return this; }, json() { return this; } },
+        () => { isoNext = true; }
+      );
+      const isoAuthOk = isoStatus === 401 && !isoNext;
+
       const runReq = (headers, rawBody) => {
         const stack = [];
         const app = {
-          use(fn) { stack.push({ method: 'USE', path: '*', fn }); },
-          post(path, fn) { stack.push({ method: 'POST', path, fn }); }
+          use(...args) {
+            args.flat().filter(f => typeof f === 'function').forEach(fn => stack.push({ method: 'USE', path: '*', fn }));
+          },
+          post(path, ...args) {
+            args.flat().filter(f => typeof f === 'function').forEach(fn => stack.push({ method: 'POST', path, fn }));
+          }
         };
         const jsonParser = (req, _res, next) => {
           try { req.body = JSON.parse(req.rawBody || '{}'); } catch (_) { req.body = {}; }
@@ -1706,17 +1921,18 @@ import { getShiftVariant } from './variants.js';
         try { next(); } catch (e) { return { status: 500, sent: null, headersErr: false, err: e.message }; }
         return { status, sent, headersErr, sends, err: '' };
       };
-      const unauth = runReq({}, '{"item":"Keyboard"}');
-      const auth = runReq({ authorization: 'Bearer dev-token' }, '{"item":"Keyboard"}');
-      const unauthOk = !unauth.err && !unauth.headersErr && unauth.status === 401 && unauth.sends === 1;
-      const authOk = !auth.err && !auth.headersErr && auth.status === 201 && auth.sent?.item === 'Keyboard' && auth.sent?.user === 42;
+      const dynItem = 'Headset-' + (100 + Math.floor(Math.random() * 899));
+      const unauth = runReq({}, JSON.stringify({ item: dynItem }));
+      const auth = runReq({ authorization: 'Bearer dev-token' }, JSON.stringify({ item: dynItem }));
+      const unauthOk = isoAuthOk && !unauth.err && !unauth.headersErr && unauth.status === 401 && unauth.sends === 1;
+      const authOk = !auth.err && !auth.headersErr && auth.status === 201 && auth.sent?.item === dynItem && auth.sent?.user === 42;
       return {
         ok: unauthOk && authOk,
         unauthOk,
         authOk,
         results: [
-          { name: 'test_unauth_401_short_circuit', pass: unauthOk, detail: unauthOk ? 'Unauthenticated POST /api/orders cleanly returned 401 with zero fallthrough ✓' : (unauth.headersErr ? 'FAIL: ERR_HTTP_HEADERS_SENT! requireAuth forgot `return` before res.status(401) so next() still ran!' : `FAIL: expected 401 before route ran (got status=${unauth.status}, err=${unauth.err || 'none'}) — register app.use(requireAuth) BEFORE app.post(...)!`) },
-          { name: 'test_auth_json_201', pass: authOk, detail: authOk ? 'Authenticated POST /api/orders parsed req.body.item & req.user.id -> 201 Created ✓' : `FAIL: expected 201 with parsed body (got status=${auth.status}, err=${auth.err || JSON.stringify(auth.sent)}) — register app.use(jsonParser) BEFORE app.post(...)!` }
+          { name: 'test_unauth_401_short_circuit', pass: unauthOk, detail: unauthOk ? 'requireAuth blocked unauthenticated POST /api/orders with 401 and zero fallthrough ✓' : (!isoAuthOk ? 'FAIL: requireAuth itself did not return 401 without calling next() when Authorization header is missing!' : unauth.headersErr ? 'FAIL: ERR_HTTP_HEADERS_SENT! requireAuth forgot `return` before res.status(401) so next() still ran!' : `FAIL: expected 401 before route ran (got status=${unauth.status}, err=${unauth.err || 'none'}) — register requireAuth BEFORE route handler!`) },
+          { name: 'test_auth_json_201', pass: authOk, detail: authOk ? `Authenticated POST /api/orders parsed dynamic body (${dynItem}) & req.user.id -> 201 Created ✓` : `FAIL: expected 201 with parsed dynamic item "${dynItem}" (got status=${auth.status}, body=${JSON.stringify(auth.sent)}) — register jsonParser BEFORE route handler and read req.body.item!` }
         ]
       };
     } catch (e) {
@@ -1728,49 +1944,66 @@ import { getShiftVariant } from './variants.js';
   export function evalDbMigration(sql) {
     const clean = (sql || '').replace(/\r/g, '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
     if (!clean) return { ok: false, reasons: ['Migration SQL is empty.'] };
-    const destructive = /\b(drop\s+table|truncate\s+table|delete\s+from)\b/i.test(clean);
-    const hasAlter = /\balter\s+table\s+users\s+add\s+(?:column\s+)?phone\s+(?:text|varchar(?:\s*\(\s*\d+\s*\))?)/i.test(clean);
+    const destructive = /\b(drop\s+table|truncate\s+table|delete\s+from|update\s+(?:public\.)?["']?users["']?)\b/i.test(clean);
+    const hasAlter = /\balter\s+table\s+(?:public\.)?["']?users["']?\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?["']?phone["']?\s+(?:text|varchar(?:\s*\(\s*\d+\s*\))?|char(?:\s*\(\s*\d+\s*\))?)/i.test(clean);
     const hasNotNull = /\bnot\s+null\b/i.test(clean);
     const hasDefault = /\bdefault\s+(?:''|""|'[^']*'|"[^"]*"|null)/i.test(clean);
     const unsafeNotNull = hasNotNull && !/\bdefault\s+(?:''|""|'[^']*'|"[^"]*")/i.test(clean);
     const reasons = [];
-    if (destructive) reasons.push('BLOCKED: Destructive DROP/TRUNCATE/DELETE wipes production users!');
+    if (destructive) reasons.push('BLOCKED: Destructive DROP/TRUNCATE/DELETE/UPDATE statements modify or wipe existing production users!');
     if (!hasAlter) reasons.push('Add `ALTER TABLE users ADD COLUMN phone TEXT ...;`');
     if (unsafeNotNull) reasons.push('Cannot add `NOT NULL` to a populated table without a non-null `DEFAULT \'\'` (crashes existing rows in SQLite/Postgres!).');
     return { ok: !destructive && hasAlter && !unsafeNotNull, destructive, hasAlter, hasDefault, unsafeNotNull, reasons };
   }
 
-  // Behavioral + Strict TypeScript Evaluator (#125: no `any`, optional narrowing, discriminated union)
+  // Behavioral + Strict TypeScript Evaluator (#125: arrow/fn support, strict return check, true discriminated union, dynamic amounts)
   export function evalTypeScript(code) {
     const clean = (code || '').replace(/\r/g, '');
     const noComments = clean.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
     const usesAny = /:\s*any\b|\bas\s+any\b/.test(noComments);
-    const typedParam = /function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*\s*:\s*OrderInput\b/.test(noComments);
+    const sigM = noComments.match(/(?:function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*\s*:\s*OrderInput\s*\)(?:\s*:\s*([A-Za-z_$][\w$|\s]*))?|(?:const|let|var)\s+netPaidCents\s*=\s*\(\s*[a-zA-Z_$][\w$]*\s*:\s*OrderInput\s*\)(?:\s*:\s*([A-Za-z_$][\w$|\s]*))?\s*=>)/);
+    const typedParam = !!sigM;
+    const retAnn = sigM ? String(sigM[1] || sigM[2] || '').trim() : '';
+    const badRetAnn = !!retAnn && retAnn !== 'number';
+    const badLitAssign = /:\s*string\s*=\s*-?\d+\b|:\s*number\s*=\s*["'`]/.test(noComments);
+    const strictOk = !usesAny && typedParam && !badRetAnn && !badLitAssign;
     const results = [
-      { name: 'test_strict_no_any', pass: !usesAny && typedParam, detail: !usesAny && typedParam ? 'Strict TypeScript signature `order: OrderInput` (zero `any` ✓)' : 'FAIL: Replace `order: any` with `order: OrderInput` and avoid `any`.' }
+      {
+        name: 'test_strict_no_any',
+        pass: strictOk,
+        detail: strictOk
+          ? 'Strict TypeScript signature `order: OrderInput` -> `number` (zero `any` ✓)'
+          : badRetAnn
+            ? `FAIL: Return type annotation is \`${retAnn}\`, expected \`number\`!`
+            : badLitAssign
+              ? 'FAIL: Type mismatch — cannot assign a number literal to a `string` variable (or string to `number`)!'
+              : 'FAIL: Replace `order: any` with `order: OrderInput` and avoid `any`.'
+      }
     ];
-    // Strip TypeScript interface blocks & simple type annotations to execute behavioral tests in JS
+    // Strip TypeScript interface/type declarations (including multi-member `{ ... } | { ... }` unions) & annotations
     const jsBody = noComments
-      .replace(/\bexport\s+interface\s+\w+\s*\{[^}]*\}/g, '')
-      .replace(/\binterface\s+\w+\s*\{[^}]*\}/g, '')
-      .replace(/\bexport\s+type\s+\w+\s*=[^;]+;/g, '')
+      .replace(/\b(?:export\s+)?interface\s+\w+\s*\{[^}]*\}/g, '')
+      .replace(/\b(?:export\s+)?type\s+\w+\s*=\s*(?:[^;{]|\{[^}]*\})*;?/g, '')
       .replace(/\bexport\s+/g, '')
       .replace(/(function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*)\s*:\s*[A-Za-z0-9_|"' \[\]?<>]+(\))\s*(?::\s*[A-Za-z0-9_|"' \[\]?<>]+)?/g, '$1$2')
-      .replace(/(\b(?:const|let|var)\s+[a-zA-Z_$][\w$]*)\s*:\s*(?:number|string|boolean|Discount|OrderInput)\b/g, '$1');
+      .replace(/((?:const|let|var)\s+netPaidCents\s*=\s*\(\s*[a-zA-Z_$][\w$]*)\s*:\s*[A-Za-z0-9_|"' \[\]?<>]+(\))\s*(?::\s*[A-Za-z0-9_|"' \[\]?<>]+)?(\s*=>)/g, '$1$2$3')
+      .replace(/(\b(?:const|let|var)\s+[a-zA-Z_$][\w$]*)\s*:\s*[A-Za-z0-9_|"' \[\]?<>]+(?=\s*=)/g, '$1');
     try {
       const fn = new Function(`${jsBody}\nreturn netPaidCents;`)();
       const paidDisc = fn({ id: 'O-1', subtotalCents: 10000, status: 'paid', discount: { percent: 15 } });
       const paidNoDisc = fn({ id: 'O-2', subtotalCents: 10000, status: 'paid' });
-      const refunded = fn({ id: 'O-3', subtotalCents: 10000, status: 'refunded', discount: { percent: 10 } });
-      const pending = fn({ id: 'O-4', subtotalCents: 5000, status: 'pending' });
-      const okDisc = paidDisc === 8500;
+      const dynSub = 15000 + Math.floor(Math.random() * 40) * 100;
+      const paidDyn = fn({ id: 'O-DYN', subtotalCents: dynSub, status: 'paid', discount: { percent: 20 } });
+      const refunded = fn({ id: 'O-3', status: 'refunded', refundedAt: '2026-12-28T10:00:00Z' });
+      const pending = fn({ id: 'O-4', status: 'pending' });
+      const okDisc = paidDisc === 8500 && paidDyn === Math.round(dynSub * 0.8);
       const okNoDisc = paidNoDisc === 10000;
       const okStatus = refunded === 0 && pending === 0;
       results.push(
-        { name: 'test_optional_discount_narrowing', pass: okDisc && okNoDisc, detail: okDisc && okNoDisc ? 'Handled both present (8500) and omitted discount (10000) without TypeError ✓' : `FAIL: paid+15%=${paidDisc} (want 8500), paid+no-discount=${paidNoDisc} (want 10000) — use order.discount?.percent ?? 0` },
-        { name: 'test_discriminated_union_status', pass: okStatus, detail: okStatus ? 'Refunded & pending orders cleanly returned 0 ✓' : `FAIL: refunded=${refunded}, pending=${pending} (want 0) — check if (order.status !== "paid") return 0;` }
+        { name: 'test_optional_discount_narrowing', pass: okDisc && okNoDisc, detail: okDisc && okNoDisc ? `Handled present (8500), dynamic (${paidDyn}), and omitted discount (10000) ✓` : `FAIL: paid+15%=${paidDisc} (want 8500), paid+no-discount=${paidNoDisc} (want 10000) — use order.discount?.percent ?? 0` },
+        { name: 'test_discriminated_union_status', pass: okStatus, detail: okStatus ? 'Discriminated union narrowed cleanly: refunded & pending returned 0 ✓' : `FAIL: refunded=${refunded}, pending=${pending} (want 0) — check if (order.status !== "paid") return 0;` }
       );
-      return { ok: !usesAny && typedParam && okDisc && okNoDisc && okStatus, usesAny, typedParam, okDisc, okNoDisc, okStatus, results };
+      return { ok: strictOk && okDisc && okNoDisc && okStatus, usesAny, typedParam, okDisc, okNoDisc, okStatus, results };
     } catch (e) {
       results.push({ name: 'test_runtime', pass: false, detail: 'Runtime/TypeError: ' + e.message });
       return { ok: false, usesAny, typedParam, results };

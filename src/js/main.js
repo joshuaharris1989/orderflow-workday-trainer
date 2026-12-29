@@ -74,7 +74,7 @@
     const acts = [
       { cat: 'Action', title: 'Snap Mission App Pair Side-by-Side', run: snapMissionPair },
       { cat: 'Action', title: 'Open 🐧 Real Linux Lab (Docker Container Shell)', kw: 'linux docker ps ss chmod grep awk sadservers', run: () => { S.linuxLab.tab = 'linux'; openApp('terminal'); renderTerminalApp(); } },
-      { cat: 'Action', title: 'Open 🧠 Workplace DSA Patterns (6 Real Python Drills)', kw: 'dsa algorithms interview leetcode hashmap sliding window bfs', run: () => { drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); } },
+      { cat: 'Action', title: 'Open 🧠 Workplace DSA Patterns (10 Real Python Drills)', kw: 'dsa algorithms interview leetcode hashmap sliding window bfs big o', run: () => { drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Interview & Outlier AI Eval Arena', run: () => { renderDrills(); $('drillsModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Shift Debrief & Readiness Report', run: () => { renderDebrief(); $('debriefModal').classList.add('open'); } },
       { cat: 'Action', title: 'Open Engineering Runbook', run: () => { renderRunbook(); $('runbookModal').classList.add('open'); } },
@@ -217,6 +217,11 @@
     renderAll();
     showTicketIntroCard(0);
   } else {
+    const savedFile = S.vscFile;
+    if (!savedFile || savedFile === 'README.md') {
+      const defaults = { 1: 'Dockerfile', 3: 'docker-compose.yml', 6: 'src/cart.py', 8: 'src/orders_get.py', 10: 'src/cors_config.py', 11: '.gitignore', 12: '.github/workflows/ci.yml', 13: 'src/user_search.py', 14: 'src/payments.py', 17: 'src/auth.py', 18: 'node/checkout_service.js', 19: 'src/plan_cache.py', 20: 'infra/s3_policy.json', 21: 'web/CartPanel.js', 22: 'node/api_router.js', 23: 'migrations/004_add_phone.sql', 24: 'ts/order_total.ts' };
+      if (!S.blindMode && defaults[S.mission]) S.vscFile = defaults[S.mission];
+    }
     openMissionWorkspace(S.mission);
     renderAll();
   }

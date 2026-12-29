@@ -10,7 +10,7 @@
   function rollbackMission() {
     const m = S.mission; S.incident = ''; S.verified[m] = false; S.defenseAns[m] = {};
     if (m === 3) { S.drafts.compose = DEFAULT_DRAFTS.compose; S.docker.status = 'Exited (1)'; S.docker.port = `${V.docker.port}:${V.docker.port}`; S.docker.health = 'unhealthy'; }
-    if (m === 5) { S.sql.users = [{ id: V.user.id, email: V.user.email, locked: true }, { id: V.owner.id, email: V.owner.email, locked: false }, ...V.extraUsers.map(u => ({ ...u }))]; S.sql.wiped = false; S.sql.unlocked = false; S.sql.foundMaya = false; S.drafts.sql = DEFAULT_DRAFTS.sql; S.sql.lastResult = { type: 'info', text: 'Sandbox restored.' }; }
+    if (m === 5) { S.sql.users = [{ id: V.user.id, email: V.user.email, locked: true }, { id: V.owner.id, email: V.owner.email, locked: false }, ...V.extraUsers.map(u => ({ ...u }))]; S.sql.wiped = false; S.sql.unlocked = false; S.sql.foundMaya = false; S.drafts.sql = DEFAULT_DRAFTS.sql; S.sql.lastResult = { type: 'info', text: 'Sandbox restored.' }; if (typeof syncLiveSqlDb === 'function') syncLiveSqlDb(); }
     if (m === 6) { S.pr.pytestPassed = false; S.pr.terminal = '$ pytest -q\nRolled back.'; }
     saveStorage(); renderAll();
   }
@@ -871,7 +871,7 @@
         + `<div id="dsaEdSlot"></div>`
         + `<div class="row" style="margin-top:8px"><button type="button" class="btn primary sm" id="dsaRunBtn">▶ Run Python Tests</button><button type="button" class="btn sm" id="dsaRstBtn">Reset Starter</button></div>`
         + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`
-        + `<div class="chat-msg" style="margin-top:8px;border-color:${boOk ? '#166534' : '#334866'}"><div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:5px">📊 BIG-O INTERVIEW DEFENSE (PLAIN ENGLISH — SPOT IT BY CODE SHAPE)</div><div style="font-size:12.5px;margin-bottom:6px">${esc(p.bigO.q)}</div><div class="def-opts">${p.bigO.opts.map((o, i) => `<button type="button" class="btn sm" data-dsabo="${i}" aria-pressed="${boPick === i}">${esc(o)}</button>`).join('')}</div>${boPick !== undefined ? `<div class="fb ${boOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${boOk ? '✓ Nailed it! ' : '✗ Look at the loop/data-structure shape: '}${esc(p.bigO.explain)}</div>` : ''}</div>`;
+        + `<div class="chat-msg" style="margin-top:8px;border-color:${boOk ? '#166534' : '#334866'}"><div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:5px">📊 BIG-O INTERVIEW DEFENSE (PLAIN ENGLISH — SPOT IT BY CODE SHAPE)</div><div style="font-size:12.5px;margin-bottom:6px">${esc(p.bigO.q)}</div><div class="def-opts">${[[0, 1, 2], [1, 2, 0], [2, 0, 1], [1, 0, 2], [2, 1, 0], [0, 2, 1]][(realIdx * 5 + 1) % 6].map(oi => `<button type="button" class="btn sm" data-dsabo="${oi}" aria-pressed="${boPick === oi}">${esc(p.bigO.opts[oi])}</button>`).join('')}</div>${boPick !== undefined ? `<div class="fb ${boOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${boOk ? '✓ Nailed it! ' : '✗ Look at the loop/data-structure shape: '}${esc(p.bigO.explain)}</div>` : ''}</div>`;
       $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 140));
       $('dsaColdBtn').onclick = () => {
         dsaColdMode = !dsaColdMode;
@@ -917,10 +917,11 @@
             return;
           }
         }
-        const ok = p.offlineCheck(code);
-        dsaFb[p.id] = { ok, mono: false, msg: ok ? '✓ Core pattern structure looks solid! (Launch OrderFlow Live PC to run full real Python edge-case + Big-O speed tests.)' : '✗ Incomplete or missing core pattern — check the 2-column Worked Pattern above.' };
+        const strippedCode = code.replace(/#[^\n]*/g, '').replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '');
+        const ok = !/^\s*return\s+None\b/m.test(strippedCode) && p.offlineCheck(strippedCode);
+        dsaFb[p.id] = { ok, mono: false, msg: ok ? '✓ Browser structure check passed (not executed — launch OrderFlow Live PC to run real Python unittest + Big-O speed tests).' : '✗ Incomplete or missing core pattern (comments are stripped) — check the Worked Pattern above.' };
         playChime(ok ? 'good' : 'bad');
-        if (ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = true; saveStorage(); }
+        if (ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = 'offline'; saveStorage(); }
         renderDrills();
       };
       $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
@@ -1035,8 +1036,9 @@
         const cv = $('pmCurveVoiceBtn'); if (cv) cv.onclick = () => toggleVoiceDictation('pmCurveTa', v => { pmCurveDrafts[pm.id] = v; }, 'pmCurveVoiceSt');
         $('pmCurveChkBtn').onclick = () => {
           const v = (pmCurveDrafts[pm.id] || '').trim();
-          const ok = v.length >= 35 && cb.rx.test(v) && cb.rx2.test(v);
-          pmCurveFb[pm.id] = { ok, msg: ok ? `✓ Strong senior-level follow-up! Model answer: ${cb.model}` : `✗ Address both the scaling/production pitfall AND the fix (35+ chars). Hint: ${cb.model}` };
+          const badNeg = /\b(never\s+use\s+(?:a\s+)?(?:shared|redis|postgres|concurrently|short|denylist|refresh)|always\s+(?:double[- ]?charge|lock|skip\s+index)|don'?t\s+(?:use\s+concurrently|revoke|invalidate))\b/i.test(v);
+          const ok = !badNeg && v.length >= 35 && cb.rx.test(v) && cb.rx2.test(v);
+          pmCurveFb[pm.id] = { ok, msg: badNeg ? '✗ Your answer recommends an unsafe anti-pattern! Explain the production-safe fix.' : ok ? `✓ Strong senior-level follow-up! Model answer: ${cb.model}` : `✗ Address both the scaling/production pitfall AND the fix (35+ chars). Hint: ${cb.model}` };
           playChime(ok ? 'good' : 'bad');
           renderDrills();
         };
@@ -1047,7 +1049,11 @@
         const val = (pmDrafts[pm.id] || '').trim();
         const metCnt = pm.checks.filter(c => c.rx.test(val)).length;
         const hasCausal = /\b(because|since|causes?|prevents?|instead|therefore|so\s+that|which|ensures?|without)\b/i.test(val);
-        if (val.length < 60 || metCnt < 3 || !hasCausal) {
+        const badNeg = /\b(never\s+(?:test|add\s+tests?|check\s+cache|index|validate|enforce)|always\s+double[- ]?charge|skip\s+(?:tests?|auth|checks?))\b/i.test(val);
+        if (badNeg) {
+          pmFb[pm.id] = { ok: false, msg: '✗ Your postmortem recommends skipping tests/checks or repeating the bug — explain the real fix and prevention!' };
+          playChime('bad');
+        } else if (val.length < 60 || metCnt < 3 || !hasCausal) {
           pmFb[pm.id] = { ok: false, msg: `✗ Needs 60+ chars, causal reasoning (e.g. "because/prevents/instead"), and at least 3/4 rubric elements (currently ${metCnt}/4).` };
           playChime('bad');
         } else {
@@ -1201,10 +1207,11 @@
     return [
       { name: 'Git & Secrets', pct: cap((S.closed[0] ? 20 : 0) + (S.closed[1] ? 20 : 0) + (S.closed[9] ? 20 : 0) + (S.closed[11] ? 20 : 0) + (S.bugHuntSolved.bh6 ? 10 : 0) + (S.parsonsSolved.p5 ? 10 : 0)) },
       { name: 'Docker & CI/CD', pct: cap((S.closed[1] ? 30 : 0) + (S.closed[3] ? 25 : 0) + (S.closed[12] ? 25 : 0) + (S.bugHuntSolved.bh4 ? 10 : 0) + (S.bugHuntSolved.bh8 ? 10 : 0) + (S.oncallSkills.docker || 0) * 10) },
-      { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[4] ? 20 : 0) + (S.closed[10] ? 20 : 0) + (S.closed[14] ? 25 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
-      { name: 'Relational SQL, CTEs & Indexing', pct: cap((S.closed[2] ? 10 : 0) + (S.closed[5] ? 25 : 0) + (S.closed[15] ? 25 : 0) + (S.closed[16] ? 25 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.parsonsSolved.p1 ? 5 : 0) + (S.oncallSkills.sql || 0) * 10) },
+      { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[4] ? 15 : 0) + (S.closed[10] ? 15 : 0) + (S.closed[14] ? 20 : 0) + (S.closed[22] ? 15 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
+      { name: 'Relational SQL, CTEs & Migrations', pct: cap((S.closed[2] ? 10 : 0) + (S.closed[5] ? 20 : 0) + (S.closed[15] ? 20 : 0) + (S.closed[16] ? 20 : 0) + (S.closed[23] ? 15 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.parsonsSolved.p1 ? 5 : 0) + (S.oncallSkills.sql || 0) * 10) },
       { name: 'AI Code & Eval Rubric', pct: cap((S.closed[6] ? 25 : 0) + (S.closed[11] ? 15 : 0) + (S.bugHuntSolved.bh2 ? 5 : 0) + (S.parsonsSolved.p3 ? 5 : 0) + Object.keys(S.aiEvalSolved).length * 8 + (S.oncallSkills.python || 0) * 10) },
-      { name: 'Auth, JWT & AppSec (IDOR/SQLi)', pct: cap((S.closed[8] ? 30 : 0) + (S.closed[13] ? 30 : 0) + (S.closed[17] ? 25 : 0) + ftCount(8) * 5 + ftCount(13) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0)) },
+      { name: 'Auth, JWT, IAM & AppSec', pct: cap((S.closed[8] ? 25 : 0) + (S.closed[13] ? 25 : 0) + (S.closed[17] ? 20 : 0) + (S.closed[20] ? 15 : 0) + ftCount(8) * 5 + ftCount(13) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0)) },
+      { name: 'Modern Full-Stack (Node, React, TS, Redis)', pct: cap((S.closed[18] ? 25 : 0) + (S.closed[19] ? 25 : 0) + (S.closed[21] ? 25 : 0) + (S.closed[24] ? 25 : 0)) },
       { name: 'On-Call & Performance', pct: cap((S.closed[7] ? 25 : 0) + (S.closed[9] ? 25 : 0) + (S.closed[15] ? 20 : 0) + (S.bugHuntSolved.bh11 ? 10 : 0) + (S.parsonsSolved.p2 ? 10 : 0) + Math.min(15, S.oncallSolved * 5)) },
       { name: 'Sprint & Support Process', pct: cap(Math.round((S.closed.filter(Boolean).length / MISSIONS.length) * 75) + (Object.keys(S.parsonsSolved).length * 5)) }
     ];

@@ -51,7 +51,7 @@
       concept: {
         title: 'Primer · Dockerfiles, Local .env & Git Add/Commit/Push',
         analogy: 'A <b>Dockerfile</b> is the step-by-step recipe that builds a container image (base OS + dependencies + app code + startup command). Once it builds cleanly, <b>git add → git commit → git push</b> saves your changes to your feature branch.',
-        example: '# Parallel Dockerfile (Billing Service)\nFROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .\nEXPOSE 5000\nCMD ["python", "app.py"]',
+        example: '# Parallel Dockerfile (Billing Service — pair with .dockerignore excluding .env & .git!)\nFROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nEXPOSE 5000\nCMD ["python", "src/billing.py"]',
         lead: 'Select any Dockerfile or Git instruction to see what it does:',
         tokens: [
           ['cp .env.example .env', 'Copies the safe template into your own untracked local .env file for workstation settings.'],
@@ -122,7 +122,7 @@
       unlockMsg: 'You authored a valid nested JSON payload and verified the live row in Postgres from a blank slate. Now you are ready for real production debugging—starting with a crashing Docker stack (#104)!',
       hints: [
         { text: `In Postman ("POST /orders (Blank Slate)"), write a JSON object with "order_id": "${V.api.freshOrderId}" and nested "customer": { "id": ${V.user.id}, "email": "${V.user.email}" }.` },
-        { text: 'Click Send (or Ctrl+Enter) in Postman — 200 OK writes your brand-new order straight into public.orders.' },
+        { text: 'Click Send (or Ctrl+Enter) in Postman — 201 Created writes your brand-new order straight into public.orders.' },
         { text: `In Supabase Studio (right), write: SELECT order_id, user_id, status FROM orders WHERE order_id = '${V.api.freshOrderId}'; and click ▶ Run.` }
       ],
       defense: [
@@ -390,7 +390,7 @@
         { text: `Before return 200, order add: if order["user_id"] != user["id"]: return 403, {"error": "forbidden"} — then verify ${V.user.name} (403) and ${V.owner.name} (200).` }
       ],
       defense: [
-        { q: `Why return 403 Forbidden rather than 401 when ${V.user.name} requests ${V.owner.name}'s order #${V.authz.orderId}?`, options: [`${V.user.name} presented a valid token (authenticated), so 403 accurately signals insufficient permission for ${V.owner.name}'s record.`, '401 applies only to POST requests while 403 applies to GET.', '403 automatically deletes the exposed record.'], answer: 0, wrong: ['', 'Both status codes apply across all HTTP methods.', 'Status codes report access decisions without deleting records.'], explain: '401 = unauthenticated; 403 = authenticated but not authorized.' },
+        { q: `Why return 403 Forbidden rather than 401 when ${V.user.name} requests ${V.owner.name}'s order #${V.authz.orderId}?`, options: [`${V.user.name} presented a valid token (authenticated), so 403 accurately signals insufficient permission (some high-security APIs return 404 to hide whether an ID exists).`, '401 applies only to POST requests while 403 applies to GET.', '403 automatically deletes the exposed record.'], answer: 0, wrong: ['', 'Both status codes apply across all HTTP methods.', 'Status codes report access decisions without deleting records.'], explain: '401 = unauthenticated; 403 = authenticated but forbidden (and note: returning 404 is a valid security alternative when preventing object-ID enumeration).' },
         { q: 'Why did this IDOR defect pass an AI-generated test suite?', options: ['The generated tests only checked an owner reading their own order and omitted a cross-user negative test.', 'Python cannot compare numeric user IDs inside route handlers.', 'Bearer tokens enforce resource ownership automatically.'], answer: 0, wrong: ['', 'Ownership checks take two lines; the gap was missing cross-user test coverage.', 'Tokens establish identity; route logic must still verify ownership.'], explain: 'Always add cross-user negative security tests to AI-generated endpoints.' }
       ]
     },
@@ -490,7 +490,7 @@
       concept: {
         title: 'Primer · .gitignore, Secret Rotation & Package Verification',
         analogy: '<b>.gitignore</b> keeps local credentials (<code>.env</code>) out of Git. If a secret is ever pushed, deleting it later leaves it in Git history — you must <b>revoke and rotate</b> the key. Always verify AI-suggested dependency names to avoid <b>typosquatting</b>.',
-        example: '# .gitignore\n.env\n\n# requirements.txt\nrequests==2.31.0',
+        example: '# Parallel .gitignore (Billing repo)\n.env.local\n*.pem\n\n# Parallel requirements.txt (verified PyPI names)\nhttpx==0.27.0',
         lead: 'Select any security hygiene practice to inspect why it matters:',
         tokens: [
           ['.env in .gitignore', 'Prevents Git from tracking or staging local credential files.'],
@@ -522,7 +522,7 @@
         { ping: '[data-open="terminal"]', text: 'In Terminal, run git status and pip check, then click Verify Pre-Push Hygiene.' }
       ],
       defense: [
-        { q: 'If a real API key is accidentally pushed to a remote repository, why is deleting it in a new commit insufficient?', options: ['Git retains prior commits in history and automated scanners capture pushed secrets quickly; the key must be revoked and rotated.', 'Git cannot delete lines from .env files.', 'Adding .env to .gitignore automatically removes past remote commits.'], answer: 0, wrong: ['', 'Deleting the file removes it from HEAD, not from historical commits.', '.gitignore applies only to untracked files going forward.'], explain: 'Treat any pushed credential as compromised and rotate it immediately.' },
+        { q: 'If a real API key is accidentally pushed to a remote repository, why is deleting it in a new commit insufficient?', options: ['Git retains prior commits in history (and .gitignore only ignores untracked files — already-tracked files need git rm --cached); always revoke and rotate the leaked key.', 'Git cannot delete lines from .env files.', 'Adding .env to .gitignore automatically removes past remote commits.'], answer: 0, wrong: ['', 'Deleting the file removes it from HEAD, not from historical commits.', '.gitignore applies only to untracked files going forward (use git rm --cached <file> to untrack a tracked file).'], explain: 'Treat any pushed credential as compromised and rotate it immediately; use git rm --cached to untrack already-tracked files.' },
         { q: 'Why verify AI-suggested packages in requirements.txt or package.json before installing?', options: ['Assistants can hallucinate or misspell library names ("slopsquatting"), risking installation of malicious lookalike packages.', 'pip blocks packages recommended by automated tools.', 'Pinning package versions degrades Python performance.'], answer: 0, wrong: ['', 'Package managers install any matching registry name, including attacker-registered typos.', 'Verifying package names and pinning versions protects supply-chain integrity.'], explain: 'Always confirm dependency names against official registries before installing.' }
       ]
     },
@@ -534,7 +534,7 @@
       concept: {
         title: 'Primer · CI/CD Pipelines (GitHub Actions)',
         analogy: '<b>Continuous Integration (CI)</b> runs every PR on a clean virtual machine with none of your local packages or environment variables. Your <code>ci.yml</code> workflow must explicitly install dependencies and supply safe test configuration.',
-        example: '- name: Install dependencies\n  run: pip install -r requirements.txt\n- name: Run tests\n  env:\n    API_TOKEN: ci-test-token\n  run: pytest -q',
+        example: '- name: Install dependencies\n  run: pip install -r requirements.txt\n- name: Run tests\n  env:\n    API_KEY: ${{ secrets.CI_API_KEY }}   # or safe dummy token for unit tests\n  run: pytest -q',
         lead: 'Select any workflow element in .github/workflows/ci.yml:',
         tokens: [
           ['runs-on: ubuntu-latest', 'Provisions a fresh Linux runner for every workflow run with no local workstation state.'],
@@ -621,7 +621,7 @@
       concept: {
         title: 'Primer · API Idempotency Keys & HTTP 429 Rate Limits',
         analogy: 'Network retries happen constantly. An <b>Idempotency-Key</b> acts like a unique receipt number so retrying the same payment returns the original receipt instead of charging twice. <b>HTTP 429</b> signals rate limiting and includes a <b>Retry-After</b> wait time.',
-        example: 'if key in PROCESSED_KEYS:\n    return 200, PROCESSED_KEYS[key]\nPROCESSED_KEYS[key] = receipt\nreturn 200, receipt',
+        example: '# Parallel pattern (Refund idempotency — in prod back with Redis/Postgres UNIQUE, not a local dict!)\nif req_id in REFUND_CACHE:\n    return 200, REFUND_CACHE[req_id]\nresult = create_refund(req_id, cents)\nREFUND_CACHE[req_id] = result\nreturn 200, result',
         lead: 'Select any reliability concept to inspect how it prevents duplicate charges:',
         tokens: [
           ['Idempotency-Key', 'Client-generated unique ID per logical payment so retries never execute a second charge.'],
@@ -645,14 +645,14 @@
         ],
         cta: 'Inspect Payments & Patch #115 →'
       },
-      unlockMsg: 'Duplicate charges eliminated and rate-limit handling verified. Final ticket: resolve an N+1 slow endpoint with SQL CTE & Window Functions (#116).',
+      unlockMsg: 'Duplicate charges eliminated and rate-limit handling verified. Next ticket: resolve an N+1 slow endpoint with SQL CTE & Window Functions (#116).',
       hints: [
         { ping: '[data-open="postman"]', text: 'Open Postman -> select "POST /payments (Idempotency)" and click Send twice with the same key to reproduce the duplicate charge.' },
         { ping: '[data-open="vscode"]', text: 'Open src/payments.py in VS Code. Check if key in PROCESSED_KEYS before creating a new charge, and store PROCESSED_KEYS[key] = receipt.' },
         { text: 'Re-send twice in Postman with the same key to verify 0 duplicate charges (idempotent replay), then complete defense in TeamChat.' }
       ],
       defense: [
-        { q: 'Why do payment APIs require an Idempotency-Key on POST /payments?', options: ['Allows clients to safely retry timed-out requests without accidentally charging the customer multiple times.', 'Replaces the need for Authorization headers.', 'Prevents the server from returning HTTP 429.'], answer: 0, wrong: ['', 'Idempotency prevents duplicate writes; authentication is still enforced separately.', 'Rate limiting (429) is enforced independently of idempotency keys.'], explain: 'Idempotency keys make network retries safe for financial and state-changing operations.' },
+        { q: 'Why do payment APIs require an Idempotency-Key on POST /payments (and why is an in-memory dict NOT enough across multiple containers)?', options: ['Safe retries return the first receipt instead of double-billing — and in multi-container prod, the key must live in shared Redis or a Postgres UNIQUE table with atomic locking.', 'Replaces the need for Authorization headers.', 'Prevents the server from returning HTTP 429.'], answer: 0, wrong: ['', 'Idempotency prevents duplicate writes; authentication is still enforced separately.', 'Rate limiting (429) is enforced independently of idempotency keys.'], explain: 'Idempotency keys make retries safe, and production services store them in shared Postgres UNIQUE / Redis so all replicas agree.' },
         { q: 'When an API returns HTTP 429 with Retry-After: 5, what should a well-behaved client do?', options: ['Wait at least 5 seconds (using backoff) before retrying instead of hammering the endpoint in a tight loop.', 'Immediately send 10 parallel requests to get through faster.', 'Treat 429 as a successful 200 OK response.'], answer: 0, wrong: ['', 'Tight retry loops create retry storms that worsen outages.', '429 means the request was rejected due to rate limiting, not processed.'], explain: 'Honoring Retry-After and exponential backoff protects both client reliability and server stability.' }
       ]
     },
@@ -731,7 +731,7 @@
         ],
         cta: 'Profile #117 in Supabase Studio →'
       },
-      unlockMsg: 'Query plan cut from 412 ms to 0.42 ms! Final capstone next: #118 (Multi-File Feature — JWT Expiry & Cursor Pagination).',
+      unlockMsg: 'Query plan cut from 412 ms to 0.42 ms! Next up: #118 (Multi-File Feature — JWT Expiry & Cursor Pagination).',
       hints: [
         { ping: '[data-open="supabase"]', text: 'Step 1: Run the preloaded EXPLAIN ANALYZE SELECT order_id, user_id, status FROM orders WHERE user_id = ...; to observe the 412 ms Seq Scan.' },
         { text: 'Step 2: Run CREATE INDEX idx_orders_user_id ON orders (user_id); in Supabase Studio.' },
@@ -749,7 +749,7 @@
       pair: ['vscode', 'chat'],
       concept: {
         title: 'Multi-File Feature Delivery: JWT Expiry + Cursor Pagination',
-        analogy: 'On Day 1, real work rarely lives in one line. A single feature touches auth (don\'t trust expired wristbands), data access (cursor pagination avoids skipping/duplicating rows when new orders arrive), and automated tests.',
+        analogy: 'On Day 1, real work rarely lives in one line. A single feature touches auth (verify the cryptographic signature first via PyJWT `algorithms=["HS256"]`, then reject expired `exp <= now`), data access (cursor pagination `WHERE id > %s ORDER BY id ASC LIMIT %s` avoids OFFSET drift), and automated tests.',
         lead: 'Click each part of the 3-file feature to inspect how they connect:',
         tokens: [
           ['src/auth.py (JWT exp)', 'Reject tokens when not claims.get("exp") or claims["exp"] <= now -> return 401.'],
@@ -782,7 +782,7 @@
         { text: 'File 3 (tests/test_orders_api.py): Add a test calling verify_jwt_claims with exp < now asserting 401, and a test calling list_orders_page with cursor=102 asserting the next page, then run pytest -v in Terminal.' }
       ],
       defense: [
-        { q: 'Why must JWT expiry (exp) be checked on the backend server even if the frontend logs users out automatically?', options: ['Attackers can replay a stolen token directly via curl/Postman — never trust client-side timers for security boundaries.', 'Browsers cannot read timestamps.', 'Checking exp makes JSON smaller.'], answer: 0, wrong: ['', 'Clients can read timestamps, but any attacker can bypass the browser and replay old tokens directly.', 'Security enforcement belongs on the server, not payload size.'], explain: 'Every security boundary (authentication, expiry, authorization) must be enforced server-side.' },
+        { q: 'Why must JWT expiry (exp) — AND cryptographic signatures — be verified on the backend server?', options: ['Attackers can forge unsigned tokens or replay stolen tokens via curl/Postman — always verify the JWT signature with an explicit algorithm (e.g. HS256/RS256) AND enforce exp <= now server-side.', 'Browsers cannot read timestamps.', 'Checking exp makes JSON smaller.'], answer: 0, wrong: ['', 'Clients can read timestamps, but any attacker can bypass the browser and forge or replay tokens directly.', 'Security enforcement belongs on the server, not payload size.'], explain: 'Never base64-decode untrusted JWT payloads without verifying the cryptographic signature AND exp/iss/aud server-side.' },
         { q: 'What breaks when a fast-moving orders feed uses LIMIT 20 OFFSET 20 instead of cursor pagination?', options: ['New orders inserted at the top shift row positions, causing page 2 to repeat items from page 1, and large offsets scan thousands of discarded rows.', 'OFFSET deletes rows after reading them.', 'OFFSET only works on strings.'], answer: 0, wrong: ['', 'OFFSET is read-only; the issue is row drift and O(offset) scan cost.', 'OFFSET works on any ordered query, but degrades and drifts on live feeds.'], explain: 'Keyset/cursor pagination avoids both O(offset) slowness and duplicate-item drift.' }
       ]
     },
@@ -859,7 +859,7 @@
         ],
         cta: 'Debug #120 in Postman & VS Code →'
       },
-      unlockMsg: 'Stale Redis cache eliminated! Final ticket: #121 (Cloud IAM & S3 403 AccessDenied).',
+      unlockMsg: 'Stale Redis cache eliminated! Next ticket: #121 (Cloud IAM & S3 403 AccessDenied).',
       hints: [
         { ping: '[data-open="postman"]', text: 'In Postman (left), click GET /users/plan -> Upgrade to Pro -> GET /users/plan again to reproduce the stale "free" (X-Cache: HIT) bug.' },
         { text: 'In VS Code (src/plan_cache.py): change redis.set(key, plan) to redis.setex(key, 300, plan) (or ex=300).' },
@@ -926,7 +926,7 @@
           ['setItems(prev => [...prev, item])', 'Creates a NEW array reference so React detects the change and re-renders cleanly.'],
           ['Never items.push()', 'Mutating state in place keeps the same reference (`Object.is(old, next) === true`), causing React to skip rendering!']
         ],
-        example: `// Parallel example (Notifications panel — NOT CartPanel!)\nexport function createAlertsPanel(React, loadAlerts) {\n  const { useState, useEffect } = React;\n  return function AlertsPanel() {\n    const [alerts, setAlerts] = useState([]);\n    useEffect(() => {\n      loadAlerts().then(rows => setAlerts(rows));\n    }, []);\n    function addAlert(msg) {\n      setAlerts(prev => [...prev, msg]);\n    }\n    return { alerts, addAlert };\n  };\n}`,
+        example: `// Parallel React pattern (in real JSX components, also pass AbortController cleanup & key={a.id}!)\nexport function AlertsPanel({ loadAlerts }) {\n  const [alerts, setAlerts] = useState([]);\n  useEffect(() => {\n    const ctrl = new AbortController();\n    loadAlerts(ctrl.signal).then(rows => setAlerts(rows));\n    return () => ctrl.abort(); // cleanup prevents stale setState on unmount\n  }, []);\n  const addAlert = msg => setAlerts(prev => [...prev, msg]);\n  return <ul>{alerts.map(a => <li key={a.id}>{a.text}</li>)}</ul>;\n}`,
         warmup: {
           q: 'Why did clicking Add Item leave the React UI frozen when addItem ran `items.push(newItem); setItems(items);`?',
           options: [
@@ -985,7 +985,7 @@
         ],
         cta: 'Fix #123 in VS Code (Express) →'
       },
-      unlockMsg: 'Express middleware pipeline secured! Final ticket: #124 (Safe Zero-Downtime SQL Schema Migrations).',
+      unlockMsg: 'Express middleware pipeline secured! Next ticket: #124 (Safe Zero-Downtime SQL Schema Migrations).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'Open node/api_router.js in VS Code. Look at two bugs: `requireAuth` lacks `return` before `res.status(401)...`, and `app.use(...)` is below `app.post(...)`.' },
         { text: 'In `requireAuth`: change `res.status(401).json({ error: "unauthorized" });` to `return res.status(401).json({ error: "unauthorized" });`.' },
@@ -1035,7 +1035,7 @@
       ],
       defense: [
         { q: 'Why did `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` pass on an empty dev DB but crash in staging/production?', options: ['An empty table has 0 rows to violate NOT NULL, whereas production has existing rows that have no value unless a DEFAULT is provided.', 'Staging databases reject all TEXT columns.', 'SQLite and Postgres ignore NOT NULL in production.'], answer: 0, wrong: ['', 'TEXT columns are standard; the crash is specifically NOT NULL without a DEFAULT on populated rows.', 'Production databases strictly enforce NOT NULL constraints.'], explain: 'Always test migrations against a populated database snapshot, not an empty dev table.' },
-        { q: 'Why do production teams use the Expand & Contract pattern (add nullable/default first, deploy code, then tighten) instead of destructive edits?', options: ['During rolling deploys old and new app containers run simultaneously — additive changes keep both versions working with zero downtime.', 'It deletes old customer rows to save RAM.', 'SQL does not support transactions.'], answer: 0, wrong: ['', 'Expand & Contract preserves 100% of customer data safely.', 'Rolling deploys need schema compatibility across both old and new code versions.'], explain: 'Backward-compatible additive migrations prevent outages during rolling deployments.' }
+        { q: 'Why do production teams use the Expand & Contract pattern (add nullable/default first, deploy code, then tighten) instead of destructive edits?', options: ['During rolling deploys old and new app containers run simultaneously — additive changes keep both versions working (and in Postgres, set `lock_timeout` so `ALTER TABLE` ACCESS EXCLUSIVE locks never queue up traffic).', 'It deletes old customer rows to save RAM.', 'SQL does not support transactions.'], answer: 0, wrong: ['', 'Expand & Contract preserves 100% of customer data safely.', 'Rolling deploys need schema compatibility across both old and new code versions.'], explain: 'Backward-compatible additive migrations + short `lock_timeout` prevent outages during rolling deployments.' }
       ]
     },
     {
@@ -1052,7 +1052,7 @@
           ['order.discount?.percent ?? 0', 'Optional chaining (`?.`) + nullish coalescing (`?? 0`) prevents `TypeError` when `discount?` is undefined.'],
           ['if (order.status !== "paid") return 0;', 'Narrows the `"paid" | "refunded" | "pending"` union so only paid orders count toward net revenue.']
         ],
-        example: `// Parallel example (Invoice payout — NOT OrderInput!)\nexport interface Fee { rate: number; }\nexport interface Invoice {\n  amountCents: number;\n  state: "settled" | "void";\n  fee?: Fee;\n}\n\nexport function netPayout(inv: Invoice): number {\n  if (inv.state !== "settled") return 0;\n  const feeRate = inv.fee?.rate ?? 0;\n  return Math.round(inv.amountCents * (1 - feeRate / 100));\n}`,
+        example: `// Parallel True Discriminated Union (different payload fields per status!)\nexport interface Fee { rate: number; }\nexport type Invoice =\n  | { state: "settled"; amountCents: number; fee?: Fee }\n  | { state: "void"; voidedAt: string };\n\nexport function netPayout(inv: Invoice): number {\n  if (inv.state !== "settled") return 0;\n  const feeRate = inv.fee?.rate ?? 0;\n  return Math.round(inv.amountCents * (1 - feeRate / 100));\n}`,
         warmup: {
           q: 'Why does `const pct = order.discount?.percent ?? 0;` beat `order.discount.percent || 0` in strict TypeScript?',
           options: [

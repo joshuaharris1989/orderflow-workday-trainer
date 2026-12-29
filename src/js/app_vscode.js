@@ -33,8 +33,8 @@
     const host = $('body-vscode');
     const m = S.mission;
     const fileSets = {
-      0: S.repo.cloned ? ['README.md', '.env.example', 'Dockerfile', 'docker-compose.yml', 'src/routes.py', 'src/schema.py'] : [],
-      1: S.build.envCopied ? ['Dockerfile', '.env', '.env.example', 'requirements.txt', 'README.md'] : ['Dockerfile', '.env.example', 'requirements.txt', 'README.md'],
+      0: S.repo.cloned ? ['README.md', '.env.example', '.dockerignore', 'Dockerfile', 'docker-compose.yml', 'src/routes.py', 'src/schema.py'] : [],
+      1: S.build.envCopied ? ['Dockerfile', '.dockerignore', '.env', '.env.example', 'requirements.txt', 'README.md'] : ['Dockerfile', '.dockerignore', '.env.example', 'requirements.txt', 'README.md'],
       2: ['src/schema.py', 'src/routes.py', '.env.example'],
       3: ['docker-compose.yml', '.env.example', 'Dockerfile', 'README.md'],
       6: ['src/cart.py', 'tests/test_cart.py', 'src/routes.py'],
@@ -79,35 +79,34 @@
       sideHtml = `<div class="vsc-side-hdr">EXPLORER · ORDERFLOW</div>${files.length ? files.map(f => `<button type="button" class="tree-btn ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${isEditable(f) ? '✏️' : '📄'} ${f}</button>`).join('') : '<div class="small muted" style="padding:6px">Empty folder.<br>Clone repo below.</div>'}`;
     }
 
-    host.innerHTML = `<div class="vsc-shell ${S.vscShowSide ? 'force-side' : ''}"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button><span title="Source Control">⎇</span><span title="Run & Debug">▷</span><span title="Extensions">⊞</span></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs" data-tour="vsc-tabs"><button type="button" class="vsc-side-tog" id="vscSideToggle" title="Toggle Explorer &amp; Search sidebar">${S.vscShowSide ? '✕' : '❐ ⌕'}</button>${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor" data-tour="vsc-editor"></div><div id="vscBottom" data-tour="vsc-bottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
+    host.innerHTML = `<div class="vsc-shell ${S.vscShowSide ? 'force-side' : ''}"><div class="vsc-act"><button type="button" class="${S.vscMode === 'explorer' ? 'on' : ''}" data-vact="explorer" title="Explorer">❐</button><button type="button" class="${S.vscMode === 'search' ? 'on' : ''}" data-vact="search" title="Search (Find in Files)">⌕</button></div><div class="vsc-side">${sideHtml}</div><div class="vsc-center"><div class="vsc-tabs" data-tour="vsc-tabs"><button type="button" class="vsc-side-tog" id="vscSideToggle" title="Toggle Explorer &amp; Search sidebar">${S.vscShowSide ? '✕' : '❐ ⌕'}</button>${files.length ? Array.from(new Set([S.vscFile, ...files])).slice(0, 4).map(f => `<button type="button" class="vsc-tab ${f === S.vscFile ? 'active' : ''}" data-vf="${f}">${f.split('/').pop()}</button>`).join('') : '<button type="button" class="vsc-tab active">Welcome</button>'}</div><div class="vsc-crumbs">${esc(crumbs)}</div><div class="vsc-editor" id="vscEditor" data-tour="vsc-editor"></div><div id="vscBottom" data-tour="vsc-bottom"></div><div class="vsc-status"><span class="vsc-branch">⎇ ${esc(S.repo.branch)}</span><span>UTF-8 · ${lang} · ${editable ? 'Editable' : 'Read-only'} · Local Sim</span></div></div></div>`;
 
     const stog = host.querySelector('#vscSideToggle');
     if (stog) stog.onclick = () => { S.vscShowSide = !S.vscShowSide; renderVSCode(); };
     host.querySelectorAll('[data-vact]').forEach(b => { b.onclick = () => { S.vscMode = b.dataset.vact; renderVSCode(); if (S.vscMode === 'search') { const s = $('vscSearchIn'); if (s) s.focus(); } }; });
     const srch = host.querySelector('#vscSearchIn');
     if (srch) srch.oninput = () => { S.vscSearchQ = srch.value; renderVSCode(); const n = $('vscSearchIn'); if (n) { n.focus(); n.setSelectionRange(S.vscSearchQ.length, S.vscSearchQ.length); } };
-    host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
-    host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
+    host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; saveStorage(); renderVSCode(); }; });
+    host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; saveStorage(); renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
     if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
-      const welcomeLine = SHIFT_SEED === 0
+      const welcomeLine = (SHIFT_SEED === 0 && !S.blindMode)
         ? `# Welcome to OrderFlow — Ticket #101 (Workspace & Repo Setup)\n# Run these 4 commands in the bottom Terminal (press Tab ↹ anytime to autocomplete):\n#\n#   -> 1. git clone https://git.local/team/orderflow.git   (download the team repo)\n#      2. cd orderflow                                     (enter the new folder)\n#      3. git switch -c ${V.branch}                         (create your own feature branch)\n#      4. git status                                       (confirm clean workspace)`
-        : `# OrderFlow Workspace (Shift #${SHIFT_SEED + 1} Recall Mode)\n# In the bottom Terminal, complete your 4-step local setup:\n#   1. Clone the OrderFlow repository (https://git.local/team/orderflow.git)\n#   2. Enter the orderflow/ folder\n#   3. Create & switch to branch ${V.branch}\n#   4. Verify your clean working tree`;
+        : `# OrderFlow Workspace (${S.blindMode ? 'Blind Exam Mode' : `Shift #${SHIFT_SEED + 1} Recall Mode`})\n# Complete your 4-step Git setup from memory in the bottom Terminal:\n#   1. Clone the repository at https://git.local/team/orderflow.git\n#   2. Enter the cloned project directory\n#   3. Create and switch to a feature branch (e.g. ${V.branch})\n#   4. Verify your clean working tree`;
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(welcomeLine)}</code></pre></div>`;
       edHost.append(ro);
     } else if (S.vscFile === 'Dockerfile' && m === 1) {
       const dfParts = src => {
-        const s = (src || '').replace(/\r/g, '');
+        const df = evalDockerfile(src);
         return [
-          ['FROM', /^\s*FROM\s+\S+/im.test(s)],
-          ['WORKDIR', /^\s*WORKDIR\s+\S+/im.test(s)],
-          ['COPY reqs', /^\s*COPY\s+(?:requirements\.txt|\.)/im.test(s)],
-          ['RUN pip install', /^\s*RUN\s+[^\n]*pip3?\s+install[^\n]*requirements\.txt/im.test(s)],
-          ['COPY . .', /^\s*COPY\s+\.\s+\./im.test(s)],
-          ['CMD', /^\s*(?:CMD|ENTRYPOINT)\s+\S+/im.test(s)]
+          ['FROM', df.hasFrom],
+          ['WORKDIR', df.hasWorkdir],
+          ['COPY reqs + pip install', df.hasInstall],
+          ['COPY . . (after install)', df.hasCopyApp],
+          ['CMD (src/routes.py)', df.hasCmd]
         ];
       };
       const renderDfBar = (barEl, src) => {
@@ -177,12 +176,15 @@
     } else if (S.vscFile === 'tests/test_cart.py' && m === 6) {
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = '<span class="small muted">AI test only checks 1 call!</span><button type="button" class="btn sm" id="uncommentTestBtn">Add 2nd-call regression check</button>';
-      edHost.append(bar, makeEditor('testCart', S.drafts.testCart, v => { S.drafts.testCart = v; S.pr.pytestPassed = false; S.verified[6] = false; saveStorage(); renderRibbon(); }, 155));
-      bar.querySelector('#uncommentTestBtn').onclick = () => {
-        S.drafts.testCart = 'from cart import add_item\n\ndef test_single_call():\n    assert add_item("sku-1") == ["sku-1"]\n\ndef test_independent_second_call():\n    assert add_item("sku-2") == ["sku-2"]\n';
-        S.pr.pytestPassed = false; saveStorage(); showToast('✓ Added 2nd-call regression test!'); renderAll();
-      };
+      const has2 = evalPython(S.drafts.python, S.drafts.testCart).has2;
+      bar.innerHTML = `<span class="badge ${has2 ? 'good' : 'warn'}">${has2 ? '✓ 2nd-call regression check present' : 'AI test only calls add_item() once — write a 2nd independent assert below!'}</span>`;
+      edHost.append(bar, makeEditor('testCart', S.drafts.testCart, v => {
+        S.drafts.testCart = v; S.pr.pytestPassed = false; S.verified[6] = false; saveStorage();
+        const ok2 = evalPython(S.drafts.python, v).has2;
+        bar.querySelector('.badge').className = 'badge ' + (ok2 ? 'good' : 'warn');
+        bar.querySelector('.badge').textContent = ok2 ? '✓ 2nd-call regression check present' : 'AI test only calls add_item() once — write a 2nd independent assert below!';
+        renderRibbon();
+      }, 155));
     } else if (S.vscFile === 'src/orders_get.py' && m === 8) {
       const ok = evalAuthz(S.drafts.authzCode).ok;
       const bar = document.createElement('div');
@@ -364,7 +366,8 @@
     } else if (m === 24 && S.vscFile === 'ts/order_total.ts') {
       const tsPills = src => {
         const c = evalTypeScript(src);
-        return `<div class="chk-pills"><span class="chk-pill ${!c.usesAny && c.typedParam ? 'ok' : ''}">${!c.usesAny && c.typedParam ? '✓' : '○'} order: OrderInput (no any)</span><span class="chk-pill ${c.okStatus ? 'ok' : ''}">${c.okStatus ? '✓' : '○'} status === "paid"</span><span class="chk-pill ${c.okDisc && c.okNoDisc ? 'ok' : ''}">${c.okDisc && c.okNoDisc ? '✓' : '○'} optional discount?.percent ?? 0</span></div>`;
+        const strictPass = !!(c.results && c.results[0] && c.results[0].pass);
+        return `<div class="chk-pills"><span class="chk-pill ${strictPass ? 'ok' : ''}">${strictPass ? '✓' : '○'} strict OrderInput -> number</span><span class="chk-pill ${c.okStatus ? 'ok' : ''}">${c.okStatus ? '✓' : '○'} status === "paid"</span><span class="chk-pill ${c.okDisc && c.okNoDisc ? 'ok' : ''}">${c.okDisc && c.okNoDisc ? '✓' : '○'} optional discount?.percent ?? 0</span></div>`;
       };
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
@@ -426,9 +429,12 @@
         else if (/^cd\s+orderflow\/?$/i.test(cmd)) {
           if (!r.cloned) resp = '✗ Clone orderflow first.'; else { r.inDir = true; playChime('good'); resp = '✓ Inside C:\\work\\orderflow. Now create a branch!'; showToast('✓ Entered orderflow/'); }
         } else if (low === 'git switch' || low === 'git checkout') resp = `Specify a new branch flag and name. Tip: Run git switch -c ${V.branch}`;
-        else if (/^git\s+(?:switch\s+-c|checkout\s+-b)\s+([a-z0-9._\/-]+)$/i.test(cmd)) {
-          const bn = cmd.match(/^git\s+(?:switch\s+-c|checkout\s+-b)\s+([a-z0-9._\/-]+)$/i)[1];
-          if (!r.inDir) resp = '✗ Run cd orderflow first.'; else if (bn === 'main') resp = '✗ Pick a feature branch name, not main.';
+        else if (/^git\s+(?:switch\s+-c|checkout\s+-b)\s+(\S+)$/i.test(cmd)) {
+          const bn = cmd.match(/^git\s+(?:switch\s+-c|checkout\s+-b)\s+(\S+)$/i)[1];
+          const badRef = /\.\.|\/\/|@\{|[\s~^:?*[\]\\]|^[./-]|[./]$|\.lock$/i.test(bn);
+          if (!r.inDir) resp = '✗ Run cd orderflow first.';
+          else if (badRef) resp = `fatal: '${bn}' is not a valid Git branch name (avoid '..', leading/trailing '.' or '/', spaces, or special chars).`;
+          else if (bn === 'main') resp = '✗ Pick a feature branch name, not main.';
           else { r.branch = bn; playChime('good'); resp = `✓ Switched to new branch '${bn}'. Run git status to verify!`; showToast(`✓ On branch ${bn}!`); }
         } else if (low === 'git status') {
           if (!r.inDir) resp = '✗ Run cd orderflow first.';
@@ -545,7 +551,7 @@
               renderOpenApps();
             });
           } else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok && LIVE.caps?.docker) {
-            runLiveDocker('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }).then(dr => {
+            runLiveDocker('build', { dockerfile: S.drafts.dockerfile, dockerignore: REPO_FILES['.dockerignore'], tag: 'local/orderflow-api' }).then(dr => {
               if (!dr) return;
               const tail = String(dr.out || '').trim().split('\n').slice(-2).join(' | ');
               b.log[b.log.length - 1] = resp + `\n  ↳ Real Docker ${dr.version || ''}: ${dr.ok ? '✓' : '✗'} ${tail}`;
@@ -589,12 +595,12 @@
       botHost.querySelector('#pytestBtn').onclick = async () => {
         const jsRes = evalPython(S.drafts.python, S.drafts.testCart);
         if (LIVE.active && LIVE.enabled) {
-          // Primary Real Python grader: accepts ANY valid idiomatic Python while enforcing real 2nd-call test coverage!
+          // Primary Real Python grader: executes both src/cart.py AND user's tests/test_cart.py (with mutation check!)
           const liveR = await runLivePython('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart });
           if (liveR) {
-            const allPass = liveR.ok && jsRes.has2;
+            const allPass = liveR.ok;
             pr.pytestPassed = allPass; pr.testedCode = allPass ? S.drafts.python : ''; pr.testedTestCode = allPass ? S.drafts.testCart : '';
-            pr.terminal = `$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsRes.has2 ? '\n✗ FAIL Weak test coverage: add a 2nd independent add_item(...) check in tests/test_cart.py.' : allPass ? '\n✓ Real Python suite passed! Push, approve & merge PR #184 in GitHub.' : '');
+            pr.terminal = `$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (allPass ? '\n✓ Real Python suite + mutation check passed! Push, approve & merge PR #184 in GitHub.' : '');
             S.verified[6] = false; S.defenseAns[6] = {};
             playChime(allPass ? 'good' : 'bad');
             if (allPass) showToast('✓ Real Python tests passed!');
@@ -632,7 +638,7 @@
             const allOk = liveR.ok && jsTestsOk;
             S.mf.pytestPassed = allOk;
             playChime(allOk ? 'good' : 'bad');
-            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files verified by real Python!' : ''));
+            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add valid expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files + regression tests verified by real Python!' : ''));
             if (allOk) { S.verified[17] = true; showToast('✓ All 3 files passed on real Python!'); openApp('chat'); }
             saveStorage(); renderAll(); return;
           }
@@ -689,7 +695,7 @@
       botHost.querySelector('#nodeTermRun').onclick = () => runNodeCmd();
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runNodeCmd(); } });
     } else if (m === 21) {
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js React Hook Test' : 'React Hook Test'}</span></div><button type="button" class="btn primary sm" id="rxTestBtn">▶ Run React Tests</button></div><pre class="term-out" id="rxTermOut" style="height:110px"></pre></div>`;
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled && LIVE.caps?.node ? 'Live Node.js React Hook Test' : 'React Hook Test'}</span></div><button type="button" class="btn primary sm" id="rxTestBtn">▶ Run React Tests</button></div><pre class="term-out" id="rxTermOut" style="height:110px"></pre></div>`;
       const out = botHost.querySelector('#rxTermOut'); out.textContent = S.reactTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       botHost.querySelector('#rxTestBtn').onclick = async () => {
         if (LIVE.active && LIVE.enabled) {
@@ -710,7 +716,7 @@
         saveStorage(); renderAll();
       };
     } else if (m === 22) {
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js Express Test' : 'Express Middleware Test'}</span></div><button type="button" class="btn primary sm" id="mwTestBtn">▶ Run Middleware Tests</button></div><pre class="term-out" id="mwTermOut" style="height:110px"></pre></div>`;
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled && LIVE.caps?.node ? 'Live Node.js Express Test' : 'Express Middleware Test'}</span></div><button type="button" class="btn primary sm" id="mwTestBtn">▶ Run Middleware Tests</button></div><pre class="term-out" id="mwTermOut" style="height:110px"></pre></div>`;
       const out = botHost.querySelector('#mwTermOut'); out.textContent = S.mwTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       botHost.querySelector('#mwTestBtn').onclick = async () => {
         if (LIVE.active && LIVE.enabled) {
@@ -752,7 +758,8 @@
         saveStorage(); renderAll();
       };
     } else if (m === 24) {
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node 24 Native TypeScript' : 'TypeScript Test Runner'}</span></div><button type="button" class="btn primary sm" id="tsTestBtn">▶ Run TypeScript Tests</button></div><pre class="term-out" id="tsTermOut" style="height:110px"></pre></div>`;
+      const tsLbl = LIVE.active && LIVE.enabled && LIVE.caps?.tsc ? 'Live tsc --strict + Node.js' : LIVE.active && LIVE.enabled && LIVE.caps?.nodeTs ? 'Live Node 24 Type-Strip + Strict Checks' : 'TypeScript Static + Runtime Runner';
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${tsLbl}</span></div><button type="button" class="btn primary sm" id="tsTestBtn">▶ Run TypeScript Tests</button></div><pre class="term-out" id="tsTermOut" style="height:110px"></pre></div>`;
       const out = botHost.querySelector('#tsTermOut'); out.textContent = S.tsTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       botHost.querySelector('#tsTestBtn').onclick = async () => {
         if (LIVE.active && LIVE.enabled) {

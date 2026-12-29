@@ -18,6 +18,7 @@
       closed: MISSIONS.map(() => false),
       verified: MISSIONS.map(() => false),
       blindSolves: MISSIONS.map(() => false),
+      assisted: MISSIONS.map(() => false),
       defenseAns: MISSIONS.map(() => ({})),
       defenseFirstTry: MISSIONS.map(() => ({})),
       handoffs: MISSIONS.map(() => ''),
@@ -134,6 +135,8 @@
           if (Array.isArray(d.closed)) d.closed.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.closed[ni] = true; });
           if (Array.isArray(d.verified)) d.verified.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.verified[ni] = true; });
           if (Array.isArray(d.blindSolves)) d.blindSolves.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.blindSolves[ni] = true; });
+          if (Array.isArray(d.assisted)) d.assisted.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.assisted[ni] = true; });
+          if (typeof d.vscFile === 'string' && d.vscFile.length <= 120) S.vscFile = d.vscFile;
           if (Array.isArray(d.defenseAns)) d.defenseAns.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v && typeof v === 'object') S.defenseAns[ni] = v; });
           if (d.seenLogs && typeof d.seenLogs === 'object') Object.assign(S.seenLogs, { docker: !!d.seenLogs.docker, datadog: !!d.seenLogs.datadog, perf: !!d.seenLogs.perf });
           if (d.touredApps && typeof d.touredApps === 'object') S.touredApps = { ...d.touredApps };
@@ -161,7 +164,7 @@
           if (d.diagDone && typeof d.diagDone === 'object') Object.assign(S.oncall.diagDone, { ip: !!d.diagDone.ip, dns: !!d.diagDone.dns, tcp: !!d.diagDone.tcp });
           if (Array.isArray(d.handoffs)) d.handoffs.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && typeof v === 'string') S.handoffs[ni] = v.slice(0, 1000); });
           if (d.drafts && typeof d.drafts === 'object') {
-            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests', 'nodeAsync', 'redisCache', 'cloudIam'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
+            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests', 'nodeAsync', 'redisCache', 'cloudIam', 'reactCode', 'expressCode', 'migrationSql', 'tsCode'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
             if (Array.isArray(d.drafts.apiHeaders)) S.drafts.apiHeaders = d.drafts.apiHeaders.slice(0, 6);
             if (Array.isArray(d.drafts.oncallHeaders)) S.drafts.oncallHeaders = d.drafts.oncallHeaders.slice(0, 6);
           }
@@ -214,7 +217,7 @@
     try {
       const payload = JSON.stringify({
         version: 4, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode, blindMode: S.blindMode,
-        closed: S.closed, verified: S.verified, blindSolves: S.blindSolves, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
+        closed: S.closed, verified: S.verified, blindSolves: S.blindSolves, assisted: S.assisted, vscFile: S.vscFile, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
         build: { envCopied: S.build.envCopied, imageBuilt: S.build.imageBuilt, staged: S.build.staged, committed: S.build.committed, pushed: S.build.pushed },
         author: { createdOrderId: S.author.createdOrderId, postOk: S.author.postOk, sqlVerified: S.author.sqlVerified },
         dbIndex: { hasIndex: S.dbIndex.hasIndex, ranSeqScan: S.dbIndex.ranSeqScan, ranIdxScan: S.dbIndex.ranIdxScan },
@@ -423,9 +426,10 @@
   function makeEditor(id, val, onInput, minH) {
     const wrap = document.createElement('div');
     wrap.className = 'code-wrap';
+    if (minH) wrap.style.minHeight = Math.min(minH, 125) + 'px';
     wrap.innerHTML = '<div class="code-gutter"><pre></pre></div><div class="code-area"><pre class="hl" aria-hidden="true"><code></code></pre><textarea class="code-input" spellcheck="false" wrap="off"></textarea></div>';
     const gut = wrap.querySelector('.code-gutter pre'), code = wrap.querySelector('pre.hl code'), ta = wrap.querySelector('textarea');
-    ta.id = id; ta.value = val; if (minH) ta.style.minHeight = minH + 'px';
+    ta.id = id; ta.value = val;
     const paint = () => {
       code.innerHTML = highlight(ta.value);
       gut.textContent = Array.from({ length: Math.max(9, ta.value.split('\n').length) }, (_, i) => i + 1).join('\n');

@@ -116,19 +116,26 @@
       17: 'Multi-File Flow: JWT + Cursor + Tests',
       18: 'Node.js Promises, await & try/catch',
       19: 'Redis Cache-Aside, TTL & Invalidation',
-      20: 'Cloud IAM Explicit Deny vs Least Privilege'
+      20: 'Cloud IAM Explicit Deny vs Least Privilege',
+      21: 'React Hooks & Immutable State',
+      22: 'Express Middleware Pipeline & 401 Return',
+      23: 'Zero-Downtime SQL Schema Migrations',
+      24: 'Strict TypeScript & Discriminated Unions'
     };
     const render = () => {
       const ex = MISSIONS[mIdx]?.concept?.example || '';
       const toks = MISSIONS[mIdx]?.concept?.tokens || [];
-      const defaultMode = (!S.blindMode && SHIFT_SEED === 0 && ex) ? 'syntax' : 'closed';
+      const compactHeight = (window.innerHeight || 900) <= 820;
+      const defaultMode = (!S.blindMode && SHIFT_SEED === 0 && !compactHeight && ex) ? 'syntax' : 'closed';
       const mode = vizState.mode[mIdx] !== undefined ? vizState.mode[mIdx] : defaultMode; // 'closed' | 'syntax' | 'viz'
       const hdr = `<div class="viz-head" style="${mode === 'closed' ? 'margin-bottom:0' : ''}"><span>Pattern Guide · ${titles[mIdx] || 'Concept'}</span><div class="row" style="gap:5px">${ex ? `<button type="button" class="btn sm ${mode === 'syntax' ? 'primary' : ''}" data-vmode="syntax" style="padding:2px 8px">📖 Worked Example ${mode === 'syntax' ? '▴' : '▾'}</button>` : ''}<button type="button" class="btn sm ${mode === 'viz' ? 'primary' : 'ghost'}" data-vmode="viz" style="padding:2px 8px">💡 Visual Diagram ${mode === 'viz' ? '▴' : '▾'}</button>${mode !== 'closed' ? '<button type="button" class="btn sm ghost" data-vmode="closed" style="padding:2px 7px">Hide</button>' : ''}</div></div>`;
       const bindTogs = () => {
         box.querySelectorAll('[data-vmode]').forEach(b => {
           b.onclick = () => {
             const want = b.dataset.vmode;
-            vizState.mode[mIdx] = (want === 'closed' || mode === want) ? 'closed' : want;
+            const nextM = (want === 'closed' || mode === want) ? 'closed' : want;
+            vizState.mode[mIdx] = nextM;
+            if (nextM !== 'closed' && (S.blindMode || SHIFT_SEED > 0)) { S.assisted[mIdx] = true; saveStorage(); }
             render();
           };
         });
@@ -312,7 +319,7 @@
       return `<button type="button" class="kb-card ${isDone ? 'done' : isAct ? 'active' : ''}" data-kbsel="${i}"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:700;color:#93c5fd">${m.code}</span><div class="row" style="gap:4px"><span class="badge ${pr === 'P1' ? 'bad' : pr === 'High' ? 'warn' : ''}" style="font-size:10px;padding:1px 5px">${pr}</span><span class="badge" style="font-size:10px;padding:1px 5px">${week(i)}</span></div></div><div style="font-weight:600;font-size:12.5px">${esc(m.title)}</div><div class="small muted">${esc(m.requester.name)}${isDone ? (S.blindSolves[i] ? ' · ⚡ Blind' : ft ? ' · ★ Gold' : ' · ✓ Done') : isAct ? ' · Active' : ''}</div></button>`;
     };
 
-    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">5 Chapters (#101–#121) · ~25–30 min each</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
+    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">5 Chapters (#101–#125) · ~25–30 min each</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
 
     host.querySelectorAll('[data-kbsel]').forEach(b => { b.onclick = () => { S.boardSel = Number(b.dataset.kbsel); renderSprintBoard(); }; });
     host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); if (!S.closed[selM.id]) showTicketIntroCard(selM.id); else openMissionWorkspace(selM.id); };
@@ -367,7 +374,8 @@
       const allFirstTry = defenseDone(S.mission) && m.defense.every((_, i) => ft[i] === true);
       html += `<div class="chat-msg" id="chatDefense" style="border-color:#3b82f6"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b style="color:#93c5fd">PR / INTERVIEW DEFENSE</b><span class="badge ${defenseDone(S.mission) ? 'good' : 'info'}">${allFirstTry ? '★ First-Try Gold' : defenseDone(S.mission) ? '✓ 2/2 Passed' : '2 Quick Qs'}</span></div>`;
       m.defense.forEach((q, qi) => {
-        const order = [0, 1, 2].map((_, k) => (k + S.mission + qi) % 3);
+        const perms = [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [1, 0, 2], [2, 1, 0]];
+        const order = perms[((S.mission * 5) + (qi * 3) + 1) % perms.length];
         const picked = ans[qi];
         html += `<div style="margin-bottom:10px"><div style="font-weight:600;font-size:13px">Q${qi + 1}: ${esc(q.q)}</div><div class="def-opts">${order.map(oi => `<button type="button" class="btn sm" data-dq="${qi}" data-do="${oi}" aria-pressed="${picked === oi}">${esc(q.options[oi])}</button>`).join('')}</div>${picked !== undefined ? `<div class="fb ${picked === q.answer ? 'fb-good' : 'fb-bad'}">${picked === q.answer ? '✓ Correct. ' + esc(q.explain) : '✗ Not quite. ' + esc(q.wrong[picked] || q.explain)}</div>` : ''}</div>`;
       });
@@ -389,6 +397,8 @@
       if (S.hintsShown[S.mission] < m.hints.length) {
         const h = m.hints[S.hintsShown[S.mission]];
         S.hintsShown[S.mission]++;
+        S.assisted[S.mission] = true;
+        saveStorage();
         renderTeamChat();
         if (h.ping) {
           const el = document.querySelector(h.ping);
@@ -430,7 +440,7 @@
     if (cb) cb.onclick = () => {
       if (!ready || closed) return;
       S.closed[S.mission] = true;
-      if (S.blindMode || SHIFT_SEED > 0) S.blindSolves[S.mission] = true;
+      if ((S.blindMode || SHIFT_SEED > 0) && !S.assisted[S.mission]) S.blindSolves[S.mission] = true;
       playChime('close');
       saveStorage(); renderAll();
       showToast(`✓ Ticket ${m.code} closed!${S.blindSolves[S.mission] ? ' (⚡ Blind Solve!)' : ''}`);

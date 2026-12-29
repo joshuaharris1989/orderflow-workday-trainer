@@ -1,8 +1,17 @@
   // --- APP 3: AUTHENTIC DOCKER DESKTOP ---
   function renderDocker() {
     const host = $('body-docker'), dk = S.docker, up = dk.status === 'Running';
-    host.innerHTML = `<div class="dk-shell"><div class="dk-nav"><div class="dk-nav-item active">▣ Containers</div><div class="dk-nav-item">◫ Images ${S.build.imageBuilt ? '<span class="badge good" style="margin-left:auto;padding:0 5px;font-size:10px">1</span>' : ''}</div><div class="dk-nav-item">▤ Volumes</div><div class="dk-nav-item">⚙ Builds</div></div><div class="dk-main"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Containers</b><div class="row">${S.build.imageBuilt ? '<span class="badge info">local/orderflow-api built (#102 ✓)</span>' : ''}<span class="badge ${up ? 'good' : 'bad'}">Engine: ${up ? 'Healthy' : 'Attention needed'}</span></div></div><table class="dk-tbl" data-tour="dk-table"><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Port(s)</th><th>Actions</th></tr></thead><tbody><tr><td><span class="dot ${up ? 'good' : 'bad'}"></span> <b>orderflow-api</b></td><td class="small muted">local/orderflow-api</td><td><span class="badge ${up ? 'good' : 'bad'}">${esc(dk.status)}</span></td><td><code>${esc(dk.port)}</code></td><td><button type="button" class="btn primary sm" id="dkEditBtn" data-tour="dk-edit">Edit Compose →</button></td></tr><tr><td><span class="dot good"></span> <span class="muted">orderflow-db</span></td><td class="small muted">postgres:16-sim</td><td><span class="badge good">Running</span></td><td><code>5432:5432</code></td><td><span class="small muted">Healthy</span></td></tr></tbody></table><div class="subtabs" style="margin-bottom:8px"><button type="button" class="subtab ${dk.tab === 'logs' ? 'active' : ''}" data-dkt="logs">Logs</button><button type="button" class="subtab ${dk.tab === 'env' ? 'active' : ''}" data-dkt="env">Environment</button><button type="button" class="subtab ${dk.tab === 'inspect' ? 'active' : ''}" data-dkt="inspect">Health</button></div><pre class="term-out" data-tour="dk-logs" style="height:200px;border:1px solid #2b3746;border-radius:6px">${esc(dk.tab === 'logs' ? dk.logs : dk.tab === 'env' ? (up ? `NODE_ENV=production\n${V.docker.env}=******** (set)` : `NODE_ENV=production\n${V.docker.env}=<missing — required!>`) : `Port: ${dk.port}\nInternal: 0.0.0.0:${V.docker.port}\nHealth: ${dk.health}`)}</pre></div></div>`;
-    host.querySelector('#dkEditBtn').onclick = () => { S.seenLogs.docker = true; S.vscFile = 'docker-compose.yml'; saveStorage(); openApp('vscode', 'right'); renderRibbon(); };
+    const nav = dk.nav || 'containers';
+    const mainBody = nav === 'images'
+      ? `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Images</b><span class="badge info">Local Registry</span></div><table class="dk-tbl"><thead><tr><th>Repository</th><th>Tag</th><th>Status</th><th>Size</th></tr></thead><tbody><tr><td><code>local/orderflow-api</code></td><td><code>latest</code></td><td><span class="badge ${S.build.imageBuilt || up ? 'good' : 'warn'}">${S.build.imageBuilt || up ? 'Built (#102 ✓)' : 'Prebuilt base'}</span></td><td>148 MB</td></tr><tr><td><code>postgres</code></td><td><code>16-sim</code></td><td><span class="badge good">In use</span></td><td>412 MB</td></tr></tbody></table>`
+      : nav === 'volumes'
+        ? `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Volumes</b><span class="badge">Persistent Data</span></div><table class="dk-tbl"><thead><tr><th>Volume Name</th><th>Mounted By</th><th>Driver</th></tr></thead><tbody><tr><td><code>orderflow_pgdata</code></td><td>orderflow-db (<code>/var/lib/postgresql/data</code>)</td><td>local</td></tr></tbody></table><div class="small muted">Named volumes persist Postgres rows across container restarts (unlike ephemeral container filesystems).</div>`
+        : nav === 'builds'
+          ? `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Build Cache</b><span class="badge ${S.build.imageBuilt ? 'good' : ''}">${S.build.imageBuilt ? 'Cached' : 'Idle'}</span></div><pre class="term-out" style="height:180px;border:1px solid #2b3746;border-radius:6px">${S.build.imageBuilt ? '[1/5] FROM python:3.12-slim  CACHED\n[2/5] WORKDIR /app  CACHED\n[3/5] COPY requirements.txt . && RUN pip install --no-cache-dir -r requirements.txt  CACHED\n[4/5] COPY . .  DONE (.dockerignore excluded .env & .git/)\n[5/5] CMD ["python", "src/routes.py"]' : 'No custom builds recorded yet — run docker build -t local/orderflow-api . in #102.'}</pre>`
+          : `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b style="font-size:15px">Containers</b><div class="row">${S.build.imageBuilt ? '<span class="badge info">local/orderflow-api built (#102 ✓)</span>' : ''}<span class="badge ${up ? 'good' : 'bad'}">Engine: ${up ? 'Healthy' : 'Attention needed'}</span></div></div><table class="dk-tbl" data-tour="dk-table"><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Port(s)</th><th>Actions</th></tr></thead><tbody><tr><td><span class="dot ${up ? 'good' : 'bad'}"></span> <b>orderflow-api</b></td><td class="small muted">local/orderflow-api</td><td><span class="badge ${up ? 'good' : 'bad'}">${esc(dk.status)}</span></td><td><code>${esc(dk.port)}</code></td><td><button type="button" class="btn primary sm" id="dkEditBtn" data-tour="dk-edit">Edit Compose →</button></td></tr><tr><td><span class="dot good"></span> <span class="muted">orderflow-db</span></td><td class="small muted">postgres:16-sim</td><td><span class="badge good">Running</span></td><td><code>5432:5432</code></td><td><span class="small muted">Healthy</span></td></tr></tbody></table><div class="subtabs" style="margin-bottom:8px"><button type="button" class="subtab ${dk.tab === 'logs' ? 'active' : ''}" data-dkt="logs">Logs</button><button type="button" class="subtab ${dk.tab === 'env' ? 'active' : ''}" data-dkt="env">Environment</button><button type="button" class="subtab ${dk.tab === 'inspect' ? 'active' : ''}" data-dkt="inspect">Health</button></div><pre class="term-out" data-tour="dk-logs" style="height:200px;border:1px solid #2b3746;border-radius:6px">${esc(dk.tab === 'logs' ? dk.logs : dk.tab === 'env' ? (up ? `NODE_ENV=production\n${V.docker.env}=******** (set)` : `NODE_ENV=production\n${V.docker.env}=<missing — required!>`) : `Port: ${dk.port}\nInternal: 0.0.0.0:${V.docker.port}\nHealth: ${dk.health}`)}</pre>`;
+    host.innerHTML = `<div class="dk-shell"><div class="dk-nav"><button type="button" class="dk-nav-item ${nav === 'containers' ? 'active' : ''}" data-dkn="containers" style="border:0;text-align:left;width:100%;background:${nav === 'containers' ? '#1d63ed' : 'transparent'}">▣ Containers</button><button type="button" class="dk-nav-item ${nav === 'images' ? 'active' : ''}" data-dkn="images" style="border:0;text-align:left;width:100%;background:${nav === 'images' ? '#1d63ed' : 'transparent'}">◫ Images ${S.build.imageBuilt ? '<span class="badge good" style="margin-left:auto;padding:0 5px;font-size:10px">1</span>' : ''}</button><button type="button" class="dk-nav-item ${nav === 'volumes' ? 'active' : ''}" data-dkn="volumes" style="border:0;text-align:left;width:100%;background:${nav === 'volumes' ? '#1d63ed' : 'transparent'}">▤ Volumes</button><button type="button" class="dk-nav-item ${nav === 'builds' ? 'active' : ''}" data-dkn="builds" style="border:0;text-align:left;width:100%;background:${nav === 'builds' ? '#1d63ed' : 'transparent'}">⚙ Builds</button></div><div class="dk-main">${mainBody}</div></div>`;
+    host.querySelectorAll('[data-dkn]').forEach(b => { b.onclick = () => { dk.nav = b.dataset.dkn; renderDocker(); }; });
+    const eb = host.querySelector('#dkEditBtn'); if (eb) eb.onclick = () => { S.seenLogs.docker = true; S.vscFile = 'docker-compose.yml'; saveStorage(); openApp('vscode', 'right'); renderRibbon(); };
     host.querySelectorAll('[data-dkt]').forEach(b => { b.onclick = () => { S.seenLogs.docker = true; dk.tab = b.dataset.dkt; saveStorage(); renderDocker(); renderRibbon(); }; });
     const dkLogs = host.querySelector('[data-tour="dk-logs"]');
     if (dkLogs) dkLogs.onclick = () => { if (!S.seenLogs.docker) { S.seenLogs.docker = true; saveStorage(); renderRibbon(); } };
@@ -449,41 +458,44 @@
     host.innerHTML = `<div class="sb-shell"><div class="sb-side" data-tour="sb-side"><div class="vsc-side-hdr">Schema · public</div><div class="schema-box"><h4>users <span class="small muted">${sq.users.length} rows</span></h4><table class="data-tbl"><tr><th>id <span class="muted">PK</span></th><th>email</th><th>locked</th></tr>${uRows}</table></div><div class="schema-box"><h4>subscriptions</h4><table class="data-tbl"><tr><th>user_id <span class="muted">FK</span></th><th>plan</th><th>status</th></tr>${sRows}</table></div><div class="schema-box"><h4>orders <span class="badge info">${S.dbIndex.hasIndex ? 'Indexed ✓' : 'Live'}</span></h4><table class="data-tbl"><tr><th>order_id</th><th>user_id</th><th>status</th></tr>${oRows}</table></div></div><div class="sb-main"><div id="sbVizHost"></div><div class="row" style="justify-content:space-between"><div class="row">${topTools}</div>${statusBadge}</div><div class="sb-ed-box" data-tour="sb-ed"><div id="sbEdSlot"></div><div class="sb-ed-foot"><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'SQL Editor · public · Ctrl+Enter to Run'}</span><button type="button" class="btn emerald sm" id="sqlRunBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>▶ Run (Ctrl+Enter)</button></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase">Results</div><div id="sbOutSlot" data-tour="sb-out"></div></div></div>`;
     host.querySelector('#sbVizHost').append(buildVizStrip(isAuthor ? 2 : isIndex ? 16 : isPerf ? 15 : 5));
 
-    const runSql = () => {
+    const runSql = async () => {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
+      let liveNote = '';
       if (LIVE.active && LIVE.enabled) {
-        runLiveSql(activeSql).then(liveR => {
-          if (!liveR || !sq.lastResult) return;
+        const liveR = await runLiveSql(activeSql);
+        if (liveR) {
           const summary = liveR.ok
             ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
             : liveR.out;
-          if (summary && !String(sq.lastResult.text || '').includes('SQLite3 Engine:')) {
-            sq.lastResult.text = (sq.lastResult.text || '') + `\n  ↳ Real SQLite3 Engine: ${liveR.ok ? '✓' : '✗'} ${summary}`;
-            renderSupabase();
+          if (!liveR.ok && !/^\s*(?:begin|select\s+distinct\s+on)\b/i.test(activeSql)) {
+            sq.lastResult = { type: 'bad', text: `✗ Real SQLite3 Engine rejected query: ${summary}` };
+            playChime('bad'); saveStorage(); renderSupabase(); return;
           }
-        });
+          if (summary) liveNote = `\n  ↳ Real SQLite3 Engine: ${liveR.ok ? '✓' : '✗'} ${summary}`;
+        }
       }
+      const withLive = txt => txt + liveNote;
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {
           if (ix.ok) {
             S.dbIndex.hasIndex = true; playChime('good');
-            sq.lastResult = { type: 'good', text: ix.text };
+            sq.lastResult = { type: 'good', text: withLive(ix.text) };
             showToast(`✓ B-Tree index ${ix.indexName} created!`);
           } else {
-            playChime('bad'); sq.lastResult = { type: 'bad', text: ix.text };
+            playChime('bad'); sq.lastResult = { type: 'bad', text: withLive(ix.text) };
           }
           saveStorage(); renderAll(); return;
         }
         if (ix.kind === 'explain') {
-          if (!ix.ok) { playChime('bad'); sq.lastResult = { type: 'bad', text: ix.text }; saveStorage(); renderAll(); return; }
+          if (!ix.ok) { playChime('bad'); sq.lastResult = { type: 'bad', text: withLive(ix.text) }; saveStorage(); renderAll(); return; }
           if (ix.plan === 'seq') {
             S.dbIndex.ranSeqScan = true;
-            sq.lastResult = { type: 'info', text: ix.text };
+            sq.lastResult = { type: 'info', text: withLive(ix.text) };
           } else {
             S.dbIndex.ranIdxScan = true; S.verified[16] = true; playChime('good');
-            sq.lastResult = { type: 'good', text: ix.text };
+            sq.lastResult = { type: 'good', text: withLive(ix.text) };
             showToast('✓ Index Scan verified (412 ms -> 0.42 ms)!');
             openApp('chat');
           }
@@ -491,22 +503,22 @@
         }
       }
       const res = evalSQL(activeSql);
-      if (res.kind === 'err') { sq.lastResult = { type: 'bad', text: res.msg }; renderSupabase(); return; }
-      if (res.kind === 'tx') { sq.lastResult = { type: 'good', text: res.msg }; renderSupabase(); return; }
+      if (res.kind === 'err') { sq.lastResult = { type: 'bad', text: withLive(res.msg) }; renderSupabase(); return; }
+      if (res.kind === 'tx') { sq.lastResult = { type: 'good', text: withLive(res.msg) }; renderSupabase(); return; }
       if (res.kind === 'select') {
         if (isAuthor) {
           if (!S.author.postOk) {
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: `Returned ${res.rows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'` };
+            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'`) };
             saveStorage(); renderAll(); return;
           }
           const oid = S.author.createdOrderId;
           const hit = res.rows.length === 1 && Object.values(res.rows[0]).includes(oid);
           if (hit) {
             S.author.sqlVerified = true; S.verified[2] = true; playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: `✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).` };
+            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).`) };
             saveStorage(); showToast(`✓ Blank-slate JSON + SQL verified (${oid})!`); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: `Returned ${res.rows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';` };
+          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';`) };
           saveStorage(); renderAll(); return;
         }
         if (isPerf) {
@@ -514,24 +526,24 @@
           if (perf.ok) {
             S.verified[15] = true;
             playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: `✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${res.rows.length} latest order(s) (1 per user).` };
+            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${res.rows.length} latest order(s) (1 per user).`) };
             saveStorage(); showToast('✓ N+1 eliminated — 14 ms query verified!'); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: perf.usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;` };
+          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(perf.usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;`) };
           saveStorage(); renderAll(); return;
         }
         if (res.verifiedMaya) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
-        sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: res.verifiedMaya, text: res.verifiedMaya ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : `Returned ${res.rows.length} row(s).` };
+        sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: res.verifiedMaya, text: withLive(res.verifiedMaya ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : `Returned ${res.rows.length} row(s).`) };
         saveStorage(); renderAll(); return;
       }
       if (res.kind === 'incident') {
         if (res.wipeAll) { sq.wiped = true; sq.users.forEach(u => { u.email = null; u.locked = false; }); }
-        sq.lastResult = { type: 'bad', text: '✗ ' + res.msg };
+        sq.lastResult = { type: 'bad', text: withLive('✗ ' + res.msg) };
         triggerIncident(res.msg); return;
       }
       if (res.kind === 'update_ok') {
         const u = sq.users.find(x => x.id === V.user.id); if (u) u.locked = false;
-        sq.unlocked = true; sq.lastResult = { type: 'good', text: res.msg }; S.verified[5] = true;
+        sq.unlocked = true; sq.lastResult = { type: 'good', text: withLive(res.msg) }; S.verified[5] = true;
         saveStorage(); showToast(`✓ ${V.user.name} unlocked cleanly!`); openApp('chat'); renderAll();
       }
     };
@@ -682,7 +694,7 @@
     const adds = rows.filter(x => x.type === 'add').length, dels = rows.filter(x => x.type === 'del').length;
 
     const tabCounts = { Conversation: '', 'Files changed': '1', Checks: checksOk ? '4' : '1', 'AI Brief Lab': '' };
-    host.innerHTML = `${chromeTabs}<div class="gh-topbar"><b>orderflow / backend</b><span class="muted">› Pull requests › #184</span></div><div class="gh-content"><div class="row" style="justify-content:space-between"><h3 style="margin:0;font-size:17px;color:#f0f6fc">Fix cart item isolation <span class="muted">#184</span></h3><span class="badge ${pr.merged ? 'purple' : 'good'}">${pr.merged ? '⎇ Merged' : '● Open'}</span></div><div class="small muted" style="margin-top:3px"><b>agent</b> wants to merge 1 commit into <code>main</code> from <code>feature/cart</code></div><div class="gh-tabs" data-tour="gh-tabs">${['Conversation', 'Files changed', 'Checks', 'AI Brief Lab'].map(t => `<button type="button" class="gh-tab ${pr.ghTab === t ? 'active' : ''}" data-ght="${t}">${t}${tabCounts[t] ? `<span class="gh-cnt">${tabCounts[t]}</span>` : ''}</button>`).join('')}</div><div class="gh-pr-grid"><div id="ghSlot" data-tour="gh-stage"></div><aside class="gh-meta-side"><div class="gh-meta-sec"><div class="small muted">Reviewers</div><div style="margin-top:3px">You (${esc(pr.review)})</div></div><div class="gh-meta-sec"><div class="small muted">Assignees</div><div style="margin-top:3px">@ravi · @agent</div></div><div class="gh-meta-sec"><div class="small muted">Labels</div><div class="row" style="margin-top:4px"><span class="badge bad" style="font-size:10.5px">bug</span><span class="badge purple" style="font-size:10.5px">ai-pr</span></div></div><div class="gh-meta-sec" style="border-bottom:0"><div class="small muted">Linked Ticket</div><div style="margin-top:3px;color:#79c0ff">#105 Cart leak</div></div></aside></div></div>`;
+    host.innerHTML = `${chromeTabs}<div class="gh-topbar"><b>orderflow / backend</b><span class="muted">› Pull requests › #184</span></div><div class="gh-content"><div class="row" style="justify-content:space-between"><h3 style="margin:0;font-size:17px;color:#f0f6fc">Fix cart item isolation <span class="muted">#184</span></h3><span class="badge ${pr.merged ? 'purple' : 'good'}">${pr.merged ? '⎇ Merged' : '● Open'}</span></div><div class="small muted" style="margin-top:3px"><b>agent</b> wants to merge 1 commit into <code>main</code> from <code>feature/cart</code></div><div class="gh-tabs" data-tour="gh-tabs">${['Conversation', 'Files changed', 'Checks', 'AI Brief Lab'].map(t => `<button type="button" class="gh-tab ${pr.ghTab === t ? 'active' : ''}" data-ght="${t}">${t}${tabCounts[t] ? `<span class="gh-cnt">${tabCounts[t]}</span>` : ''}</button>`).join('')}</div><div class="gh-pr-grid"><div id="ghSlot" data-tour="gh-stage"></div><aside class="gh-meta-side"><div class="gh-meta-sec"><div class="small muted">Reviewers</div><div style="margin-top:3px">You (${esc(pr.review)})</div></div><div class="gh-meta-sec"><div class="small muted">Assignees</div><div style="margin-top:3px">@ravi · @agent</div></div><div class="gh-meta-sec"><div class="small muted">Labels</div><div class="row" style="margin-top:4px"><span class="badge bad" style="font-size:10.5px">bug</span><span class="badge purple" style="font-size:10.5px">ai-pr</span></div></div><div class="gh-meta-sec" style="border-bottom:0"><div class="small muted">Linked Ticket</div><div style="margin-top:3px;color:#79c0ff">#107 Cart leak</div></div></aside></div></div>`;
     host.querySelectorAll('[data-brt]').forEach(b => { b.onclick = () => { br.tab = b.dataset.brt; renderGitHub(); }; });
     const slot = host.querySelector('#ghSlot');
 
@@ -738,38 +750,38 @@
   const LINUX_SCENARIOS = [
     {
       id: 'port_hog', title: '1. Port :8080 Hog (ps / ss / kill)',
-      goal: 'A rogue legacy worker is hogging 127.0.0.1:8080 so orderflow-api failed to bind. Find its PID (ps aux or ss -tlnp), kill it, start /opt/start_api.sh, and verify curl -i http://127.0.0.1:8080/health.',
-      pattern: 'ss -tlnp\nps aux\nkill <ROGUE_PID>\n/opt/start_api.sh\ncurl -i http://127.0.0.1:8080/health',
-      chips: ['cat /var/log/orderflow.log', 'ss -tlnp', 'ps aux', '/opt/start_api.sh', 'curl -i http://127.0.0.1:8080/health']
+      goal: 'A rogue legacy worker is hogging 127.0.0.1:8080 so orderflow-api failed to bind. Find its PID (ps aux or ss -tlnp), terminate it, start /opt/start_api.sh, and verify curl -i http://127.0.0.1:8080/health.',
+      pattern: 'ss -tlnp                # see which PID holds :8080\nps aux                  # confirm process command\nkill <ROGUE_PID>        # stop the rogue worker\n/opt/start_api.sh       # start orderflow-api\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['cat /var/log/orderflow.log', 'ss -tlnp', 'ps aux', 'curl -i http://127.0.0.1:8080/health']
     },
     {
       id: 'bad_perms', title: '2. Broken Permissions (chmod 000)',
-      goal: 'orderflow-api crashes as non-root user nobody because /etc/orderflow/secret.conf has mode 000. Inspect /var/log/orderflow.log & ls -la, fix permissions with chmod 644, run /opt/start_api.sh, and curl /health.',
-      pattern: 'cat /var/log/orderflow.log\nls -la /etc/orderflow/secret.conf\nchmod 644 /etc/orderflow/secret.conf\n/opt/start_api.sh\ncurl -i http://127.0.0.1:8080/health',
-      chips: ['cat /var/log/orderflow.log', 'ls -la /etc/orderflow/secret.conf', 'chmod 644 /etc/orderflow/secret.conf', '/opt/start_api.sh', 'curl -i http://127.0.0.1:8080/health']
+      goal: 'orderflow-api crashes as non-root user nobody because non-secret config /etc/orderflow/app.conf has mode 000. Inspect /var/log/orderflow.log & ls -la, make app.conf readable (for real secrets in prod, use owner/group 640 instead of 644!), start /opt/start_api.sh, and curl /health.',
+      pattern: 'cat /var/log/orderflow.log\nls -la /etc/orderflow/\nchmod <MODE> <FILE>     # 644 for non-secret config (600/640 for real secrets!)\n/opt/start_api.sh\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['cat /var/log/orderflow.log', 'ls -la /etc/orderflow/', 'curl -i http://127.0.0.1:8080/health']
     },
     {
       id: 'log_forensics', title: '3. Log Forensics (grep | awk)',
       goal: '2,000 lines in /var/log/nginx-access.log hide one abusive IP hammering POST /api/login with 429s. Use real Linux pipes to find the top offender IP and write it to /tmp/blocked_ip.txt.',
-      pattern: 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5\necho <OFFENDER_IP> > /tmp/blocked_ip.txt',
-      chips: ['wc -l /var/log/nginx-access.log', 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5', 'cat /tmp/blocked_ip.txt']
+      pattern: 'grep "<STATUS>" <LOGFILE> | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5\necho <OFFENDER_IP> > /tmp/blocked_ip.txt',
+      chips: ['wc -l /var/log/nginx-access.log', 'head -n 5 /var/log/nginx-access.log', 'cat /tmp/blocked_ip.txt']
     },
     {
       id: 'proxy_502', title: '4. Proxy 502 Bad Gateway',
-      goal: 'Reverse proxy on :8080 is returning real HTTP 502 Bad Gateway because upstream :9000 is down. Inspect /var/log/proxy.log & ss -tlnp, start /opt/start_upstream.sh, and verify curl -i http://127.0.0.1:8080/health.',
-      pattern: 'curl -i http://127.0.0.1:8080/health\ncat /var/log/proxy.log\nss -tlnp\n/opt/start_upstream.sh\ncurl -i http://127.0.0.1:8080/health',
-      chips: ['curl -i http://127.0.0.1:8080/health', 'cat /var/log/proxy.log', 'ss -tlnp', '/opt/start_upstream.sh']
+      goal: 'Reverse proxy on :8080 is returning real HTTP 502 Bad Gateway because upstream :9000 is down. Inspect /var/log/proxy.log & ss -tlnp, bring the upstream service up, and verify curl -i http://127.0.0.1:8080/health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ncat /var/log/proxy.log\nss -tlnp                # confirm :9000 is not listening\nls -la /opt/            # locate upstream launcher\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['curl -i http://127.0.0.1:8080/health', 'cat /var/log/proxy.log', 'ss -tlnp', 'ls -la /opt/']
     },
     {
       id: 'disk_bloat', title: '5. Disk Bloat (du / truncate)',
-      goal: 'orderflow-api on :8080 returns HTTP 507 Insufficient Storage due to a runaway log file under /var/log. Find the huge file with du -sh /var/log/*, empty it safely with truncate -s 0, and verify /health.',
-      pattern: 'curl -i http://127.0.0.1:8080/health\ndu -sh /var/log/*\ntruncate -s 0 /var/log/debug-dump.log\ncurl -i http://127.0.0.1:8080/health',
-      chips: ['curl -i http://127.0.0.1:8080/health', 'du -sh /var/log/*', 'truncate -s 0 /var/log/debug-dump.log']
+      goal: 'orderflow-api on :8080 returns HTTP 507 Insufficient Storage due to a runaway log file under /var/log. Find the huge file with du -sh /var/log/*, reclaim space safely with truncate -s 0 (preserving open file descriptors — in prod also fix logrotate!), and verify /health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ndu -sh /var/log/*       # identify oversized log file\ntruncate -s 0 <HUGE_LOG>\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['curl -i http://127.0.0.1:8080/health', 'du -sh /var/log/*']
     },
     {
       id: 'config_hunt', title: '6. Config Hunt (grep -rn)',
-      goal: 'orderflow-api returns 503 Config Mismatch because API_TOKEN in /etc/orderflow/service.conf doesn\'t match the expected prod token. Find the expected token with grep -rn API_TOKEN /etc/orderflow, update service.conf, and verify /health.',
-      pattern: 'curl -i http://127.0.0.1:8080/health\ngrep -rn API_TOKEN /etc/orderflow\necho "API_TOKEN=prod-9941" > /etc/orderflow/service.conf\ncurl -i http://127.0.0.1:8080/health',
+      goal: 'orderflow-api returns 503 Config Mismatch because API_TOKEN in /etc/orderflow/service.conf doesn\'t match the expected prod token. Search /etc/orderflow with grep -rn, update service.conf with the expected token, and verify /health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ngrep -rn API_TOKEN /etc/orderflow\necho "API_TOKEN=<FOUND_TOKEN>" > /etc/orderflow/service.conf\ncurl -i http://127.0.0.1:8080/health',
       chips: ['curl -i http://127.0.0.1:8080/health', 'grep -rn API_TOKEN /etc/orderflow', 'cat /etc/orderflow/service.conf']
     }
   ];
@@ -787,7 +799,7 @@
         + `<div style="padding:8px 10px;background:#0e1726;border-bottom:1px solid #243854;display:flex;flex-direction:column;gap:6px">`
         + `<div class="row" style="justify-content:space-between"><div class="row">${LINUX_SCENARIOS.map(s => `<button type="button" class="btn sm ${s.id === ll.scenario ? 'primary' : ''}" data-lsc="${s.id}">${S.linuxSolved[s.id] ? '✓ ' : ''}${esc(s.title)}</button>`).join('')}</div><div class="row"><button type="button" class="btn emerald sm" id="lxBootBtn">${ll.running ? '↻ Reset Container' : '▶ Boot Linux Container'}</button><button type="button" class="btn good sm" id="lxVerifyBtn" ${ll.running ? '' : 'disabled'}>✓ Verify Fix</button>${ll.running ? '<button type="button" class="btn sm ghost" id="lxStopBtn">Stop</button>' : ''}</div></div>`
         + `<div class="small" style="color:#dbeafe"><b>Goal:</b> ${esc(sc.goal)}</div>`
-        + (!dockerReady ? `<div class="fb fb-warn" style="margin:0;padding:6px 8px">Requires <b>OrderFlow Live PC</b> + <b>Docker Desktop</b> running locally (no external site needed — boots an isolated <code>--network=none</code> Linux container on your PC).</div>` : `<details class="quick-drawer" style="background:transparent;border:0;padding:0"><summary style="color:#7dd3fc">📖 Linux Command Pattern (zero spoilers — works with ANY valid Unix command)</summary><pre class="pattern-code" style="margin-top:4px;max-height:95px">${esc(sc.pattern)}</pre></details>`)
+        + (!dockerReady ? `<div class="fb fb-warn" style="margin:0;padding:6px 8px">Requires <b>OrderFlow Live PC</b> + <b>Docker Desktop</b> running locally (no external site needed — boots an isolated <code>--network=none</code> Linux container on your PC).</div>` : `<details class="quick-drawer" style="background:transparent;border:0;padding:0"><summary style="color:#7dd3fc">📖 Diagnostic Command Pattern (works with ANY valid Unix command)</summary><pre class="pattern-code" style="margin-top:4px;max-height:95px">${esc(sc.pattern)}</pre></details>`)
         + `</div>`
         + `<pre class="term-out" id="lxOut" style="flex:1;height:auto;color:#d1fae5"></pre>`
         + `<div class="term-in-wrap"><span class="term-prompt" style="color:#34d399">root@orderflow-linux:~#</span><input id="lxIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="${ll.running ? 'Run any real Linux command (ps aux, ss -tlnp, grep, awk, chmod, kill, curl...)' : 'Click Boot Linux Container above first...'}" ${ll.running ? '' : 'disabled'}><button type="button" class="btn primary sm" id="lxRunBtn" ${ll.running ? '' : 'disabled'}>Run</button></div>`

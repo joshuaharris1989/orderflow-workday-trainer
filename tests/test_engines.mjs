@@ -75,12 +75,14 @@ test('Shift Variant engine keeps Shift #1 canonical and Shift #2 distinct & dete
   assert.notEqual(v1a.git.sha, v0.git.sha);
 });
 
-test('evalDockerfile and evalBlankJsonOrder enforce real build order and strict JSON schema', () => {
+test('evalDockerfile and evalBlankJsonOrder enforce real build order, layer caching, and strict JSON schema', () => {
   const c0 = makeCtx(0);
-  // Valid Dockerfile (exec form CMD and shell form CMD)
+  // Valid Dockerfile (exec form CMD and shell form CMD with proper layer caching)
   assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nEXPOSE 8080\nCMD ["python", "src/routes.py"]').ok, true);
-  assert.equal(evalDockerfile('FROM python:3.11-alpine\nWORKDIR /app\nCOPY . .\nRUN pip3 install -r requirements.txt\nCMD gunicorn src.routes:app').ok, true);
-  // Reject wrong order (RUN pip install BEFORE COPY requirements.txt) or missing CMD
+  assert.equal(evalDockerfile('FROM python:3.11-alpine\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip3 install -r requirements.txt\nCOPY . .\nCMD gunicorn src.routes:app').ok, true);
+  // Reject COPY . . before pip install, Billing Service app.py copy-paste, wrong order, or missing CMD
+  assert.equal(evalDockerfile('FROM python:3.11-alpine\nWORKDIR /app\nCOPY . .\nRUN pip3 install -r requirements.txt\nCMD gunicorn src.routes:app').ok, false);
+  assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .\nCMD ["python", "app.py"]').ok, false);
   assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nRUN pip install -r requirements.txt\nCOPY requirements.txt .\nCOPY . .\nCMD ["python", "src/routes.py"]').ok, false);
   assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .').ok, false);
 
@@ -207,14 +209,16 @@ test('evalAuthz tests all 6 paths (kills hardcoded order_id/user_id cheats), sup
 test('evalCorsWeb, evalSecretsAndPkg, evalCIYaml handle valid idioms & reject adversarial cheats', () => {
   const c0 = makeCtx(0);
 
-  // CORS: accept tuple, template literal, 127.0.0.1; reject fetch inside string literal
-  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ("http://shop.orderflow.local:3000",)', 'const API_BASE = "http://127.0.0.1:8081/api/v1";\nfetch(`${API_BASE}/orders`);', c0).ok, true);
+  // CORS: accept tuple, set, template literal, 127.0.0.1 with POST; reject GET & fetch inside string literal
+  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ("http://shop.orderflow.local:3000",)', 'const API_BASE = "http://127.0.0.1:8081/api/v1";\nfetch(`${API_BASE}/orders`, { method: "POST" });', c0).ok, true);
+  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = {"http://shop.orderflow.local:3000"}', 'fetch("http://localhost:8081/orders", { method: "POST" });', c0).ok, true);
+  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', 'fetch("http://localhost:8081/api/v1/orders", { method: "GET" });', c0).ok, false);
   assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', 'const note = \'fetch("/orders")\';', c0).ok, false);
 
-  // Shift #2: accept Shift #2 port, REJECT stale Shift #1 port 8081!
+  // Shift #2: accept Shift #2 port with POST, REJECT stale Shift #1 port 8081!
   const c1 = makeCtx(1);
-  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', `fetch("http://localhost:${c1.V.docker.freePort}/api/v1/orders")`, c1).ok, true);
-  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', 'fetch("http://localhost:8081/api/v1/orders")', c1).ok, false);
+  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', `fetch("http://localhost:${c1.V.docker.freePort}/api/v1/orders", { method: "POST" })`, c1).ok, true);
+  assert.equal(evalCorsWeb('ALLOWED_ORIGINS = ["http://shop.orderflow.local:3000"]', 'fetch("http://localhost:8081/api/v1/orders", { method: "POST" })', c1).ok, false);
 
   // Secrets & packages: accept **/.env and strict >/< PEP 508; reject !.env negation
   assert.equal(evalSecretsAndPkg('**/.env\n', 'flask==3.0.3\npytest==8.2.0\nrequests>2.0,<3.0\n').ok, true);
@@ -317,7 +321,71 @@ test('Chapter 5 evaluators (#119 Node async, #120 Redis cache, #121 Cloud IAM) e
   assert.equal(evalDbMigration('DROP TABLE users; ALTER TABLE users ADD COLUMN phone TEXT;').ok, false);
   assert.equal(evalDbMigration("ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';").ok, true);
 
-  // #125 TypeScript strict typing, optional narrowing & discriminated union
-  assert.equal(evalTypeScript('export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: any): number { return order.subtotalCents; }').ok, false);
-  assert.equal(evalTypeScript('export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: OrderInput): number { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); }').ok, true);
+  // #125 TypeScript strict typing, optional narrowing & true discriminated union
+  assert.equal(evalTypeScript('export interface Discount{percent:number;} export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:Discount}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: any): number { return order.subtotalCents; }').ok, false);
+  assert.equal(evalTypeScript('export interface Discount{percent:number;} export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:Discount}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: OrderInput): number { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); }').ok, true);
+});
+
+test('Adversarial audit hardening: catches every Neon & Astra false pass and false rejection', async () => {
+  const c0 = makeCtx(0);
+
+  // #104 Compose: reject /udp, accept IPv6 & env_file
+  assert.equal(evalCompose('services:\n  api-service:\n    ports:\n      - "8081:8080/udp"\n    environment:\n      SERVICE_TOKEN: local-dev', c0).ok, false);
+  assert.equal(evalCompose('services:\n  api-service:\n    ports:\n      - "[::1]:8081:8080"\n    env_file: [.env]', c0).ok, true);
+
+  // #106 SQL: reject RETURNING bogus; accept locked = 0 and IS FALSE
+  assert.equal(evalSQL('UPDATE users SET locked = false WHERE id = 42 RETURNING bogus;', null, c0).kind, 'err');
+  assert.equal(evalSQL('UPDATE users SET locked = 0 WHERE id = 42;', null, c0).kind, 'update_ok');
+  assert.equal(evalSQL('SELECT id FROM users WHERE locked IS FALSE;', null, c0).rows.length, 3);
+  assert.equal(evalSQL('SELECT id FROM users WHERE locked = 0;', null, c0).rows.length, 3);
+
+  // #109 Authz: reject returning protected order body with 403!
+  assert.equal(evalAuthz('def get_order(headers, order_id):\n    user = get_current_user(headers)\n    if not user: return 401, {}\n    order = find_order(order_id)\n    if not order: return 404, {}\n    if order["user_id"] != user["id"]: return 403, order\n    return 200, order', c0).ok, false);
+
+  // #114 SQLi: reject missing return & %s + dict mismatch; accept :e named param & cleaned local var
+  assert.equal(evalSqli('def search_user_by_email(cursor, email):\n    cursor.execute("SELECT id, email FROM users WHERE email = %s", (email,))').ok, false);
+  assert.equal(evalSqli('def search_user_by_email(cursor, email):\n    return cursor.execute("SELECT id, email FROM users WHERE email = %s", {"email": email})').ok, false);
+  assert.equal(evalSqli('def search_user_by_email(cursor, email):\n    cleaned = email.strip()\n    return cursor.execute("SELECT id, email FROM users WHERE email = :e", {"e": cleaned})').ok, true);
+
+  // #117 Index: reject CREATE UNIQUE INDEX on non-unique orders(user_id)
+  assert.equal(evalIndexAndExplain('CREATE UNIQUE INDEX idx_orders_user_id ON orders (user_id);', false, c0).ok, false);
+
+  // #118 Multi-file: reject exp < now (boundary bug), missing exp, failing test assertions; accept flipped cursor < r["id"]
+  const boundaryBugAuth = 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub") or claims.get("exp", 0) < now:\n        return 401, {"error": "expired"}\n    return 200, claims';
+  const goodAuth = 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub") or not claims.get("exp") or claims["exp"] <= now:\n        return 401, {"error": "expired"}\n    return 200, claims';
+  const flippedRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if cursor < r["id"]][:limit]';
+  const goodTests = 'def test_ok():\n    st, _ = verify_jwt_claims({"sub": 42, "exp": 900}, 1000)\n    assert st == 401\n    assert [r["id"] for r in list_orders_page([{"id":1},{"id":2},{"id":3}], 1, 2)] == [2, 3]';
+  const badTests = 'def test_bad():\n    st, _ = verify_jwt_claims({"sub": 42, "exp": 900}, 1000)\n    assert st == 401\n    assert [r["id"] for r in list_orders_page([{"id":1},{"id":2}], 0, 2)] == [999]';
+  assert.equal(evalMultiFileFeature(boundaryBugAuth, flippedRepo, goodTests).ok, false);
+  assert.equal(evalMultiFileFeature(goodAuth, flippedRepo, badTests).ok, false);
+  assert.equal(evalMultiFileFeature(goodAuth, flippedRepo, goodTests).ok, true);
+
+  // #119 Node: reject hardcoded response without calling fetchOrderAsync; accept arrow function
+  assert.equal((await evalNodeAsync('export async function getReceiptSummary(orderId, f) { return { ok: true, status: 200, orderId: "O-901", totalCents: 14900 }; }')).ok, false);
+  assert.equal((await evalNodeAsync('export const getReceiptSummary = async (orderId, f) => { try { const o = await f(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; } catch (e) { return { ok: false, status: 502 }; } };')).ok, true);
+
+  // #120 Redis: reject dead code after return; accept TTL constant & redis.expire()
+  assert.equal(evalRedisCache('def get_user_plan(db, redis, user_id):\n    return "free", "MISS"\n    redis.setex("plan:42", 300, "free")\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    return {}\n    redis.delete(f"plan:{user_id}")').ok, false);
+  assert.equal(evalRedisCache('TTL = 300\ndef get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    redis.set(key, db.get_plan(user_id))\n    redis.expire(key, TTL)\n    return "free", "MISS"\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    redis.delete(f"plan:{user_id}")').ok, true);
+
+  // #121 IAM: reject s3:DeleteObject & s3:Get* Deny; accept single Statement object
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}]}').ok, false);
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"},{"Effect":"Deny","Action":"s3:Get*","Resource":"arn:aws:s3:::orderflow-invoices/*"}]}').ok, false);
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}}').ok, true);
+
+  // #122 React: reject items.push + setItems([...items]); accept 2 useState hooks + arrow export
+  assert.equal((await evalReactFix('export function createCartPanel(React, fetchOrders){ const {useState,useEffect}=React; return function(){ const [items,setItems]=useState([]); useEffect(()=>{fetchOrders().then(setItems);},[]); function addItem(x){items.push(x);setItems([...items]);} return {items,addItem}; }; }')).ok, false);
+  assert.equal((await evalReactFix('export const createCartPanel = (React, fetchOrders) => { const {useState,useEffect}=React; return function(){ const [items,setItems]=useState([]); const [loading,setLoading]=useState(true); useEffect(()=>{fetchOrders().then(d=>{setItems(d);setLoading(false);});},[]); return {items,loading,addItem:x=>setItems(p=>[...p,x])}; }; };')).ok, true);
+
+  // #123 Express: reject empty requireAuth + hardcoded item; accept route-level middleware chain
+  assert.equal(evalExpressMiddleware('export function requireAuth(req,res,next){next();} export function buildOrdersApp(app,jp){app.post("/api/orders",(req,res)=>{if(!req.headers.authorization)return res.status(401).json({});res.status(201).json({item:"Keyboard",user:42});});return app;}').ok, false);
+  assert.equal(evalExpressMiddleware('export function requireAuth(req,res,next){if(!req.headers.authorization)return res.status(401).json({});req.user={id:42};next();} export function buildOrdersApp(app,jp){app.post("/api/orders",jp,requireAuth,(req,res)=>res.status(201).json({item:req.body.item,user:req.user.id}));return app;}').ok, true);
+
+  // #124 Migration: reject UPDATE users SET email = NULL; accept public.users & IF NOT EXISTS
+  assert.equal(evalDbMigration("ALTER TABLE users ADD COLUMN phone TEXT; UPDATE users SET email = NULL;").ok, false);
+  assert.equal(evalDbMigration("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS phone VARCHAR(32) DEFAULT '';").ok, true);
+
+  // #125 TypeScript: reject wrong return annotation (: string) & literal mismatch; accept arrow function
+  assert.equal(evalTypeScript('export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:{percent:number}}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: OrderInput): string { if (order.status !== "paid") return 0; return Math.round(order.subtotalCents * (1 - (order.discount?.percent ?? 0) / 100)); }').ok, false);
+  assert.equal(evalTypeScript('export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:{percent:number}}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export const netPaidCents = (order: OrderInput): number => { if (order.status !== "paid") return 0; const pct: number | undefined = order.discount?.percent; return Math.round(order.subtotalCents * (1 - (pct ?? 0) / 100)); };').ok, true);
 });
