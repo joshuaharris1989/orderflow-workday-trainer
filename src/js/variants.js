@@ -117,7 +117,10 @@
     'node/package.json': `{\n  "name": "orderflow-checkout-worker",\n  "version": "1.0.0",\n  "type": "module",\n  "scripts": {\n    "test": "node --test"\n  }\n}\n`,
     'node/checkout_service.js': `export async function getReceiptSummary(orderId, fetchOrderAsync) {\n  const order = fetchOrderAsync(orderId);\n  return { ok: true, status: 200, orderId, totalCents: order.totalCents };\n}\n`,
     'src/plan_cache.py': `def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    plan = db.get_plan(user_id)\n    redis.set(key, plan)\n    return plan, "MISS"\n\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    return {"ok": True, "plan": new_plan}\n`,
-    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`
+    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`,
+    'web/CartPanel.js': `export function createCartPanel(React, fetchOrders) {\n  const { useState, useEffect } = React;\n  return function CartPanel() {\n    const [items, setItems] = useState([]);\n    useEffect(() => {\n      fetchOrders().then(data => setItems(data));\n    });\n    function addItem(newItem) {\n      items.push(newItem);\n      setItems(items);\n    }\n    return { items, addItem };\n  };\n}\n`,
+    'node/api_router.js': `export function requireAuth(req, res, next) {\n  if (!req.headers.authorization) {\n    res.status(401).json({ error: "unauthorized" });\n  }\n  req.user = { id: 42 };\n  next();\n}\n\nexport function buildOrdersApp(app, jsonParser) {\n  app.post("/api/orders", (req, res) => {\n    res.status(201).json({ ok: true, item: req.body.item, user: req.user.id });\n  });\n  app.use(jsonParser);\n  app.use(requireAuth);\n  return app;\n}\n`,
+    'migrations/004_add_phone.sql': `-- Migration 004: Add phone column to populated users table (4 existing rows)\nALTER TABLE users ADD COLUMN phone TEXT NOT NULL;\n`
   };
 
   const DEFAULT_DRAFTS = {
@@ -154,6 +157,9 @@
     mfTests: REPO_FILES['tests/test_orders_api.py'],
     nodeAsync: REPO_FILES['node/checkout_service.js'],
     redisCache: REPO_FILES['src/plan_cache.py'],
-    cloudIam: REPO_FILES['infra/s3_policy.json']
+    cloudIam: REPO_FILES['infra/s3_policy.json'],
+    reactCode: REPO_FILES['web/CartPanel.js'],
+    expressCode: REPO_FILES['node/api_router.js'],
+    migrationSql: REPO_FILES['migrations/004_add_phone.sql']
   };
 

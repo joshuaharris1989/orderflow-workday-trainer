@@ -901,7 +901,7 @@
         ],
         cta: 'Fix #121 in Postman & VS Code →'
       },
-      unlockMsg: 'All 21/21 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Walkthrough Sheet and run the 15m Mock Technical Screen.',
+      unlockMsg: 'Least-privilege S3 IAM verified! Next: #122 (React State, Immutability & useEffect Loops).',
       hints: [
         { ping: '[data-open="postman"]', text: 'Click Send in Postman (left) to reproduce the AWS S3 403 AccessDenied error on GET /invoices/inv-402.pdf.' },
         { text: 'Open infra/s3_policy.json in VS Code: remove the LegacyTempDeny statement (Explicit Deny always wins!).' },
@@ -911,10 +911,136 @@
         { q: 'Why did the S3 download fail with 403 AccessDenied even after adding s3:GetObject to the Allow statement if the Deny statement stayed?', options: ['In AWS IAM, an explicit Deny always overrides every Allow statement.', 'JSON files only read the second statement.', 'S3 does not support HTTPS downloads.'], answer: 0, wrong: ['', 'IAM evaluates ALL applicable statements; explicit Deny always wins.', 'S3 serves downloads over HTTPS via presigned URLs or IAM roles.'], explain: 'Always check for explicit Denies (including SCPs and bucket policies) when debugging 403 AccessDenied.' },
         { q: 'Why did the security audit reject "Action": "s3:*" and "Resource": "*" even though it made downloads work?', options: ['Wildcard permissions violate least privilege — a compromised app could delete or exfiltrate every bucket in the account.', 'AWS rejects JSON containing asterisks.', 'Wildcards slow down S3 download speeds.'], answer: 0, wrong: ['', 'AWS syntax permits wildcards, which is why human/CI least-privilege review is critical.', 'Least privilege is about blast radius, not throughput.'], explain: 'Scope IAM policies to exact actions (s3:GetObject) and bucket prefixes.' }
       ]
+    },
+    {
+      id: 21, code: '#122', short: 'React Hooks', title: 'React useEffect Infinite Loop & Immutable State',
+      requester: { name: 'Maya', role: 'Frontend / Support', avatar: 'M', color: '#ec4899' },
+      desc: 'The React CartPanel component is hammering /api/orders in an infinite loop on every render AND clicking "Add Item" never updates the UI! Open web/CartPanel.js in VS Code: fix the useEffect dependency array and replace direct array mutation with an immutable update, then run node --test.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'React useEffect Dependency Arrays & Immutable State Updates',
+        analogy: 'React checks whether state changed by comparing object addresses (Object.is). Mutating items.push(x) edits the same box so React thinks nothing changed; omitting [] from useEffect tells React to re-fetch after EVERY single render, creating an infinite loop.',
+        lead: 'Click each React hook pattern to see the bug vs. the fix:',
+        tokens: [
+          ['useEffect(() => {...}, [])', 'Empty dependency array `[]` runs the initial fetch ONCE on mount instead of after every render.'],
+          ['setItems(prev => [...prev, item])', 'Creates a NEW array reference so React detects the change and re-renders cleanly.'],
+          ['Never items.push()', 'Mutating state in place keeps the same reference (`Object.is(old, next) === true`), causing React to skip rendering!']
+        ],
+        example: `// Parallel example (Notifications panel — NOT CartPanel!)\nexport function createAlertsPanel(React, loadAlerts) {\n  const { useState, useEffect } = React;\n  return function AlertsPanel() {\n    const [alerts, setAlerts] = useState([]);\n    useEffect(() => {\n      loadAlerts().then(rows => setAlerts(rows));\n    }, []);\n    function addAlert(msg) {\n      setAlerts(prev => [...prev, msg]);\n    }\n    return { alerts, addAlert };\n  };\n}`,
+        warmup: {
+          q: 'Why did clicking Add Item leave the React UI frozen when addItem ran `items.push(newItem); setItems(items);`?',
+          options: [
+            'React compares state references with Object.is — mutating the existing array passes the exact same reference, so React bails out of re-rendering.',
+            'JavaScript arrays do not have a .push() method.'
+          ],
+          answer: 0,
+          explain: 'Always pass a new array/object reference (e.g. `[...items, newItem]`) to React state setters.'
+        },
+        glossary: [
+          ['Dependency Array ([])', '2nd argument to useEffect controlling when the effect re-runs (`[]` = mount only; `[id]` = when id changes; omitted = EVERY render!).'],
+          ['Immutable State Update', 'Creating a new array/object copy (`[...prev, item]`, `{ ...user, name }`) instead of mutating state in place.'],
+          ['Re-render Bailout', 'React skips re-rendering when `Object.is(prevState, nextState)` is true.']
+        ],
+        cta: 'Fix #122 in VS Code (React) →'
+      },
+      unlockMsg: 'React hooks & immutable state verified! Next: #123 (Express/REST Middleware Order & Auth Guard).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open web/CartPanel.js in VS Code. Look at useEffect(() => { ... }); — it is missing its 2nd argument `[]`.' },
+        { text: 'Change `useEffect(() => { fetchOrders().then(data => setItems(data)); });` to end with `, []);`.' },
+        { text: 'Replace `items.push(newItem); setItems(items);` with `setItems(prev => [...prev, newItem]);` (or `setItems([...items, newItem]);`), then click ▶ Run React Tests.' }
+      ],
+      defense: [
+        { q: 'Why does omitting the dependency array on `useEffect(() => { fetch().then(setData); })` cause an infinite network loop?', options: ['Calling setData triggers a re-render, and without `[]` React runs useEffect again after every render — calling fetch() endlessly.', 'React bans fetch() inside components.', 'useEffect only runs when a browser tab closes.'], answer: 0, wrong: ['', 'fetch() inside useEffect with proper deps (or React Query) is standard.', 'Without a dependency array, useEffect fires after every single render.'], explain: 'Always pass an explicit dependency array (`[]` for mount-only) to prevent infinite render-fetch loops.' },
+        { q: 'Why should React state updates use `setItems(prev => [...prev, item])` instead of `items.push(item); setItems(items)`?', options: ['Spread syntax creates a new array reference so React detects the change (Object.is) and avoids stale closures when updates batch.', 'push() deletes all earlier items.', 'Spread syntax makes the array read-only in SQL.'], answer: 0, wrong: ['', 'push() mutates the existing array in place without creating a new reference.', 'React state lives in browser memory, not SQL.'], explain: 'Immutable updates guarantee predictable re-renders and prevent subtle mutation bugs.' }
+      ]
+    },
+    {
+      id: 22, code: '#123', short: 'Express MW', title: 'REST Middleware Order & Auth Short-Circuit',
+      requester: { name: 'Ravi', role: 'Staff Backend Eng', avatar: 'R', color: '#f59e0b' },
+      desc: 'Unauthenticated POST /api/orders requests are leaking through AND throwing `ERR_HTTP_HEADERS_SENT` / `TypeError: Cannot read properties of undefined (reading item)`! Open node/api_router.js in VS Code: fix the middleware registration order AND add the missing `return` in requireAuth, then run node --test.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'Express / REST Middleware Pipeline Order & Early Return',
+        analogy: 'Middleware is airport security BEFORE the boarding gate. If you put security (`app.use(requireAuth)`) and baggage scanning (`app.use(jsonParser)`) AFTER the boarding gate (`app.post(...)`), passengers walk straight onto the plane unscreened — and forgetting `return` after rejecting someone at security lets them keep walking to the gate anyway!',
+        lead: 'Click each middleware rule to see why order & early return matter:',
+        tokens: [
+          ['app.use(jsonParser) FIRST', 'Must run BEFORE routes so `req.body` is parsed before handlers read `req.body.item`.'],
+          ['app.use(requireAuth) BEFORE routes', 'Protects every route registered below it; mounting after `app.post(...)` leaves the route open!'],
+          ['return res.status(401).json(...)', '`return` stops execution immediately so `next()` never fires after sending a 401 (`ERR_HTTP_HEADERS_SENT`).']
+        ],
+        example: `// Parallel example (Billing router — NOT Orders router!)\nexport function checkAdmin(req, res, next) {\n  if (!req.headers["x-admin"]) {\n    return res.status(401).json({ error: "unauthorized" });\n  }\n  req.admin = true;\n  next();\n}\n\nexport function buildBillingApp(app, jsonParser) {\n  app.use(jsonParser);\n  app.use(checkAdmin);\n  app.post("/api/refunds", (req, res) => {\n    res.status(201).json({ ok: true, id: req.body.id });\n  });\n  return app;\n}`,
+        warmup: {
+          q: 'In Express, why does `if (!token) { res.status(401).json(...); } next();` crash with `ERR_HTTP_HEADERS_SENT`?',
+          options: [
+            'Without `return`, JavaScript keeps executing and calls `next()`, so the downstream route tries to send a second response!',
+            'Express forbids status code 401 inside middleware.'
+          ],
+          answer: 0,
+          explain: '`res.status(401).json(...)` does NOT exit the function by itself — always `return` when short-circuiting middleware.'
+        },
+        glossary: [
+          ['Middleware Pipeline', 'Chain of `(req, res, next)` functions executed strictly in top-to-bottom registration order.'],
+          ['Short-Circuit (`return`)', 'Returning immediately after sending an error response so `next()` is never called.'],
+          ['ERR_HTTP_HEADERS_SENT', 'Classic Node/Express crash when two handlers try to send HTTP responses for the same request.']
+        ],
+        cta: 'Fix #123 in VS Code (Express) →'
+      },
+      unlockMsg: 'Express middleware pipeline secured! Final ticket: #124 (Safe Zero-Downtime SQL Schema Migrations).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open node/api_router.js in VS Code. Look at two bugs: `requireAuth` lacks `return` before `res.status(401)...`, and `app.use(...)` is below `app.post(...)`.' },
+        { text: 'In `requireAuth`: change `res.status(401).json({ error: "unauthorized" });` to `return res.status(401).json({ error: "unauthorized" });`.' },
+        { text: 'In `buildOrdersApp`: move `app.use(jsonParser);` and `app.use(requireAuth);` ABOVE `app.post("/api/orders", ...)`, then click ▶ Run Middleware Tests.' }
+      ],
+      defense: [
+        { q: 'Why was `req.body` undefined inside `app.post("/api/orders", ...)` before your fix?', options: ['`app.use(jsonParser)` was registered AFTER `app.post(...)`, so the route executed before the JSON body parser middleware ever ran.', 'Express only parses bodies on GET requests.', 'JSON bodies require WebSockets.'], answer: 0, wrong: ['', 'GET requests rarely carry bodies; POST/PUT/PATCH rely on body-parser middleware registered before routes.', 'Standard HTTP POST parses JSON via `express.json()` middleware.'], explain: 'Express executes middleware and routes strictly in the order they are registered.' },
+        { q: 'What security + runtime bug happens if auth middleware sends 401 without `return` before calling `next()`?', options: ['Execution falls through to `next()`, running the protected route (leaking/mutating data) AND crashing with `ERR_HTTP_HEADERS_SENT`.', 'Node automatically cancels `next()` on 401.', 'It only affects static CSS files.'], answer: 0, wrong: ['', 'Node/Express does NOT auto-return after `res.json()`; `next()` will still execute.', 'Any route behind that middleware is exposed.'], explain: 'Always `return res.status(401).json(...)` in auth guards so execution stops immediately.' }
+      ]
+    },
+    {
+      id: 23, code: '#124', short: 'DB Migration', title: 'Safe Zero-Downtime SQL Schema Migration',
+      requester: { name: 'Leo', role: 'Ops / DB Eng', avatar: 'L', color: '#0ea5e9' },
+      desc: 'Deploying migrations/004_add_phone.sql crashed staging! Adding `NOT NULL` with no default fails on the 4 existing rows in `users`. Open migrations/004_add_phone.sql in VS Code, make the migration backward-compatible without dropping data, and test it on a populated SQLite database.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'Zero-Downtime Database Schema Migrations (Expand & Contract)',
+        analogy: 'You cannot rebuild a highway bridge while cars are driving on it by demolishing it (`DROP TABLE`). Adding a new required column (`NOT NULL`) with no `DEFAULT` fails immediately because existing rows have nothing to put in that column — always add nullable or include a safe `DEFAULT`.',
+        lead: 'Click each migration safety rule to avoid production deploy crashes:',
+        tokens: [
+          ['ADD COLUMN ... DEFAULT \'\'', 'Provides a safe value for every existing row so `NOT NULL` succeeds without failing on populated tables.'],
+          ['Nullable First (Expand)', 'Alternatively add `phone TEXT` (nullable), backfill rows in batches, then enforce `NOT NULL` later.'],
+          ['Never DROP TABLE', 'Production migrations must preserve existing customer rows — never drop/recreate live tables!']
+        ],
+        example: `-- Parallel example (adding region to populated accounts table)\nALTER TABLE accounts ADD COLUMN region TEXT NOT NULL DEFAULT 'us-east';\n-- Or nullable-first expand step:\n-- ALTER TABLE accounts ADD COLUMN region TEXT;`,
+        warmup: {
+          q: 'Why does `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` fail on a live database with 10,000 existing users?',
+          options: [
+            'Existing rows have NULL for the new column, violating NOT NULL unless you provide a DEFAULT value (or add it nullable first).',
+            'SQL forbids adding columns after table creation.'
+          ],
+          answer: 0,
+          explain: 'Always make schema migrations backward-compatible: supply a safe DEFAULT or expand nullable first.'
+        },
+        glossary: [
+          ['Schema Migration', 'Versioned SQL script (`004_add_phone.sql`) that evolves database tables safely across environments.'],
+          ['Expand & Contract Pattern', 'Add new column nullable/with default -> deploy app code -> backfill -> enforce constraints later (zero downtime).'],
+          ['Backward-Compatible DDL', 'A schema change that won\'t break existing rows or currently-running app servers during rolling deploys.']
+        ],
+        cta: 'Fix #124 in VS Code (SQL Migration) →'
+      },
+      unlockMsg: 'All 24/24 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Sheet and test yourself in Cold DSA + 15m Mock Screen.',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open migrations/004_add_phone.sql in VS Code and click ▶ Test Migration on Populated DB to see the real SQLite OperationalError.' },
+        { text: 'Change `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` to include `DEFAULT \'\'` (e.g. `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT \'\';`) — or remove `NOT NULL`.' },
+        { text: 'Click ▶ Test Migration on Populated DB to confirm `phone` is added AND all 4 existing rows are preserved cleanly.' }
+      ],
+      defense: [
+        { q: 'Why did `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` pass on an empty dev DB but crash in staging/production?', options: ['An empty table has 0 rows to violate NOT NULL, whereas production has existing rows that have no value unless a DEFAULT is provided.', 'Staging databases reject all TEXT columns.', 'SQLite and Postgres ignore NOT NULL in production.'], answer: 0, wrong: ['', 'TEXT columns are standard; the crash is specifically NOT NULL without a DEFAULT on populated rows.', 'Production databases strictly enforce NOT NULL constraints.'], explain: 'Always test migrations against a populated database snapshot, not an empty dev table.' },
+        { q: 'Why do production teams use the Expand & Contract pattern (add nullable/default first, deploy code, then tighten) instead of destructive edits?', options: ['During rolling deploys old and new app containers run simultaneously — additive changes keep both versions working with zero downtime.', 'It deletes old customer rows to save RAM.', 'SQL does not support transactions.'], answer: 0, wrong: ['', 'Expand & Contract preserves 100% of customer data safely.', 'Rolling deploys need schema compatibility across both old and new code versions.'], explain: 'Backward-compatible additive migrations prevent outages during rolling deployments.' }
+      ]
     }
   ];
 
-  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam'];
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam', 'react_hooks', 'express_mw', 'db_migration'];
   MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
 
   // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
@@ -931,7 +1057,10 @@
     { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' },
     { m: 18, tag: 'Node CI', q: 'Cold Recall (#119): Which npm command installs exact locked dependencies from package-lock.json in CI?', check: s => /^npm\s+ci$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'npm ci' },
     { m: 19, tag: 'Redis Cache', q: 'Cold Recall (#120): What Redis operation removes a stale cache key right after a Postgres UPDATE?', check: s => /^(?:redis\.)?(?:del|delete)\b/i.test(s.trim()), ans: 'redis.delete(key) / DEL' },
-    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' }
+    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' },
+    { m: 21, tag: 'React Hooks', q: 'Cold Recall (#122): What 2nd argument do you pass to useEffect(() => { ... }, ___) so an API fetch runs ONLY once on mount?', check: s => /^\[\s*\]$/.test(s.trim()), ans: '[]' },
+    { m: 22, tag: 'Express MW', q: 'Cold Recall (#123): What JavaScript keyword before `res.status(401).json(...)` stops middleware from falling through to `next()`?', check: s => /^return\b/i.test(s.trim()), ans: 'return' },
+    { m: 23, tag: 'DB Migration', q: 'Cold Recall (#124): What SQL keyword lets `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL ___ \'\'` succeed on populated rows?', check: s => /^default\b/i.test(s.trim()), ans: "DEFAULT ''" }
   ];
 
   const CLARIFY = {

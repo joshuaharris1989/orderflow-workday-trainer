@@ -35,6 +35,9 @@
     else if (S.mission === 18) { S.vscFile = S.blindMode ? 'README.md' : 'node/checkout_service.js'; }
     else if (S.mission === 19) { S.vscFile = S.blindMode ? 'README.md' : 'src/plan_cache.py'; S.api.activeReq = 'redis'; }
     else if (S.mission === 20) { S.vscFile = S.blindMode ? 'README.md' : 'infra/s3_policy.json'; S.api.activeReq = 'iam'; }
+    else if (S.mission === 21) { S.vscFile = S.blindMode ? 'README.md' : 'web/CartPanel.js'; }
+    else if (S.mission === 22) { S.vscFile = S.blindMode ? 'README.md' : 'node/api_router.js'; }
+    else if (S.mission === 23) { S.vscFile = S.blindMode ? 'README.md' : 'migrations/004_add_phone.sql'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

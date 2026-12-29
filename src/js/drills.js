@@ -716,7 +716,30 @@
       }
     }
   ];
+  const PM_CURVEBALLS = {
+    pm1: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "Nice fix with `PROCESSED_KEYS = {}` — now what breaks when we scale to 4 API containers behind a load balancer, and how do you fix it?"',
+      rx: /\b(redis|postgres|database|db|shared|distributed|unique|constraint|lock|memory|in-?memory|container|pod|instance)\b/i,
+      rx2: /\b(redis|postgres|database|db|unique|shared|atomic|store)\b/i,
+      model: 'An in-memory Python dict only lives inside one container! Behind a load balancer, retry #2 can hit a different container and double-charge again. Fix: store Idempotency-Key in a shared store (Postgres UNIQUE constraint or Redis SET NX) with atomic locking.'
+    },
+    pm2: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "If indexes make reads 1,000× faster, why not index every column — and how do you add an index on a busy live table without blocking writes?"',
+      rx: /\b(write|insert|update|delete|overhead|disk|storage|slow|maintain)\b/i,
+      rx2: /\b(concurrently|lock|downtime|online|block)\b/i,
+      model: 'Every index must be updated on every INSERT/UPDATE/DELETE (slowing writes and using disk/RAM). In Postgres, run `CREATE INDEX CONCURRENTLY` so production writes aren\'t locked during the build.'
+    },
+    pm3: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "A user\'s laptop is stolen before their JWT expires. Why can\'t stateless JWT alone revoke access immediately, and how do production teams handle it?"',
+      rx: /\b(stateless|self-?contained|signature|valid|expir|server|doesn'?t\s+check)\b/i,
+      rx2: /\b(short|ttl|redis|denylist|blacklist|revok|refresh|session|jti)\b/i,
+      model: 'Stateless JWTs remain cryptographically valid until `exp`. Production teams pair short-lived access tokens (5–15 min) with revocable refresh tokens and/or a Redis `jti` denylist for immediate logout/compromise revocation.'
+    }
+  };
+  let pmCurveDrafts = {}, pmCurveFb = {};
   let dsaPos = 0, dsaDrafts = {}, dsaFb = {}, dsaShowPat = true, dsaShowBigOKey = false, dsaBigOAns = {};
+  let dsaColdMode = false, dsaOrder = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dsaSpotPick = {};
+  const DSA_PATTERN_NAMES = ['HashMap / Set', 'Sliding Window', 'Stack', 'Binary Search', 'Sort + Intervals', 'BFS Graph', 'Two Pointers', 'Tree DFS Recursion', 'Heap / Top-K', '1D Dynamic Programming'];
 
   // Browser-native Spoken Walkthrough Voice-to-Text (Web Speech API — 0 external API keys)
   let activeRecog = null, speakTimerId = null, speakSecs = 60, speakTargetId = '';
@@ -823,16 +846,25 @@
 
     if (drMode === 'dsa') {
       dsaPos = ((dsaPos % DSA_PROBLEMS.length) + DSA_PROBLEMS.length) % DSA_PROBLEMS.length;
-      const p = DSA_PROBLEMS[dsaPos];
+      const cold = dsaColdMode || S.blindMode;
+      const realIdx = cold ? dsaOrder[dsaPos] : dsaPos;
+      const p = DSA_PROBLEMS[realIdx];
       if (dsaDrafts[p.id] === undefined) dsaDrafts[p.id] = p.starter;
       const fb = dsaFb[p.id];
       const liveReady = !!(LIVE.active && LIVE.enabled);
-      const patOpen = !S.blindMode && dsaShowPat;
+      const patOpen = !cold && dsaShowPat;
       const boPick = dsaBigOAns[p.id];
       const boOk = boPick === p.bigO.ans;
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge purple">${esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
-        + `<b style="display:block;margin-bottom:4px">${esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
-        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>Pattern Blueprint · ${esc(p.pattern)}</span><button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button><button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
+      const expectedPat = DSA_PATTERN_NAMES[realIdx];
+      const spotPicked = dsaSpotPick[p.id];
+      const spotOk = spotPicked === expectedPat;
+      const coldPickerHtml = cold
+        ? `<div class="chat-msg" style="margin-bottom:8px;border-color:${spotOk ? '#166534' : '#f59e0b'}"><div class="small" style="color:#fde68a;font-weight:700;margin-bottom:5px">🎲 STEP 0 · SPOT THE PATTERN COLD (BEFORE CODING!)</div><div class="row" style="gap:5px">${DSA_PATTERN_NAMES.map(nm => `<button type="button" class="btn sm ${spotPicked === nm ? (nm === expectedPat ? 'good' : 'bad') : ''}" data-dsaspot="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>${spotPicked ? `<div class="fb ${spotOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${spotOk ? `✓ Spot-on! This is a ${esc(expectedPat)} problem (${esc(p.pattern)}). Now code it from scratch!` : `✗ Re-read the constraints carefully (sorted? contiguous window? nested pairs? cycles? top-K?) — try another pattern!`}</div>` : ''}</div>`
+        : '';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+        + `<b style="display:block;margin-bottom:4px">${cold ? `Interview Problem #${dsaPos + 1}: ${esc(p.title.replace(/^\d+\.\s*/, ''))}` : esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
+        + coldPickerHtml
+        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>${cold ? 'Interview Reference (Blueprint Locked in Cold Mode)' : `Pattern Blueprint · ${esc(p.pattern)}`}</span>${cold ? '' : `<button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button>`}<button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
         + (dsaShowBigOKey ? `<div class="pattern-keys" style="max-height:175px;margin-bottom:${patOpen ? '8px' : '0'}">${BIGO_VISUAL_KEY.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div>` : '')
         + (patOpen ? `<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel pattern (mirror structure below ↓):</div><pre class="pattern-code">${highlight(p.example)}</pre></div><div><div class="small muted" style="margin-bottom:3px">Key lines &amp; Big-O:</div><div class="pattern-keys">${p.keys.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div></div></div>` : '')
         + `</div>`
@@ -841,9 +873,26 @@
         + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`
         + `<div class="chat-msg" style="margin-top:8px;border-color:${boOk ? '#166534' : '#334866'}"><div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:5px">📊 BIG-O INTERVIEW DEFENSE (PLAIN ENGLISH — SPOT IT BY CODE SHAPE)</div><div style="font-size:12.5px;margin-bottom:6px">${esc(p.bigO.q)}</div><div class="def-opts">${p.bigO.opts.map((o, i) => `<button type="button" class="btn sm" data-dsabo="${i}" aria-pressed="${boPick === i}">${esc(o)}</button>`).join('')}</div>${boPick !== undefined ? `<div class="fb ${boOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${boOk ? '✓ Nailed it! ' : '✗ Look at the loop/data-structure shape: '}${esc(p.bigO.explain)}</div>` : ''}</div>`;
       $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 140));
+      $('dsaColdBtn').onclick = () => {
+        dsaColdMode = !dsaColdMode;
+        if (dsaColdMode) {
+          dsaOrder = DSA_PROBLEMS.map((_, idx) => idx).sort(() => Math.random() - 0.5);
+          dsaPos = 0;
+          dsaSpotPick = {};
+          showToast('🎲 Cold Interview Mode ON — patterns hidden & problems shuffled!');
+        }
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dsaspot]').forEach(b => {
+        b.onclick = () => {
+          dsaSpotPick[p.id] = b.dataset.dsaspot;
+          playChime(b.dataset.dsaspot === expectedPat ? 'good' : 'bad');
+          renderDrills();
+        };
+      });
       $('dsaPrev').onclick = () => { dsaPos--; renderDrills(); };
       $('dsaNext').onclick = () => { dsaPos++; renderDrills(); };
-      $('dsaPatBtn').onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
+      const patBtn = $('dsaPatBtn'); if (patBtn) patBtn.onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
       $('dsaBigOKeyBtn').onclick = () => { dsaShowBigOKey = !dsaShowBigOKey; renderDrills(); };
       $('dsaRstBtn').onclick = () => { dsaDrafts[p.id] = p.starter; delete dsaFb[p.id]; renderDrills(); };
       $('drBody').querySelectorAll('[data-dsabo]').forEach(b => {
@@ -966,7 +1015,11 @@
       const txt = pmDrafts[pm.id] || '';
       const fb = pmFb[pm.id];
       const hits = pm.checks.map(c => ({ lbl: c.lbl, met: c.rx.test(txt) }));
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="small muted" style="margin:0">${esc(pm.prompt)}</p><div class="row"><button type="button" class="btn sm" id="pmVoiceBtn">🎙️ Speak Your Answer (60s)</button><span class="small muted" id="pmVoiceSt"></span></div></div><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Type or click 🎙️ Speak Your Answer to explain out loud: Evidence, Root cause, Fix, Prevention/test..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
+      const cb = PM_CURVEBALLS[pm.id], cbFb = pmCurveFb[pm.id];
+      const curveHtml = (fb?.ok || S.postmortemSolved[pm.id]) && cb
+        ? `<div class="chat-msg" style="margin-top:10px;border-color:#f59e0b"><div class="row" style="justify-content:space-between;margin-bottom:5px"><span class="small" style="color:#fde68a;font-weight:700">${esc(cb.q)}</span><div class="row"><button type="button" class="btn sm" id="pmCurveVoiceBtn">🎙️ Speak Follow-Up</button><span class="small muted" id="pmCurveVoiceSt"></span></div></div><textarea id="pmCurveTa" class="handoff" style="min-height:66px" placeholder="Answer the interviewer's follow-up curveball out loud or typed (35+ chars)..."></textarea><div class="row" style="margin-top:6px"><button type="button" class="btn primary sm" id="pmCurveChkBtn">Check Follow-Up</button></div>${cbFb ? `<div class="fb ${cbFb.ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${esc(cbFb.msg)}</div>` : ''}</div>`
+        : '';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="small muted" style="margin:0">${esc(pm.prompt)}</p><div class="row"><button type="button" class="btn sm" id="pmVoiceBtn">🎙️ Speak Your Answer (60s)</button><span class="small muted" id="pmVoiceSt"></span></div></div><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Type or click 🎙️ Speak Your Answer to explain out loud: Evidence, Root cause, Fix, Prevention/test..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>${curveHtml}`;
       const ta = $('pmTa'); ta.value = txt;
       const syncPmRub = val => {
         pmDrafts[pm.id] = val;
@@ -975,6 +1028,19 @@
       };
       ta.oninput = () => syncPmRub(ta.value);
       const pmv = $('pmVoiceBtn'); if (pmv) pmv.onclick = () => toggleVoiceDictation('pmTa', syncPmRub, 'pmVoiceSt');
+      const cta = $('pmCurveTa');
+      if (cta) {
+        cta.value = pmCurveDrafts[pm.id] || '';
+        cta.oninput = () => { pmCurveDrafts[pm.id] = cta.value; };
+        const cv = $('pmCurveVoiceBtn'); if (cv) cv.onclick = () => toggleVoiceDictation('pmCurveTa', v => { pmCurveDrafts[pm.id] = v; }, 'pmCurveVoiceSt');
+        $('pmCurveChkBtn').onclick = () => {
+          const v = (pmCurveDrafts[pm.id] || '').trim();
+          const ok = v.length >= 35 && cb.rx.test(v) && cb.rx2.test(v);
+          pmCurveFb[pm.id] = { ok, msg: ok ? `✓ Strong senior-level follow-up! Model answer: ${cb.model}` : `✗ Address both the scaling/production pitfall AND the fix (35+ chars). Hint: ${cb.model}` };
+          playChime(ok ? 'good' : 'bad');
+          renderDrills();
+        };
+      }
       $('pmPrev').onclick = () => { pmPos--; renderDrills(); };
       $('pmNext').onclick = () => { pmPos++; renderDrills(); };
       $('pmGradeBtn').onclick = () => {

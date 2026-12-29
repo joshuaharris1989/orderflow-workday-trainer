@@ -760,15 +760,107 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
 
 
 def handle_node(sandbox: Path, payload: dict) -> dict:
-    """Run real Node.js async/await tests against the learner's live node/checkout_service.js."""
+    """Run real Node.js tests against the learner's live JS modules (#119 async, #122 React hooks, #123 Express middleware)."""
     code = str(payload.get("code", ""))
+    suite = str(payload.get("suite", "async"))
     if not code.strip():
-        return {"ok": False, "out": "Empty node/checkout_service.js"}
+        return {"ok": False, "out": "Empty JavaScript file"}
     with tempfile.TemporaryDirectory(dir=str(sandbox), prefix="noderun_") as td:
         tdir = Path(td)
-        safe_write_repo_files(
-            tdir,
-            {
+        if suite == "react":
+            files = {
+                "package.json": '{"type":"module"}\n',
+                "CartPanel.js": code,
+                "cart.test.mjs": textwrap.dedent(
+                    """\
+                    import assert from 'node:assert/strict';
+                    import test from 'node:test';
+                    import { createCartPanel } from './CartPanel.js';
+
+                    test('useEffect runs once (no infinite loop) and addItem uses immutable state', async () => {
+                      let stateVal, init = false, renders = 0, fetchCalls = 0, effectDeps, effectRan = false;
+                      const ReactMock = {
+                        useState(initial) {
+                          if (!init) { stateVal = initial; init = true; }
+                          const setState = next => {
+                            const resolved = typeof next === 'function' ? next(stateVal) : next;
+                            if (Object.is(resolved, stateVal)) return;
+                            stateVal = resolved;
+                            renders++;
+                          };
+                          return [stateVal, setState];
+                        },
+                        useEffect(fn, deps) {
+                          if (!effectRan || deps === undefined || (Array.isArray(deps) && (!Array.isArray(effectDeps) || deps.some((d, i) => !Object.is(d, effectDeps[i]))))) {
+                            effectRan = true; effectDeps = deps; fn();
+                          }
+                        }
+                      };
+                      const Comp = createCartPanel(ReactMock, async () => { fetchCalls++; return [{ id: 1, name: 'Keyboard' }]; });
+                      Comp(); await Promise.resolve(); Comp(); const view = Comp();
+                      assert.equal(fetchCalls, 1, `Infinite useEffect loop: fetchOrders called ${fetchCalls} times (add [] deps!)`);
+                      const before = renders;
+                      view.addItem({ id: 2, name: 'Mouse' });
+                      const after = Comp();
+                      assert.ok(renders > before, 'React skipped re-render because items was mutated in place! Use [...items, newItem].');
+                      assert.equal(after.items.length, 2);
+                    });
+                    """
+                ),
+            }
+            test_file = "cart.test.mjs"
+        elif suite == "express":
+            files = {
+                "package.json": '{"type":"module"}\n',
+                "api_router.js": code,
+                "router.test.mjs": textwrap.dedent(
+                    """\
+                    import assert from 'node:assert/strict';
+                    import test from 'node:test';
+                    import { buildOrdersApp } from './api_router.js';
+
+                    function execReq(headers, rawBody) {
+                      const stack = [];
+                      const app = { use(fn) { stack.push({ m: 'USE', fn }); }, post(p, fn) { stack.push({ m: 'POST', p, fn }); } };
+                      const jsonParser = (req, _res, next) => { req.body = JSON.parse(req.rawBody || '{}'); next(); };
+                      buildOrdersApp(app, jsonParser);
+                      let status = 200, sent = null, sends = 0, hdrErr = false;
+                      const req = { method: 'POST', path: '/api/orders', headers, rawBody };
+                      const res = {
+                        status(c) { if (sends > 0) hdrErr = true; status = c; return this; },
+                        json(o) { sends++; if (sends > 1) hdrErr = true; sent = o; return this; }
+                      };
+                      let idx = 0;
+                      const next = () => {
+                        while (idx < stack.length) {
+                          const l = stack[idx++];
+                          if (l.m === 'USE' || (l.m === 'POST' && l.p === req.path)) { l.fn(req, res, next); return; }
+                        }
+                      };
+                      next();
+                      return { status, sent, sends, hdrErr };
+                    }
+
+                    test('blocks unauthenticated POST /api/orders with 401 and no fallthrough', () => {
+                      const r = execReq({}, '{"item":"Keyboard"}');
+                      assert.equal(r.hdrErr, false, 'ERR_HTTP_HEADERS_SENT: add return before res.status(401)!');
+                      assert.equal(r.status, 401);
+                      assert.equal(r.sends, 1);
+                    });
+
+                    test('parses JSON body and attaches req.user before route -> 201', () => {
+                      const r = execReq({ authorization: 'Bearer dev-token' }, '{"item":"Keyboard"}');
+                      assert.equal(r.hdrErr, false);
+                      assert.equal(r.status, 201);
+                      assert.equal(r.sent.item, 'Keyboard');
+                      assert.equal(r.sent.user, 42);
+                    });
+                    """
+                ),
+            }
+            test_file = "router.test.mjs"
+        else:
+            files = {
                 "package.json": '{"type":"module"}\n',
                 "checkout_service.js": code,
                 "checkout.test.mjs": textwrap.dedent(
@@ -791,11 +883,43 @@ def handle_node(sandbox: Path, payload: dict) -> dict:
                     });
                     """
                 ),
-            },
+            }
+            test_file = "checkout.test.mjs"
+        safe_write_repo_files(tdir, files)
+        rc, out = _run(["node", "--test", test_file], tdir, timeout=10)
+        record_log("INFO" if rc == 0 else "ERROR", "200" if rc == 0 else "502", "orderflow-api", f"Real Node.js suite '{suite}': {'PASS' if rc == 0 else 'FAIL'}", out[-400:])
+        return {"ok": rc == 0, "rc": rc, "suite": suite, "out": out}
+
+
+def handle_migration(sandbox: Path, payload: dict) -> dict:
+    """Execute the learner's SQL schema migration against a REAL populated SQLite3 users table."""
+    sql = str(payload.get("sql", "")).strip()
+    if not sql:
+        return {"ok": False, "out": "Empty migration SQL"}
+    if re.search(r"\b(drop\s+table|truncate\s+table|delete\s+from)\b", sql, re.I):
+        return {"ok": False, "out": "✗ BLOCKED: Destructive DROP/DELETE statements wipe production data!"}
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, locked INTEGER);
+            INSERT INTO users VALUES (42,'maya@example.com',1),(87,'leo@example.com',0),(93,'ann@example.com',0),(104,'kai@example.com',0);
+            """
         )
-        rc, out = _run(["node", "--test", "checkout.test.mjs"], tdir, timeout=10)
-        record_log("INFO" if rc == 0 else "ERROR", "200" if rc == 0 else "502", "orderflow-api", f"Real Node.js test suite: {'PASS' if rc == 0 else 'FAIL'}", out[-400:])
-        return {"ok": rc == 0, "rc": rc, "out": out}
+        conn.executescript(sql)
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
+        cnt = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if "phone" not in cols:
+            return {"ok": False, "out": f"✗ Migration ran, but column 'phone' was not added to users (columns: {', '.join(cols)})."}
+        if cnt != 4:
+            return {"ok": False, "out": f"✗ Expected all 4 existing rows preserved (found {cnt})."}
+        record_log("INFO", "200", "orderflow-api", "Real SQLite3 migration 004_add_phone.sql applied (4/4 rows preserved)", ", ".join(cols))
+        return {"ok": True, "cols": cols, "rowsPreserved": cnt, "out": f"✓ Real SQLite3 migration succeeded! Columns: {', '.join(cols)} · All {cnt}/4 existing users preserved cleanly."}
+    except Exception as exc:
+        record_log("ERROR", "500", "orderflow-api", f"Real SQLite3 migration failed: {exc}", sql[:200])
+        return {"ok": False, "out": f"✗ Real SQLite3 OperationalError: {exc}\nHint: Adding NOT NULL to a table with existing rows requires a DEFAULT (e.g. DEFAULT '')."}
+    finally:
+        conn.close()
 
 
 def handle_burst(sandbox: Path, payload: dict) -> dict:
@@ -1680,6 +1804,8 @@ def make_handler(sandbox: Path, progress_file: Path):
                 self._send_json(200, handle_python(sandbox, payload))
             elif self.path == "/api/node":
                 self._send_json(200, handle_node(sandbox, payload))
+            elif self.path == "/api/migration":
+                self._send_json(200, handle_migration(sandbox, payload))
             elif self.path == "/api/burst":
                 self._send_json(200, handle_burst(sandbox, payload))
             elif self.path == "/api/docker":

@@ -23,6 +23,9 @@ import {
   evalNodeAsync,
   evalRedisCache,
   evalCloudIam,
+  evalReactFix,
+  evalExpressMiddleware,
+  evalDbMigration,
   rubricOf
 } from '../src/js/evaluators.js';
 
@@ -299,4 +302,17 @@ test('Chapter 5 evaluators (#119 Node async, #120 Redis cache, #121 Cloud IAM) e
   assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"},{"Effect":"Deny","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}]}').ok, false);
   assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*"}]}').ok, false);
   assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}]}').ok, true);
+
+  // #122 React Hooks (detect infinite useEffect loop + mutated array bailout)
+  assert.equal((await evalReactFix('export function createCartPanel(React, fetchOrders){ const {useState,useEffect}=React; return function(){ const [items,setItems]=useState([]); useEffect(()=>{fetchOrders().then(setItems);}); function addItem(x){items.push(x);setItems(items);} return {items,addItem}; }; }')).ok, false);
+  assert.equal((await evalReactFix('export function createCartPanel(React, fetchOrders){ const {useState,useEffect}=React; return function(){ const [items,setItems]=useState([]); useEffect(()=>{fetchOrders().then(setItems);}, []); function addItem(x){setItems(prev=>[...prev,x]);} return {items,addItem}; }; }')).ok, true);
+
+  // #123 Express Middleware order + 401 short-circuit return
+  assert.equal(evalExpressMiddleware('export function requireAuth(req,res,next){ if(!req.headers.authorization){res.status(401).json({error:"no"});} req.user={id:42}; next(); } export function buildOrdersApp(app,jp){ app.post("/api/orders",(req,res)=>res.status(201).json({item:req.body.item,user:req.user.id})); app.use(jp); app.use(requireAuth); return app; }').ok, false);
+  assert.equal(evalExpressMiddleware('export function requireAuth(req,res,next){ if(!req.headers.authorization){return res.status(401).json({error:"no"});} req.user={id:42}; next(); } export function buildOrdersApp(app,jp){ app.use(jp); app.use(requireAuth); app.post("/api/orders",(req,res)=>res.status(201).json({item:req.body.item,user:req.user.id})); return app; }').ok, true);
+
+  // #124 Safe DB Migration
+  assert.equal(evalDbMigration('ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;').ok, false);
+  assert.equal(evalDbMigration('DROP TABLE users; ALTER TABLE users ADD COLUMN phone TEXT;').ok, false);
+  assert.equal(evalDbMigration("ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';").ok, true);
 });

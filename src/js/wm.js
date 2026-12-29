@@ -598,6 +598,30 @@
           { lbl: 'VS Code (right, infra/s3_policy.json): Remove the explicit Deny and allow exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *).', done: evalCloudIam(S.drafts.cloudIam).ok },
           { lbl: 'Postman (left): Re-send to confirm 200 OK Presigned PDF Ready, then defend & close #121.', done: S.verified[20] }
         ]
+      },
+      {
+        story: 'React CartPanel is hammering /api/orders in an infinite useEffect loop AND mutating state with items.push() so the UI never updates. Fix both in web/CartPanel.js and run React tests.',
+        steps: [
+          { lbl: 'VS Code (web/CartPanel.js): Add `[]` dependency array to `useEffect(..., [])` to stop the infinite loop.', done: /useEffect\s*\([\s\S]*,\s*\[\s*\]\s*\)/.test(S.drafts.reactCode || '') },
+          { lbl: 'VS Code (web/CartPanel.js): Replace `items.push(...)` with immutable `setItems(prev => [...prev, newItem])`.', done: S.reactTask.passed || S.verified[21] },
+          { lbl: 'Click ▶ Run React Tests, then defend & close #122 in TeamChat.', done: S.verified[21] }
+        ]
+      },
+      {
+        story: 'Unauthenticated POST /api/orders requests bypass auth AND req.body is undefined because Express middleware is mounted after the route (and requireAuth forgets `return`). Fix node/api_router.js and run tests.',
+        steps: [
+          { lbl: 'VS Code (node/api_router.js): Add `return` before `res.status(401).json(...)` in `requireAuth`.', done: /\breturn\s+res\.status\s*\(\s*401\s*\)/.test(S.drafts.expressCode || '') },
+          { lbl: 'VS Code (node/api_router.js): Move `app.use(jsonParser)` and `app.use(requireAuth)` ABOVE `app.post("/api/orders", ...)`.', done: S.mwTask.passed || S.verified[22] },
+          { lbl: 'Click ▶ Run Middleware Tests, then defend & close #123 in TeamChat.', done: S.verified[22] }
+        ]
+      },
+      {
+        story: 'Deploying migrations/004_add_phone.sql crashed staging because adding NOT NULL with no DEFAULT fails on existing rows! Make the SQL migration backward-compatible and test it on a populated DB.',
+        steps: [
+          { lbl: 'VS Code (migrations/004_add_phone.sql): Click ▶ Test Migration to observe the real NOT NULL error on populated rows.', done: S.migTask.log.length > 1 || S.verified[23] },
+          { lbl: 'VS Code: Add `DEFAULT \'\'` (or make `phone TEXT` nullable) without dropping data.', done: evalDbMigration(S.drafts.migrationSql).ok },
+          { lbl: 'Click ▶ Test Migration to verify all 4 rows survive cleanly, then defend & close #124.', done: S.verified[23] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -659,7 +683,10 @@
         'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.',
         'Our Node.js checkout worker returns undefined totals and crashes on upstream rejections. Diagnose and pass node --test.',
         'Upgraded customers still see Free plan responses from the API. Reproduce stale caching, fix TTL + invalidation, and verify.',
-        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.'
+        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.',
+        'React CartPanel hammers /api/orders endlessly and ignores Add Item clicks. Fix web/CartPanel.js and pass React tests.',
+        'POST /api/orders leaks past auth and crashes on req.body. Fix Express middleware order & return in node/api_router.js.',
+        'Schema migration 004_add_phone.sql crashes on existing production users. Make it backward-compatible and verify on a populated DB.'
       ];
       return {
         cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
@@ -811,9 +838,14 @@
       if (!evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 2/3 · ADD TTL & INVALIDATE', 'VS Code (`src/plan_cache.py`): Use `redis.setex(key, 300, plan)` (or `ex=300`) and call `redis.delete(f"plan:{user_id}")` inside `upgrade_user_plan`.');
       return stepObj('STEP 3/3 · VERIFY FRESH PRO', 'Cache code ready! In Postman (left), click `POST Upgrade → Pro` then `GET Plan` to confirm fresh `"pro"` (TTL 300s).');
     }
-    if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
-    if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
-    return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
+    if (m === 20) {
+      if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
+      if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
+      return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
+    }
+    if (m === 21) return stepObj('STEP 1/2 · FIX REACT HOOKS & STATE', 'VS Code (`web/CartPanel.js`): Pass `[]` to `useEffect(..., [])` and replace `items.push()` with `setItems(prev => [...prev, newItem])`, then click `▶ Run React Tests`.');
+    if (m === 22) return stepObj('STEP 1/2 · FIX MIDDLEWARE ORDER & RETURN', 'VS Code (`node/api_router.js`): Add `return` before `res.status(401)` AND move `app.use(jsonParser)` + `app.use(requireAuth)` ABOVE `app.post(...)`, then click `▶ Run Middleware Tests`.');
+    return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Add `DEFAULT \'\'` (or remove `NOT NULL`) so existing rows survive, then click `▶ Test Migration on Populated DB`.');
   }
 
   function renderMissionBar() {
@@ -958,11 +990,29 @@
       { lbl: '3. Verify Fresh', done: S.verified[19] },
       { lbl: '4. Defend & Close', done: cl }
     ];
-    return [
+    if (m === 20) return [
       { lbl: '1. Repro 403', done: S.iam.reproDenied || S.verified[20] },
       { lbl: '2. Least-Priv IAM', done: evalCloudIam(S.drafts.cloudIam).ok },
       { lbl: '3. Verify 200', done: S.verified[20] },
       { lbl: '4. Defend & Close', done: cl }
+    ];
+    if (m === 21) return [
+      { lbl: '1. Fix useEffect & State', done: S.reactTask.passed || S.verified[21] },
+      { lbl: '2. React Tests', done: S.verified[21] },
+      { lbl: '3. Defend', done: S.verified[21] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    if (m === 22) return [
+      { lbl: '1. Order & Return', done: S.mwTask.passed || S.verified[22] },
+      { lbl: '2. MW Tests', done: S.verified[22] },
+      { lbl: '3. Defend', done: S.verified[22] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    return [
+      { lbl: '1. Safe ALTER SQL', done: evalDbMigration(S.drafts.migrationSql).ok },
+      { lbl: '2. Run Migration', done: S.verified[23] },
+      { lbl: '3. Defend', done: S.verified[23] && def },
+      { lbl: '4. Close', done: cl }
     ];
   }
 
@@ -1036,7 +1086,7 @@
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
-    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 20: 'Chapter 5 · Modern Systems Complete — All 21/21 Tickets Done!' };
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 23: 'Chapter 5 · Modern Full-Stack & Cloud Systems Complete — All 24/24 Tickets Done!' };
     const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
       ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
       : '';

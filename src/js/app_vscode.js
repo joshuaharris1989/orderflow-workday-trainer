@@ -19,7 +19,10 @@
       'tests/test_orders_api.py': S.drafts.mfTests,
       'node/checkout_service.js': S.drafts.nodeAsync,
       'src/plan_cache.py': S.drafts.redisCache,
-      'infra/s3_policy.json': S.drafts.cloudIam
+      'infra/s3_policy.json': S.drafts.cloudIam,
+      'web/CartPanel.js': S.drafts.reactCode,
+      'node/api_router.js': S.drafts.expressCode,
+      'migrations/004_add_phone.sql': S.drafts.migrationSql
     };
     if (S.build.envCopied) map['.env'] = S.drafts.localEnv || REPO_FILES['.env.example'];
     return map;
@@ -44,15 +47,18 @@
       17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py'],
       18: ['node/checkout_service.js', 'node/package.json', 'README.md'],
       19: ['src/plan_cache.py', 'src/routes.py'],
-      20: ['infra/s3_policy.json', '.env.example']
+      20: ['infra/s3_policy.json', '.env.example'],
+      21: ['web/CartPanel.js', 'web/checkout.js'],
+      22: ['node/api_router.js', 'node/package.json'],
+      23: ['migrations/004_add_phone.sql', 'src/schema.py']
     };
     const files = fileSets[m] || Object.keys(REPO_FILES).slice(0, 8);
     if (files.length && !files.includes(S.vscFile) && !getLiveRepoMap()[S.vscFile]) S.vscFile = files[0];
 
-    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20);
+    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20) || (f === 'web/CartPanel.js' && m === 21) || (f === 'node/api_router.js' && m === 22) || (f === 'migrations/004_add_phone.sql' && m === 23);
     const editable = isEditable(S.vscFile);
     const crumbs = files.length ? `orderflow › ${S.vscFile.split('/').join(' › ')}` : 'No folder opened';
-    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
+    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.sql') ? 'SQL' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
 
     let sideHtml = '';
     if (S.vscMode === 'search') {
@@ -81,7 +87,7 @@
     host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
     host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
-    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20].includes(m)) edHost.append(buildVizStrip(m));
+    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -307,6 +313,52 @@
         renderRibbon();
       }, 180));
       bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
+    } else if (m === 21 && S.vscFile === 'web/CartPanel.js') {
+      const rxPills = src => {
+        const s = src || '';
+        const hasDeps = /useEffect\s*\([\s\S]*,\s*\[\s*\]\s*\)/.test(s);
+        const noPush = !/items\.push\s*\(/.test(s);
+        const hasSpread = /\[\s*\.\.\./.test(s) || /\.concat\s*\(/.test(s);
+        return `<div class="chk-pills"><span class="chk-pill ${hasDeps ? 'ok' : ''}">${hasDeps ? '✓' : '○'} useEffect(..., [])</span><span class="chk-pill ${noPush ? 'ok' : ''}">${noPush ? '✓' : '○'} No items.push()</span><span class="chk-pill ${hasSpread ? 'ok' : ''}">${hasSpread ? '✓' : '○'} Immutable [...prev, item]</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="rxPillHost">${rxPills(S.drafts.reactCode)}</span>${S.reactTask.passed ? '<span class="badge good">✓ React tests passed!</span>' : ''}`;
+      edHost.append(bar, makeEditor('reactEd', S.drafts.reactCode, v => {
+        S.drafts.reactCode = v; S.reactTask.passed = false; S.verified[21] = false; saveStorage();
+        const ph = bar.querySelector('#rxPillHost'); if (ph) ph.innerHTML = rxPills(v);
+        renderRibbon();
+      }, 175));
+    } else if (m === 22 && S.vscFile === 'node/api_router.js') {
+      const mwPills = src => {
+        const s = src || '';
+        const hasRet = /\breturn\s+res\.status\s*\(\s*401\s*\)/.test(s);
+        const pIdx = s.indexOf('app.post('), jIdx = s.indexOf('app.use(jsonParser)'), aIdx = s.indexOf('app.use(requireAuth)');
+        const jBefore = jIdx !== -1 && pIdx !== -1 && jIdx < pIdx;
+        const aBefore = aIdx !== -1 && pIdx !== -1 && aIdx < pIdx;
+        return `<div class="chk-pills"><span class="chk-pill ${hasRet ? 'ok' : ''}">${hasRet ? '✓' : '○'} return on 401</span><span class="chk-pill ${jBefore ? 'ok' : ''}">${jBefore ? '✓' : '○'} jsonParser before route</span><span class="chk-pill ${aBefore ? 'ok' : ''}">${aBefore ? '✓' : '○'} requireAuth before route</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="mwPillHost">${mwPills(S.drafts.expressCode)}</span>${S.mwTask.passed ? '<span class="badge good">✓ Middleware tests passed!</span>' : ''}`;
+      edHost.append(bar, makeEditor('expressEd', S.drafts.expressCode, v => {
+        S.drafts.expressCode = v; S.mwTask.passed = false; S.verified[22] = false; saveStorage();
+        const ph = bar.querySelector('#mwPillHost'); if (ph) ph.innerHTML = mwPills(v);
+        renderRibbon();
+      }, 175));
+    } else if (m === 23 && S.vscFile === 'migrations/004_add_phone.sql') {
+      const migPills = src => {
+        const c = evalDbMigration(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasAlter ? 'ok' : ''}">${c.hasAlter ? '✓' : '○'} ALTER TABLE users ADD COLUMN phone</span><span class="chk-pill ${!c.destructive ? 'ok' : ''}">${!c.destructive ? '✓' : '○'} Non-destructive</span><span class="chk-pill ${!c.unsafeNotNull ? 'ok' : ''}">${!c.unsafeNotNull ? '✓' : '○'} Safe DEFAULT or Nullable</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="migPillHost">${migPills(S.drafts.migrationSql)}</span>${S.migTask.passed ? '<span class="badge good">✓ Migration applied!</span>' : ''}`;
+      edHost.append(bar, makeEditor('migEd', S.drafts.migrationSql, v => {
+        S.drafts.migrationSql = v; S.migTask.passed = false; S.verified[23] = false; saveStorage();
+        const ph = bar.querySelector('#migPillHost'); if (ph) ph.innerHTML = migPills(v);
+        renderRibbon();
+      }, 160));
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(getLiveRepoMap()[S.vscFile] || '')}</code></pre></div>`;
@@ -621,6 +673,69 @@
       botHost.querySelector('#nodeTestBtn').onclick = () => runNodeCmd('node --test');
       botHost.querySelector('#nodeTermRun').onclick = () => runNodeCmd();
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runNodeCmd(); } });
+    } else if (m === 21) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js React Hook Test' : 'React Hook Test'}</span></div><button type="button" class="btn primary sm" id="rxTestBtn">▶ Run React Tests</button></div><pre class="term-out" id="rxTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#rxTermOut'); out.textContent = S.reactTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#rxTestBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const nr = await runLiveNode(S.drafts.reactCode, 'react');
+          if (nr) {
+            S.reactTask.passed = nr.ok;
+            S.reactTask.log.push(`$ node --test cart.test.mjs (Live PC · Real Node.js)\n${nr.out}`);
+            playChime(nr.ok ? 'good' : 'bad');
+            if (nr.ok) { S.verified[21] = true; showToast('✓ Real Node.js React hook tests passed!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = await evalReactFix(S.drafts.reactCode);
+        S.reactTask.passed = res.ok;
+        S.reactTask.log.push('$ node --test cart.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n'));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[21] = true; showToast('✓ React hooks & immutable state passed!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
+    } else if (m === 22) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js Express Test' : 'Express Middleware Test'}</span></div><button type="button" class="btn primary sm" id="mwTestBtn">▶ Run Middleware Tests</button></div><pre class="term-out" id="mwTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#mwTermOut'); out.textContent = S.mwTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#mwTestBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const nr = await runLiveNode(S.drafts.expressCode, 'express');
+          if (nr) {
+            S.mwTask.passed = nr.ok;
+            S.mwTask.log.push(`$ node --test router.test.mjs (Live PC · Real Node.js)\n${nr.out}`);
+            playChime(nr.ok ? 'good' : 'bad');
+            if (nr.ok) { S.verified[22] = true; showToast('✓ Real Node.js middleware tests passed!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = evalExpressMiddleware(S.drafts.expressCode);
+        S.mwTask.passed = res.ok;
+        S.mwTask.log.push('$ node --test router.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n'));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[22] = true; showToast('✓ Express middleware order & 401 guard passed!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
+    } else if (m === 23) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live SQLite3 Migration Runner' : 'Migration Runner'}</span></div><button type="button" class="btn primary sm" id="migRunBtn">▶ Test Migration on Populated DB</button></div><pre class="term-out" id="migTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#migTermOut'); out.textContent = S.migTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#migRunBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const mr = await runLiveMigration(S.drafts.migrationSql);
+          if (mr) {
+            S.migTask.passed = mr.ok;
+            S.migTask.log.push('$ sqlite3 orderflow.db < migrations/004_add_phone.sql (Live PC · Real SQLite3)\n' + mr.out);
+            playChime(mr.ok ? 'good' : 'bad');
+            if (mr.ok) { S.verified[23] = true; showToast('✓ Real SQLite3 migration succeeded (4/4 rows preserved)!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = evalDbMigration(S.drafts.migrationSql);
+        S.migTask.passed = res.ok;
+        S.migTask.log.push('$ sqlite3 orderflow.db < migrations/004_add_phone.sql\n' + (res.ok ? '✓ Migration applied cleanly! Added column `phone` while preserving all 4 existing rows.' : '✗ OperationalError:\n- ' + res.reasons.join('\n- ')));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[23] = true; showToast('✓ Backward-compatible migration verified!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
     }
   }
 

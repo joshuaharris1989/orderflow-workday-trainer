@@ -1612,6 +1612,134 @@ import { getShiftVariant } from './variants.js';
     return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
   }
 
+  // Behavioral React Hooks Evaluator (#122: useEffect dep array + immutable state update)
+  export async function evalReactFix(code) {
+    const clean = (code || '').replace(/\r/g, '');
+    if (!/function\s+createCartPanel\s*\(/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_export', pass: false, detail: 'Keep export function createCartPanel(React, fetchOrders)' }] };
+    }
+    const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
+    try {
+      const factory = new Function(`${body}\nreturn createCartPanel;`)();
+      let stateVal = undefined, init = false, renders = 0, fetchCalls = 0, effectDeps = undefined, effectRan = false;
+      const ReactMock = {
+        useState(initial) {
+          if (!init) { stateVal = initial; init = true; }
+          const setState = next => {
+            const resolved = typeof next === 'function' ? next(stateVal) : next;
+            if (Object.is(resolved, stateVal)) return; // Real React bailout on mutated same-reference array!
+            stateVal = resolved;
+            renders++;
+          };
+          return [stateVal, setState];
+        },
+        useEffect(fn, deps) {
+          if (!effectRan || deps === undefined || (Array.isArray(deps) && (!Array.isArray(effectDeps) || deps.some((d, i) => !Object.is(d, effectDeps[i]))))) {
+            effectRan = true;
+            effectDeps = deps;
+            fn();
+          }
+        }
+      };
+      const fetchOrders = async () => { fetchCalls++; return [{ id: 1, name: 'Keyboard' }]; };
+      const Comp = factory(ReactMock, fetchOrders);
+      // Render 3 times to expose missing [] infinite loop
+      Comp();
+      await Promise.resolve();
+      Comp();
+      const view = Comp();
+      const noLoop = fetchCalls === 1;
+      const beforeRenders = renders;
+      view.addItem({ id: 2, name: 'Mouse' });
+      const afterView = Comp();
+      const immutableOk = renders > beforeRenders && Array.isArray(afterView.items) && afterView.items.length === 2 && afterView.items.some(x => x && x.name === 'Mouse');
+      return {
+        ok: noLoop && immutableOk,
+        noLoop,
+        immutableOk,
+        results: [
+          { name: 'test_useEffect_runs_once', pass: noLoop, detail: noLoop ? 'useEffect ran 1 time across 3 renders (no infinite API loop ✓)' : `FAIL: fetchOrders called ${fetchCalls} times across 3 renders — add [] dependency array to useEffect(..., [])!` },
+          { name: 'test_immutable_state_update', pass: immutableOk, detail: immutableOk ? 'addItem passed a new array reference -> React re-rendered with 2 items ✓' : 'FAIL: React skipped re-render because items.push() mutated the same array reference! Use setItems(prev => [...prev, newItem]).' }
+        ]
+      };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'Error: ' + e.message }] };
+    }
+  }
+
+  // Behavioral Express / REST Middleware Pipeline Evaluator (#123)
+  export function evalExpressMiddleware(code) {
+    const clean = (code || '').replace(/\r/g, '');
+    if (!/function\s+requireAuth\s*\(/.test(clean) || !/function\s+buildOrdersApp\s*\(/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_exports', pass: false, detail: 'Keep both export function requireAuth and export function buildOrdersApp.' }] };
+    }
+    const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
+    try {
+      const mod = new Function(`${body}\nreturn { requireAuth, buildOrdersApp };`)();
+      const runReq = (headers, rawBody) => {
+        const stack = [];
+        const app = {
+          use(fn) { stack.push({ method: 'USE', path: '*', fn }); },
+          post(path, fn) { stack.push({ method: 'POST', path, fn }); }
+        };
+        const jsonParser = (req, _res, next) => {
+          try { req.body = JSON.parse(req.rawBody || '{}'); } catch (_) { req.body = {}; }
+          next();
+        };
+        mod.buildOrdersApp(app, jsonParser);
+        let status = 200, sent = null, sends = 0, headersErr = false;
+        const req = { method: 'POST', path: '/api/orders', headers, rawBody };
+        const res = {
+          status(c) { if (sends > 0) headersErr = true; status = c; return this; },
+          json(obj) { sends++; if (sends > 1) headersErr = true; sent = obj; return this; }
+        };
+        let idx = 0;
+        const next = () => {
+          while (idx < stack.length) {
+            const layer = stack[idx++];
+            if (layer.method === 'USE' || (layer.method === 'POST' && layer.path === req.path)) {
+              layer.fn(req, res, next);
+              return;
+            }
+          }
+        };
+        try { next(); } catch (e) { return { status: 500, sent: null, headersErr: false, err: e.message }; }
+        return { status, sent, headersErr, sends, err: '' };
+      };
+      const unauth = runReq({}, '{"item":"Keyboard"}');
+      const auth = runReq({ authorization: 'Bearer dev-token' }, '{"item":"Keyboard"}');
+      const unauthOk = !unauth.err && !unauth.headersErr && unauth.status === 401 && unauth.sends === 1;
+      const authOk = !auth.err && !auth.headersErr && auth.status === 201 && auth.sent?.item === 'Keyboard' && auth.sent?.user === 42;
+      return {
+        ok: unauthOk && authOk,
+        unauthOk,
+        authOk,
+        results: [
+          { name: 'test_unauth_401_short_circuit', pass: unauthOk, detail: unauthOk ? 'Unauthenticated POST /api/orders cleanly returned 401 with zero fallthrough ✓' : (unauth.headersErr ? 'FAIL: ERR_HTTP_HEADERS_SENT! requireAuth forgot `return` before res.status(401) so next() still ran!' : `FAIL: expected 401 before route ran (got status=${unauth.status}, err=${unauth.err || 'none'}) — register app.use(requireAuth) BEFORE app.post(...)!`) },
+          { name: 'test_auth_json_201', pass: authOk, detail: authOk ? 'Authenticated POST /api/orders parsed req.body.item & req.user.id -> 201 Created ✓' : `FAIL: expected 201 with parsed body (got status=${auth.status}, err=${auth.err || JSON.stringify(auth.sent)}) — register app.use(jsonParser) BEFORE app.post(...)!` }
+        ]
+      };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'SyntaxError: ' + e.message }] };
+    }
+  }
+
+  // Structural + Safety SQL Schema Migration Evaluator (#124)
+  export function evalDbMigration(sql) {
+    const clean = (sql || '').replace(/\r/g, '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    if (!clean) return { ok: false, reasons: ['Migration SQL is empty.'] };
+    const destructive = /\b(drop\s+table|truncate\s+table|delete\s+from)\b/i.test(clean);
+    const hasAlter = /\balter\s+table\s+users\s+add\s+(?:column\s+)?phone\s+(?:text|varchar(?:\s*\(\s*\d+\s*\))?)/i.test(clean);
+    const hasNotNull = /\bnot\s+null\b/i.test(clean);
+    const hasDefault = /\bdefault\s+(?:''|""|'[^']*'|"[^"]*"|null)/i.test(clean);
+    const unsafeNotNull = hasNotNull && !/\bdefault\s+(?:''|""|'[^']*'|"[^"]*")/i.test(clean);
+    const reasons = [];
+    if (destructive) reasons.push('BLOCKED: Destructive DROP/TRUNCATE/DELETE wipes production users!');
+    if (!hasAlter) reasons.push('Add `ALTER TABLE users ADD COLUMN phone TEXT ...;`');
+    if (unsafeNotNull) reasons.push('Cannot add `NOT NULL` to a populated table without a non-null `DEFAULT \'\'` (crashes existing rows in SQLite/Postgres!).');
+    return { ok: !destructive && hasAlter && !unsafeNotNull, destructive, hasAlter, hasDefault, unsafeNotNull, reasons };
+  }
+
   export function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];

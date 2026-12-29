@@ -764,7 +764,10 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     'node/package.json': `{\n  "name": "orderflow-checkout-worker",\n  "version": "1.0.0",\n  "type": "module",\n  "scripts": {\n    "test": "node --test"\n  }\n}\n`,
     'node/checkout_service.js': `export async function getReceiptSummary(orderId, fetchOrderAsync) {\n  const order = fetchOrderAsync(orderId);\n  return { ok: true, status: 200, orderId, totalCents: order.totalCents };\n}\n`,
     'src/plan_cache.py': `def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    plan = db.get_plan(user_id)\n    redis.set(key, plan)\n    return plan, "MISS"\n\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    return {"ok": True, "plan": new_plan}\n`,
-    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`
+    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`,
+    'web/CartPanel.js': `export function createCartPanel(React, fetchOrders) {\n  const { useState, useEffect } = React;\n  return function CartPanel() {\n    const [items, setItems] = useState([]);\n    useEffect(() => {\n      fetchOrders().then(data => setItems(data));\n    });\n    function addItem(newItem) {\n      items.push(newItem);\n      setItems(items);\n    }\n    return { items, addItem };\n  };\n}\n`,
+    'node/api_router.js': `export function requireAuth(req, res, next) {\n  if (!req.headers.authorization) {\n    res.status(401).json({ error: "unauthorized" });\n  }\n  req.user = { id: 42 };\n  next();\n}\n\nexport function buildOrdersApp(app, jsonParser) {\n  app.post("/api/orders", (req, res) => {\n    res.status(201).json({ ok: true, item: req.body.item, user: req.user.id });\n  });\n  app.use(jsonParser);\n  app.use(requireAuth);\n  return app;\n}\n`,
+    'migrations/004_add_phone.sql': `-- Migration 004: Add phone column to populated users table (4 existing rows)\nALTER TABLE users ADD COLUMN phone TEXT NOT NULL;\n`
   };
 
   const DEFAULT_DRAFTS = {
@@ -801,7 +804,10 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     mfTests: REPO_FILES['tests/test_orders_api.py'],
     nodeAsync: REPO_FILES['node/checkout_service.js'],
     redisCache: REPO_FILES['src/plan_cache.py'],
-    cloudIam: REPO_FILES['infra/s3_policy.json']
+    cloudIam: REPO_FILES['infra/s3_policy.json'],
+    reactCode: REPO_FILES['web/CartPanel.js'],
+    expressCode: REPO_FILES['node/api_router.js'],
+    migrationSql: REPO_FILES['migrations/004_add_phone.sql']
   };
 
   // --- module: src/js/missions.js ---
@@ -1708,7 +1714,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
         ],
         cta: 'Fix #121 in Postman & VS Code →'
       },
-      unlockMsg: 'All 21/21 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Walkthrough Sheet and run the 15m Mock Technical Screen.',
+      unlockMsg: 'Least-privilege S3 IAM verified! Next: #122 (React State, Immutability & useEffect Loops).',
       hints: [
         { ping: '[data-open="postman"]', text: 'Click Send in Postman (left) to reproduce the AWS S3 403 AccessDenied error on GET /invoices/inv-402.pdf.' },
         { text: 'Open infra/s3_policy.json in VS Code: remove the LegacyTempDeny statement (Explicit Deny always wins!).' },
@@ -1718,10 +1724,136 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
         { q: 'Why did the S3 download fail with 403 AccessDenied even after adding s3:GetObject to the Allow statement if the Deny statement stayed?', options: ['In AWS IAM, an explicit Deny always overrides every Allow statement.', 'JSON files only read the second statement.', 'S3 does not support HTTPS downloads.'], answer: 0, wrong: ['', 'IAM evaluates ALL applicable statements; explicit Deny always wins.', 'S3 serves downloads over HTTPS via presigned URLs or IAM roles.'], explain: 'Always check for explicit Denies (including SCPs and bucket policies) when debugging 403 AccessDenied.' },
         { q: 'Why did the security audit reject "Action": "s3:*" and "Resource": "*" even though it made downloads work?', options: ['Wildcard permissions violate least privilege — a compromised app could delete or exfiltrate every bucket in the account.', 'AWS rejects JSON containing asterisks.', 'Wildcards slow down S3 download speeds.'], answer: 0, wrong: ['', 'AWS syntax permits wildcards, which is why human/CI least-privilege review is critical.', 'Least privilege is about blast radius, not throughput.'], explain: 'Scope IAM policies to exact actions (s3:GetObject) and bucket prefixes.' }
       ]
+    },
+    {
+      id: 21, code: '#122', short: 'React Hooks', title: 'React useEffect Infinite Loop & Immutable State',
+      requester: { name: 'Maya', role: 'Frontend / Support', avatar: 'M', color: '#ec4899' },
+      desc: 'The React CartPanel component is hammering /api/orders in an infinite loop on every render AND clicking "Add Item" never updates the UI! Open web/CartPanel.js in VS Code: fix the useEffect dependency array and replace direct array mutation with an immutable update, then run node --test.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'React useEffect Dependency Arrays & Immutable State Updates',
+        analogy: 'React checks whether state changed by comparing object addresses (Object.is). Mutating items.push(x) edits the same box so React thinks nothing changed; omitting [] from useEffect tells React to re-fetch after EVERY single render, creating an infinite loop.',
+        lead: 'Click each React hook pattern to see the bug vs. the fix:',
+        tokens: [
+          ['useEffect(() => {...}, [])', 'Empty dependency array `[]` runs the initial fetch ONCE on mount instead of after every render.'],
+          ['setItems(prev => [...prev, item])', 'Creates a NEW array reference so React detects the change and re-renders cleanly.'],
+          ['Never items.push()', 'Mutating state in place keeps the same reference (`Object.is(old, next) === true`), causing React to skip rendering!']
+        ],
+        example: `// Parallel example (Notifications panel — NOT CartPanel!)\nexport function createAlertsPanel(React, loadAlerts) {\n  const { useState, useEffect } = React;\n  return function AlertsPanel() {\n    const [alerts, setAlerts] = useState([]);\n    useEffect(() => {\n      loadAlerts().then(rows => setAlerts(rows));\n    }, []);\n    function addAlert(msg) {\n      setAlerts(prev => [...prev, msg]);\n    }\n    return { alerts, addAlert };\n  };\n}`,
+        warmup: {
+          q: 'Why did clicking Add Item leave the React UI frozen when addItem ran `items.push(newItem); setItems(items);`?',
+          options: [
+            'React compares state references with Object.is — mutating the existing array passes the exact same reference, so React bails out of re-rendering.',
+            'JavaScript arrays do not have a .push() method.'
+          ],
+          answer: 0,
+          explain: 'Always pass a new array/object reference (e.g. `[...items, newItem]`) to React state setters.'
+        },
+        glossary: [
+          ['Dependency Array ([])', '2nd argument to useEffect controlling when the effect re-runs (`[]` = mount only; `[id]` = when id changes; omitted = EVERY render!).'],
+          ['Immutable State Update', 'Creating a new array/object copy (`[...prev, item]`, `{ ...user, name }`) instead of mutating state in place.'],
+          ['Re-render Bailout', 'React skips re-rendering when `Object.is(prevState, nextState)` is true.']
+        ],
+        cta: 'Fix #122 in VS Code (React) →'
+      },
+      unlockMsg: 'React hooks & immutable state verified! Next: #123 (Express/REST Middleware Order & Auth Guard).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open web/CartPanel.js in VS Code. Look at useEffect(() => { ... }); — it is missing its 2nd argument `[]`.' },
+        { text: 'Change `useEffect(() => { fetchOrders().then(data => setItems(data)); });` to end with `, []);`.' },
+        { text: 'Replace `items.push(newItem); setItems(items);` with `setItems(prev => [...prev, newItem]);` (or `setItems([...items, newItem]);`), then click ▶ Run React Tests.' }
+      ],
+      defense: [
+        { q: 'Why does omitting the dependency array on `useEffect(() => { fetch().then(setData); })` cause an infinite network loop?', options: ['Calling setData triggers a re-render, and without `[]` React runs useEffect again after every render — calling fetch() endlessly.', 'React bans fetch() inside components.', 'useEffect only runs when a browser tab closes.'], answer: 0, wrong: ['', 'fetch() inside useEffect with proper deps (or React Query) is standard.', 'Without a dependency array, useEffect fires after every single render.'], explain: 'Always pass an explicit dependency array (`[]` for mount-only) to prevent infinite render-fetch loops.' },
+        { q: 'Why should React state updates use `setItems(prev => [...prev, item])` instead of `items.push(item); setItems(items)`?', options: ['Spread syntax creates a new array reference so React detects the change (Object.is) and avoids stale closures when updates batch.', 'push() deletes all earlier items.', 'Spread syntax makes the array read-only in SQL.'], answer: 0, wrong: ['', 'push() mutates the existing array in place without creating a new reference.', 'React state lives in browser memory, not SQL.'], explain: 'Immutable updates guarantee predictable re-renders and prevent subtle mutation bugs.' }
+      ]
+    },
+    {
+      id: 22, code: '#123', short: 'Express MW', title: 'REST Middleware Order & Auth Short-Circuit',
+      requester: { name: 'Ravi', role: 'Staff Backend Eng', avatar: 'R', color: '#f59e0b' },
+      desc: 'Unauthenticated POST /api/orders requests are leaking through AND throwing `ERR_HTTP_HEADERS_SENT` / `TypeError: Cannot read properties of undefined (reading item)`! Open node/api_router.js in VS Code: fix the middleware registration order AND add the missing `return` in requireAuth, then run node --test.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'Express / REST Middleware Pipeline Order & Early Return',
+        analogy: 'Middleware is airport security BEFORE the boarding gate. If you put security (`app.use(requireAuth)`) and baggage scanning (`app.use(jsonParser)`) AFTER the boarding gate (`app.post(...)`), passengers walk straight onto the plane unscreened — and forgetting `return` after rejecting someone at security lets them keep walking to the gate anyway!',
+        lead: 'Click each middleware rule to see why order & early return matter:',
+        tokens: [
+          ['app.use(jsonParser) FIRST', 'Must run BEFORE routes so `req.body` is parsed before handlers read `req.body.item`.'],
+          ['app.use(requireAuth) BEFORE routes', 'Protects every route registered below it; mounting after `app.post(...)` leaves the route open!'],
+          ['return res.status(401).json(...)', '`return` stops execution immediately so `next()` never fires after sending a 401 (`ERR_HTTP_HEADERS_SENT`).']
+        ],
+        example: `// Parallel example (Billing router — NOT Orders router!)\nexport function checkAdmin(req, res, next) {\n  if (!req.headers["x-admin"]) {\n    return res.status(401).json({ error: "unauthorized" });\n  }\n  req.admin = true;\n  next();\n}\n\nexport function buildBillingApp(app, jsonParser) {\n  app.use(jsonParser);\n  app.use(checkAdmin);\n  app.post("/api/refunds", (req, res) => {\n    res.status(201).json({ ok: true, id: req.body.id });\n  });\n  return app;\n}`,
+        warmup: {
+          q: 'In Express, why does `if (!token) { res.status(401).json(...); } next();` crash with `ERR_HTTP_HEADERS_SENT`?',
+          options: [
+            'Without `return`, JavaScript keeps executing and calls `next()`, so the downstream route tries to send a second response!',
+            'Express forbids status code 401 inside middleware.'
+          ],
+          answer: 0,
+          explain: '`res.status(401).json(...)` does NOT exit the function by itself — always `return` when short-circuiting middleware.'
+        },
+        glossary: [
+          ['Middleware Pipeline', 'Chain of `(req, res, next)` functions executed strictly in top-to-bottom registration order.'],
+          ['Short-Circuit (`return`)', 'Returning immediately after sending an error response so `next()` is never called.'],
+          ['ERR_HTTP_HEADERS_SENT', 'Classic Node/Express crash when two handlers try to send HTTP responses for the same request.']
+        ],
+        cta: 'Fix #123 in VS Code (Express) →'
+      },
+      unlockMsg: 'Express middleware pipeline secured! Final ticket: #124 (Safe Zero-Downtime SQL Schema Migrations).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open node/api_router.js in VS Code. Look at two bugs: `requireAuth` lacks `return` before `res.status(401)...`, and `app.use(...)` is below `app.post(...)`.' },
+        { text: 'In `requireAuth`: change `res.status(401).json({ error: "unauthorized" });` to `return res.status(401).json({ error: "unauthorized" });`.' },
+        { text: 'In `buildOrdersApp`: move `app.use(jsonParser);` and `app.use(requireAuth);` ABOVE `app.post("/api/orders", ...)`, then click ▶ Run Middleware Tests.' }
+      ],
+      defense: [
+        { q: 'Why was `req.body` undefined inside `app.post("/api/orders", ...)` before your fix?', options: ['`app.use(jsonParser)` was registered AFTER `app.post(...)`, so the route executed before the JSON body parser middleware ever ran.', 'Express only parses bodies on GET requests.', 'JSON bodies require WebSockets.'], answer: 0, wrong: ['', 'GET requests rarely carry bodies; POST/PUT/PATCH rely on body-parser middleware registered before routes.', 'Standard HTTP POST parses JSON via `express.json()` middleware.'], explain: 'Express executes middleware and routes strictly in the order they are registered.' },
+        { q: 'What security + runtime bug happens if auth middleware sends 401 without `return` before calling `next()`?', options: ['Execution falls through to `next()`, running the protected route (leaking/mutating data) AND crashing with `ERR_HTTP_HEADERS_SENT`.', 'Node automatically cancels `next()` on 401.', 'It only affects static CSS files.'], answer: 0, wrong: ['', 'Node/Express does NOT auto-return after `res.json()`; `next()` will still execute.', 'Any route behind that middleware is exposed.'], explain: 'Always `return res.status(401).json(...)` in auth guards so execution stops immediately.' }
+      ]
+    },
+    {
+      id: 23, code: '#124', short: 'DB Migration', title: 'Safe Zero-Downtime SQL Schema Migration',
+      requester: { name: 'Leo', role: 'Ops / DB Eng', avatar: 'L', color: '#0ea5e9' },
+      desc: 'Deploying migrations/004_add_phone.sql crashed staging! Adding `NOT NULL` with no default fails on the 4 existing rows in `users`. Open migrations/004_add_phone.sql in VS Code, make the migration backward-compatible without dropping data, and test it on a populated SQLite database.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'Zero-Downtime Database Schema Migrations (Expand & Contract)',
+        analogy: 'You cannot rebuild a highway bridge while cars are driving on it by demolishing it (`DROP TABLE`). Adding a new required column (`NOT NULL`) with no `DEFAULT` fails immediately because existing rows have nothing to put in that column — always add nullable or include a safe `DEFAULT`.',
+        lead: 'Click each migration safety rule to avoid production deploy crashes:',
+        tokens: [
+          ['ADD COLUMN ... DEFAULT \'\'', 'Provides a safe value for every existing row so `NOT NULL` succeeds without failing on populated tables.'],
+          ['Nullable First (Expand)', 'Alternatively add `phone TEXT` (nullable), backfill rows in batches, then enforce `NOT NULL` later.'],
+          ['Never DROP TABLE', 'Production migrations must preserve existing customer rows — never drop/recreate live tables!']
+        ],
+        example: `-- Parallel example (adding region to populated accounts table)\nALTER TABLE accounts ADD COLUMN region TEXT NOT NULL DEFAULT 'us-east';\n-- Or nullable-first expand step:\n-- ALTER TABLE accounts ADD COLUMN region TEXT;`,
+        warmup: {
+          q: 'Why does `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` fail on a live database with 10,000 existing users?',
+          options: [
+            'Existing rows have NULL for the new column, violating NOT NULL unless you provide a DEFAULT value (or add it nullable first).',
+            'SQL forbids adding columns after table creation.'
+          ],
+          answer: 0,
+          explain: 'Always make schema migrations backward-compatible: supply a safe DEFAULT or expand nullable first.'
+        },
+        glossary: [
+          ['Schema Migration', 'Versioned SQL script (`004_add_phone.sql`) that evolves database tables safely across environments.'],
+          ['Expand & Contract Pattern', 'Add new column nullable/with default -> deploy app code -> backfill -> enforce constraints later (zero downtime).'],
+          ['Backward-Compatible DDL', 'A schema change that won\'t break existing rows or currently-running app servers during rolling deploys.']
+        ],
+        cta: 'Fix #124 in VS Code (SQL Migration) →'
+      },
+      unlockMsg: 'All 24/24 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Sheet and test yourself in Cold DSA + 15m Mock Screen.',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open migrations/004_add_phone.sql in VS Code and click ▶ Test Migration on Populated DB to see the real SQLite OperationalError.' },
+        { text: 'Change `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` to include `DEFAULT \'\'` (e.g. `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT \'\';`) — or remove `NOT NULL`.' },
+        { text: 'Click ▶ Test Migration on Populated DB to confirm `phone` is added AND all 4 existing rows are preserved cleanly.' }
+      ],
+      defense: [
+        { q: 'Why did `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` pass on an empty dev DB but crash in staging/production?', options: ['An empty table has 0 rows to violate NOT NULL, whereas production has existing rows that have no value unless a DEFAULT is provided.', 'Staging databases reject all TEXT columns.', 'SQLite and Postgres ignore NOT NULL in production.'], answer: 0, wrong: ['', 'TEXT columns are standard; the crash is specifically NOT NULL without a DEFAULT on populated rows.', 'Production databases strictly enforce NOT NULL constraints.'], explain: 'Always test migrations against a populated database snapshot, not an empty dev table.' },
+        { q: 'Why do production teams use the Expand & Contract pattern (add nullable/default first, deploy code, then tighten) instead of destructive edits?', options: ['During rolling deploys old and new app containers run simultaneously — additive changes keep both versions working with zero downtime.', 'It deletes old customer rows to save RAM.', 'SQL does not support transactions.'], answer: 0, wrong: ['', 'Expand & Contract preserves 100% of customer data safely.', 'Rolling deploys need schema compatibility across both old and new code versions.'], explain: 'Backward-compatible additive migrations prevent outages during rolling deployments.' }
+      ]
     }
   ];
 
-  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam'];
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam', 'react_hooks', 'express_mw', 'db_migration'];
   MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
 
   // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
@@ -1738,7 +1870,10 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' },
     { m: 18, tag: 'Node CI', q: 'Cold Recall (#119): Which npm command installs exact locked dependencies from package-lock.json in CI?', check: s => /^npm\s+ci$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'npm ci' },
     { m: 19, tag: 'Redis Cache', q: 'Cold Recall (#120): What Redis operation removes a stale cache key right after a Postgres UPDATE?', check: s => /^(?:redis\.)?(?:del|delete)\b/i.test(s.trim()), ans: 'redis.delete(key) / DEL' },
-    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' }
+    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' },
+    { m: 21, tag: 'React Hooks', q: 'Cold Recall (#122): What 2nd argument do you pass to useEffect(() => { ... }, ___) so an API fetch runs ONLY once on mount?', check: s => /^\[\s*\]$/.test(s.trim()), ans: '[]' },
+    { m: 22, tag: 'Express MW', q: 'Cold Recall (#123): What JavaScript keyword before `res.status(401).json(...)` stops middleware from falling through to `next()`?', check: s => /^return\b/i.test(s.trim()), ans: 'return' },
+    { m: 23, tag: 'DB Migration', q: 'Cold Recall (#124): What SQL keyword lets `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL ___ \'\'` succeed on populated rows?', check: s => /^default\b/i.test(s.trim()), ans: "DEFAULT ''" }
   ];
 
   const CLARIFY = {
@@ -1843,6 +1978,9 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
       dbIndex: { hasIndex: false, ranSeqScan: false, ranIdxScan: false },
       mf: { pytestPassed: false, log: ['PS C:\\work\\orderflow> # Fix src/auth.py, src/orders_repo.py & tests/test_orders_api.py, then run: pytest -v'] },
       nodeTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/checkout_service.js, then run: node --test (or npm ci)'] },
+      reactTask: { passed: false, log: ['PS C:\\work\\orderflow\\web> # Fix web/CartPanel.js (useEffect [] + immutable state), then click ▶ Run React Tests'] },
+      mwTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/api_router.js (return on 401 + app.use before routes), then click ▶ Run Middleware Tests'] },
+      migTask: { passed: false, log: ['PS C:\\work\\orderflow\\migrations> # Fix migrations/004_add_phone.sql, then click ▶ Test Migration on Populated DB'] },
       redis: { dbPlan: 'free', cacheVal: null, cacheTtl: null, reproStale: false, lastStatus: 'Not tested yet', lastResp: `1) Click GET Plan to warm Redis cache, 2) Click Upgrade to Pro, 3) Click GET Plan again to reproduce the stale "free" (X-Cache: HIT) bug.` },
       iam: { reproDenied: false, lastStatus: 'Not tested yet', lastResp: 'Click Send to test GET /invoices/inv-402.pdf against infra/s3_policy.json.' },
       docker: { status: 'Exited (1)', port: `${V.docker.port}:${V.docker.port}`, health: 'unhealthy', tab: 'logs', logs: `Previous start: FATAL required ${V.docker.env} is missing; exit 1\nCurrent start: failed to bind host port ${V.docker.port}: address already in use\nHint: orderflow-api listens on container port ${V.docker.port}.` },
@@ -3875,6 +4013,134 @@ function getCtx(ctx) {
     return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
   }
 
+  // Behavioral React Hooks Evaluator (#122: useEffect dep array + immutable state update)
+  async function evalReactFix(code) {
+    const clean = (code || '').replace(/\r/g, '');
+    if (!/function\s+createCartPanel\s*\(/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_export', pass: false, detail: 'Keep export function createCartPanel(React, fetchOrders)' }] };
+    }
+    const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
+    try {
+      const factory = new Function(`${body}\nreturn createCartPanel;`)();
+      let stateVal = undefined, init = false, renders = 0, fetchCalls = 0, effectDeps = undefined, effectRan = false;
+      const ReactMock = {
+        useState(initial) {
+          if (!init) { stateVal = initial; init = true; }
+          const setState = next => {
+            const resolved = typeof next === 'function' ? next(stateVal) : next;
+            if (Object.is(resolved, stateVal)) return; // Real React bailout on mutated same-reference array!
+            stateVal = resolved;
+            renders++;
+          };
+          return [stateVal, setState];
+        },
+        useEffect(fn, deps) {
+          if (!effectRan || deps === undefined || (Array.isArray(deps) && (!Array.isArray(effectDeps) || deps.some((d, i) => !Object.is(d, effectDeps[i]))))) {
+            effectRan = true;
+            effectDeps = deps;
+            fn();
+          }
+        }
+      };
+      const fetchOrders = async () => { fetchCalls++; return [{ id: 1, name: 'Keyboard' }]; };
+      const Comp = factory(ReactMock, fetchOrders);
+      // Render 3 times to expose missing [] infinite loop
+      Comp();
+      await Promise.resolve();
+      Comp();
+      const view = Comp();
+      const noLoop = fetchCalls === 1;
+      const beforeRenders = renders;
+      view.addItem({ id: 2, name: 'Mouse' });
+      const afterView = Comp();
+      const immutableOk = renders > beforeRenders && Array.isArray(afterView.items) && afterView.items.length === 2 && afterView.items.some(x => x && x.name === 'Mouse');
+      return {
+        ok: noLoop && immutableOk,
+        noLoop,
+        immutableOk,
+        results: [
+          { name: 'test_useEffect_runs_once', pass: noLoop, detail: noLoop ? 'useEffect ran 1 time across 3 renders (no infinite API loop ✓)' : `FAIL: fetchOrders called ${fetchCalls} times across 3 renders — add [] dependency array to useEffect(..., [])!` },
+          { name: 'test_immutable_state_update', pass: immutableOk, detail: immutableOk ? 'addItem passed a new array reference -> React re-rendered with 2 items ✓' : 'FAIL: React skipped re-render because items.push() mutated the same array reference! Use setItems(prev => [...prev, newItem]).' }
+        ]
+      };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'Error: ' + e.message }] };
+    }
+  }
+
+  // Behavioral Express / REST Middleware Pipeline Evaluator (#123)
+  function evalExpressMiddleware(code) {
+    const clean = (code || '').replace(/\r/g, '');
+    if (!/function\s+requireAuth\s*\(/.test(clean) || !/function\s+buildOrdersApp\s*\(/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_exports', pass: false, detail: 'Keep both export function requireAuth and export function buildOrdersApp.' }] };
+    }
+    const body = clean.replace(/\bexport\s+default\s+/g, '').replace(/\bexport\s+/g, '');
+    try {
+      const mod = new Function(`${body}\nreturn { requireAuth, buildOrdersApp };`)();
+      const runReq = (headers, rawBody) => {
+        const stack = [];
+        const app = {
+          use(fn) { stack.push({ method: 'USE', path: '*', fn }); },
+          post(path, fn) { stack.push({ method: 'POST', path, fn }); }
+        };
+        const jsonParser = (req, _res, next) => {
+          try { req.body = JSON.parse(req.rawBody || '{}'); } catch (_) { req.body = {}; }
+          next();
+        };
+        mod.buildOrdersApp(app, jsonParser);
+        let status = 200, sent = null, sends = 0, headersErr = false;
+        const req = { method: 'POST', path: '/api/orders', headers, rawBody };
+        const res = {
+          status(c) { if (sends > 0) headersErr = true; status = c; return this; },
+          json(obj) { sends++; if (sends > 1) headersErr = true; sent = obj; return this; }
+        };
+        let idx = 0;
+        const next = () => {
+          while (idx < stack.length) {
+            const layer = stack[idx++];
+            if (layer.method === 'USE' || (layer.method === 'POST' && layer.path === req.path)) {
+              layer.fn(req, res, next);
+              return;
+            }
+          }
+        };
+        try { next(); } catch (e) { return { status: 500, sent: null, headersErr: false, err: e.message }; }
+        return { status, sent, headersErr, sends, err: '' };
+      };
+      const unauth = runReq({}, '{"item":"Keyboard"}');
+      const auth = runReq({ authorization: 'Bearer dev-token' }, '{"item":"Keyboard"}');
+      const unauthOk = !unauth.err && !unauth.headersErr && unauth.status === 401 && unauth.sends === 1;
+      const authOk = !auth.err && !auth.headersErr && auth.status === 201 && auth.sent?.item === 'Keyboard' && auth.sent?.user === 42;
+      return {
+        ok: unauthOk && authOk,
+        unauthOk,
+        authOk,
+        results: [
+          { name: 'test_unauth_401_short_circuit', pass: unauthOk, detail: unauthOk ? 'Unauthenticated POST /api/orders cleanly returned 401 with zero fallthrough ✓' : (unauth.headersErr ? 'FAIL: ERR_HTTP_HEADERS_SENT! requireAuth forgot `return` before res.status(401) so next() still ran!' : `FAIL: expected 401 before route ran (got status=${unauth.status}, err=${unauth.err || 'none'}) — register app.use(requireAuth) BEFORE app.post(...)!`) },
+          { name: 'test_auth_json_201', pass: authOk, detail: authOk ? 'Authenticated POST /api/orders parsed req.body.item & req.user.id -> 201 Created ✓' : `FAIL: expected 201 with parsed body (got status=${auth.status}, err=${auth.err || JSON.stringify(auth.sent)}) — register app.use(jsonParser) BEFORE app.post(...)!` }
+        ]
+      };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'SyntaxError: ' + e.message }] };
+    }
+  }
+
+  // Structural + Safety SQL Schema Migration Evaluator (#124)
+  function evalDbMigration(sql) {
+    const clean = (sql || '').replace(/\r/g, '').replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    if (!clean) return { ok: false, reasons: ['Migration SQL is empty.'] };
+    const destructive = /\b(drop\s+table|truncate\s+table|delete\s+from)\b/i.test(clean);
+    const hasAlter = /\balter\s+table\s+users\s+add\s+(?:column\s+)?phone\s+(?:text|varchar(?:\s*\(\s*\d+\s*\))?)/i.test(clean);
+    const hasNotNull = /\bnot\s+null\b/i.test(clean);
+    const hasDefault = /\bdefault\s+(?:''|""|'[^']*'|"[^"]*"|null)/i.test(clean);
+    const unsafeNotNull = hasNotNull && !/\bdefault\s+(?:''|""|'[^']*'|"[^"]*")/i.test(clean);
+    const reasons = [];
+    if (destructive) reasons.push('BLOCKED: Destructive DROP/TRUNCATE/DELETE wipes production users!');
+    if (!hasAlter) reasons.push('Add `ALTER TABLE users ADD COLUMN phone TEXT ...;`');
+    if (unsafeNotNull) reasons.push('Cannot add `NOT NULL` to a populated table without a non-null `DEFAULT \'\'` (crashes existing rows in SQLite/Postgres!).');
+    return { ok: !destructive && hasAlter && !unsafeNotNull, destructive, hasAlter, hasDefault, unsafeNotNull, reasons };
+  }
+
   function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];
@@ -4178,8 +4444,12 @@ function getCtx(ctx) {
     return await livePost('/api/python', { suite, files, ctx });
   }
 
-  async function runLiveNode(code) {
-    return await livePost('/api/node', { code });
+  async function runLiveNode(code, suite) {
+    return await livePost('/api/node', { code, suite: suite || 'async' });
+  }
+
+  async function runLiveMigration(sql) {
+    return await livePost('/api/migration', { sql });
   }
 
   async function runLiveSql(sql) {
@@ -4827,6 +5097,30 @@ function getCtx(ctx) {
           { lbl: 'VS Code (right, infra/s3_policy.json): Remove the explicit Deny and allow exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *).', done: evalCloudIam(S.drafts.cloudIam).ok },
           { lbl: 'Postman (left): Re-send to confirm 200 OK Presigned PDF Ready, then defend & close #121.', done: S.verified[20] }
         ]
+      },
+      {
+        story: 'React CartPanel is hammering /api/orders in an infinite useEffect loop AND mutating state with items.push() so the UI never updates. Fix both in web/CartPanel.js and run React tests.',
+        steps: [
+          { lbl: 'VS Code (web/CartPanel.js): Add `[]` dependency array to `useEffect(..., [])` to stop the infinite loop.', done: /useEffect\s*\([\s\S]*,\s*\[\s*\]\s*\)/.test(S.drafts.reactCode || '') },
+          { lbl: 'VS Code (web/CartPanel.js): Replace `items.push(...)` with immutable `setItems(prev => [...prev, newItem])`.', done: S.reactTask.passed || S.verified[21] },
+          { lbl: 'Click ▶ Run React Tests, then defend & close #122 in TeamChat.', done: S.verified[21] }
+        ]
+      },
+      {
+        story: 'Unauthenticated POST /api/orders requests bypass auth AND req.body is undefined because Express middleware is mounted after the route (and requireAuth forgets `return`). Fix node/api_router.js and run tests.',
+        steps: [
+          { lbl: 'VS Code (node/api_router.js): Add `return` before `res.status(401).json(...)` in `requireAuth`.', done: /\breturn\s+res\.status\s*\(\s*401\s*\)/.test(S.drafts.expressCode || '') },
+          { lbl: 'VS Code (node/api_router.js): Move `app.use(jsonParser)` and `app.use(requireAuth)` ABOVE `app.post("/api/orders", ...)`.', done: S.mwTask.passed || S.verified[22] },
+          { lbl: 'Click ▶ Run Middleware Tests, then defend & close #123 in TeamChat.', done: S.verified[22] }
+        ]
+      },
+      {
+        story: 'Deploying migrations/004_add_phone.sql crashed staging because adding NOT NULL with no DEFAULT fails on existing rows! Make the SQL migration backward-compatible and test it on a populated DB.',
+        steps: [
+          { lbl: 'VS Code (migrations/004_add_phone.sql): Click ▶ Test Migration to observe the real NOT NULL error on populated rows.', done: S.migTask.log.length > 1 || S.verified[23] },
+          { lbl: 'VS Code: Add `DEFAULT \'\'` (or make `phone TEXT` nullable) without dropping data.', done: evalDbMigration(S.drafts.migrationSql).ok },
+          { lbl: 'Click ▶ Test Migration to verify all 4 rows survive cleanly, then defend & close #124.', done: S.verified[23] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -4888,7 +5182,10 @@ function getCtx(ctx) {
         'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.',
         'Our Node.js checkout worker returns undefined totals and crashes on upstream rejections. Diagnose and pass node --test.',
         'Upgraded customers still see Free plan responses from the API. Reproduce stale caching, fix TTL + invalidation, and verify.',
-        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.'
+        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.',
+        'React CartPanel hammers /api/orders endlessly and ignores Add Item clicks. Fix web/CartPanel.js and pass React tests.',
+        'POST /api/orders leaks past auth and crashes on req.body. Fix Express middleware order & return in node/api_router.js.',
+        'Schema migration 004_add_phone.sql crashes on existing production users. Make it backward-compatible and verify on a populated DB.'
       ];
       return {
         cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
@@ -5040,9 +5337,14 @@ function getCtx(ctx) {
       if (!evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 2/3 · ADD TTL & INVALIDATE', 'VS Code (`src/plan_cache.py`): Use `redis.setex(key, 300, plan)` (or `ex=300`) and call `redis.delete(f"plan:{user_id}")` inside `upgrade_user_plan`.');
       return stepObj('STEP 3/3 · VERIFY FRESH PRO', 'Cache code ready! In Postman (left), click `POST Upgrade → Pro` then `GET Plan` to confirm fresh `"pro"` (TTL 300s).');
     }
-    if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
-    if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
-    return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
+    if (m === 20) {
+      if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
+      if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
+      return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
+    }
+    if (m === 21) return stepObj('STEP 1/2 · FIX REACT HOOKS & STATE', 'VS Code (`web/CartPanel.js`): Pass `[]` to `useEffect(..., [])` and replace `items.push()` with `setItems(prev => [...prev, newItem])`, then click `▶ Run React Tests`.');
+    if (m === 22) return stepObj('STEP 1/2 · FIX MIDDLEWARE ORDER & RETURN', 'VS Code (`node/api_router.js`): Add `return` before `res.status(401)` AND move `app.use(jsonParser)` + `app.use(requireAuth)` ABOVE `app.post(...)`, then click `▶ Run Middleware Tests`.');
+    return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Add `DEFAULT \'\'` (or remove `NOT NULL`) so existing rows survive, then click `▶ Test Migration on Populated DB`.');
   }
 
   function renderMissionBar() {
@@ -5187,11 +5489,29 @@ function getCtx(ctx) {
       { lbl: '3. Verify Fresh', done: S.verified[19] },
       { lbl: '4. Defend & Close', done: cl }
     ];
-    return [
+    if (m === 20) return [
       { lbl: '1. Repro 403', done: S.iam.reproDenied || S.verified[20] },
       { lbl: '2. Least-Priv IAM', done: evalCloudIam(S.drafts.cloudIam).ok },
       { lbl: '3. Verify 200', done: S.verified[20] },
       { lbl: '4. Defend & Close', done: cl }
+    ];
+    if (m === 21) return [
+      { lbl: '1. Fix useEffect & State', done: S.reactTask.passed || S.verified[21] },
+      { lbl: '2. React Tests', done: S.verified[21] },
+      { lbl: '3. Defend', done: S.verified[21] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    if (m === 22) return [
+      { lbl: '1. Order & Return', done: S.mwTask.passed || S.verified[22] },
+      { lbl: '2. MW Tests', done: S.verified[22] },
+      { lbl: '3. Defend', done: S.verified[22] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    return [
+      { lbl: '1. Safe ALTER SQL', done: evalDbMigration(S.drafts.migrationSql).ok },
+      { lbl: '2. Run Migration', done: S.verified[23] },
+      { lbl: '3. Defend', done: S.verified[23] && def },
+      { lbl: '4. Close', done: cl }
     ];
   }
 
@@ -5265,7 +5585,7 @@ function getCtx(ctx) {
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
-    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 20: 'Chapter 5 · Modern Systems Complete — All 21/21 Tickets Done!' };
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 23: 'Chapter 5 · Modern Full-Stack & Cloud Systems Complete — All 24/24 Tickets Done!' };
     const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
       ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
       : '';
@@ -5565,10 +5885,22 @@ function getCtx(ctx) {
         const ok = vizState.p19 === 'del';
         flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="stale">DB=pro, Redis="free" (No DEL ❌)</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="del">setex(TTL) + redis.delete() on write ✓</button>`;
         cap = ok ? 'Deleting the Redis key on Postgres update forces the next GET to fetch fresh "pro" data and re-cache it with a TTL.' : 'Updating Postgres without invalidating Redis leaves customers stuck seeing stale "free" responses forever.';
-      } else {
+      } else if (mIdx === 20) {
         const ok = vizState.p20 === 'allow';
         flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="deny">Explicit Deny > Allow -> 403 ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="allow">Least-Privilege s3:GetObject -> 200 ✓</button>`;
         cap = ok ? 'Granting exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* with no conflicting Deny or wildcards passes security review.' : 'Any explicit Deny statement overrides Allow in AWS IAM, and wildcard "*" violates least privilege.';
+      } else if (mIdx === 21) {
+        const ok = vizState.p21 === 'fix';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="bug">No [] + items.push() ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="fix">useEffect(..., []) + [...prev, item] ✓</button>`;
+        cap = ok ? 'Empty [] runs fetch once on mount, and [...prev, item] creates a new array reference so React re-renders cleanly.' : 'Omitting [] causes an infinite fetch loop on every render, and items.push() mutates the same reference so React skips re-rendering.';
+      } else if (mIdx === 22) {
+        const ok = vizState.p22 === 'order';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="bug">Route -> Auth (No return) ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="order">jsonParser -> return 401 Auth -> Route ✓</button>`;
+        cap = ok ? 'Registering jsonParser and requireAuth (with `return` on 401) BEFORE routes parses req.body and blocks unauthorized callers cleanly.' : 'Mounting middleware after routes leaves routes unprotected and req.body undefined; omitting return causes ERR_HTTP_HEADERS_SENT.';
+      } else {
+        const ok = vizState.p23 === 'safe';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="crash">NOT NULL (No Default) -> Crash ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="safe">ADD COLUMN ... DEFAULT '' -> 4/4 Rows Safe ✓</button>`;
+        cap = ok ? 'Adding DEFAULT \'\' (or nullable-first) lets existing populated rows migrate cleanly with zero downtime.' : 'Adding NOT NULL with no DEFAULT fails immediately on any populated production table.';
       }
       box.innerHTML = `${hdr}<div class="viz-flow">${flow}</div><div class="viz-cap">${cap}</div>`;
       box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
@@ -5592,7 +5924,7 @@ function getCtx(ctx) {
       { title: 'Chapter 2 · Core Debugging (Docker, API, SQL, AI PR)', range: [3, 7] },
       { title: 'Chapter 3 · On-Call, Security, Browser & CI/CD', range: [7, 13] },
       { title: 'Chapter 4 · Backend Hiring Bar (SQLi, Idempotency, CTE, Index, Multi-File)', range: [13, 18] },
-      { title: 'Chapter 5 · Modern Systems (Node.js Async, Redis Cache, Cloud IAM)', range: [18, 21] }
+      { title: 'Chapter 5 · Modern Full-Stack & Cloud (Node, Redis, IAM, React, Express, Migrations)', range: [18, 24] }
     ];
     sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">5 Chapters</span></div>`
       + chapters.map(ch => `<div class="small muted" style="font-weight:700;letter-spacing:.03em;margin:6px 0 4px">${ch.title}</div><div class="start-grid" style="margin:0 0 8px">${MISSIONS.slice(ch.range[0], ch.range[1]).map(m => `<button type="button" class="start-ticket ${m.id === S.mission ? 'active' : ''} ${S.closed[m.id] ? 'closed' : ''}" data-sm="${m.id}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[m.id] ? '✓' : ''}</span></button>`).join('')}</div>`).join('')
@@ -5783,7 +6115,10 @@ function getCtx(ctx) {
       'tests/test_orders_api.py': S.drafts.mfTests,
       'node/checkout_service.js': S.drafts.nodeAsync,
       'src/plan_cache.py': S.drafts.redisCache,
-      'infra/s3_policy.json': S.drafts.cloudIam
+      'infra/s3_policy.json': S.drafts.cloudIam,
+      'web/CartPanel.js': S.drafts.reactCode,
+      'node/api_router.js': S.drafts.expressCode,
+      'migrations/004_add_phone.sql': S.drafts.migrationSql
     };
     if (S.build.envCopied) map['.env'] = S.drafts.localEnv || REPO_FILES['.env.example'];
     return map;
@@ -5808,15 +6143,18 @@ function getCtx(ctx) {
       17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py'],
       18: ['node/checkout_service.js', 'node/package.json', 'README.md'],
       19: ['src/plan_cache.py', 'src/routes.py'],
-      20: ['infra/s3_policy.json', '.env.example']
+      20: ['infra/s3_policy.json', '.env.example'],
+      21: ['web/CartPanel.js', 'web/checkout.js'],
+      22: ['node/api_router.js', 'node/package.json'],
+      23: ['migrations/004_add_phone.sql', 'src/schema.py']
     };
     const files = fileSets[m] || Object.keys(REPO_FILES).slice(0, 8);
     if (files.length && !files.includes(S.vscFile) && !getLiveRepoMap()[S.vscFile]) S.vscFile = files[0];
 
-    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20);
+    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20) || (f === 'web/CartPanel.js' && m === 21) || (f === 'node/api_router.js' && m === 22) || (f === 'migrations/004_add_phone.sql' && m === 23);
     const editable = isEditable(S.vscFile);
     const crumbs = files.length ? `orderflow › ${S.vscFile.split('/').join(' › ')}` : 'No folder opened';
-    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
+    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.sql') ? 'SQL' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
 
     let sideHtml = '';
     if (S.vscMode === 'search') {
@@ -5845,7 +6183,7 @@ function getCtx(ctx) {
     host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
     host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
-    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20].includes(m)) edHost.append(buildVizStrip(m));
+    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -6071,6 +6409,52 @@ function getCtx(ctx) {
         renderRibbon();
       }, 180));
       bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
+    } else if (m === 21 && S.vscFile === 'web/CartPanel.js') {
+      const rxPills = src => {
+        const s = src || '';
+        const hasDeps = /useEffect\s*\([\s\S]*,\s*\[\s*\]\s*\)/.test(s);
+        const noPush = !/items\.push\s*\(/.test(s);
+        const hasSpread = /\[\s*\.\.\./.test(s) || /\.concat\s*\(/.test(s);
+        return `<div class="chk-pills"><span class="chk-pill ${hasDeps ? 'ok' : ''}">${hasDeps ? '✓' : '○'} useEffect(..., [])</span><span class="chk-pill ${noPush ? 'ok' : ''}">${noPush ? '✓' : '○'} No items.push()</span><span class="chk-pill ${hasSpread ? 'ok' : ''}">${hasSpread ? '✓' : '○'} Immutable [...prev, item]</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="rxPillHost">${rxPills(S.drafts.reactCode)}</span>${S.reactTask.passed ? '<span class="badge good">✓ React tests passed!</span>' : ''}`;
+      edHost.append(bar, makeEditor('reactEd', S.drafts.reactCode, v => {
+        S.drafts.reactCode = v; S.reactTask.passed = false; S.verified[21] = false; saveStorage();
+        const ph = bar.querySelector('#rxPillHost'); if (ph) ph.innerHTML = rxPills(v);
+        renderRibbon();
+      }, 175));
+    } else if (m === 22 && S.vscFile === 'node/api_router.js') {
+      const mwPills = src => {
+        const s = src || '';
+        const hasRet = /\breturn\s+res\.status\s*\(\s*401\s*\)/.test(s);
+        const pIdx = s.indexOf('app.post('), jIdx = s.indexOf('app.use(jsonParser)'), aIdx = s.indexOf('app.use(requireAuth)');
+        const jBefore = jIdx !== -1 && pIdx !== -1 && jIdx < pIdx;
+        const aBefore = aIdx !== -1 && pIdx !== -1 && aIdx < pIdx;
+        return `<div class="chk-pills"><span class="chk-pill ${hasRet ? 'ok' : ''}">${hasRet ? '✓' : '○'} return on 401</span><span class="chk-pill ${jBefore ? 'ok' : ''}">${jBefore ? '✓' : '○'} jsonParser before route</span><span class="chk-pill ${aBefore ? 'ok' : ''}">${aBefore ? '✓' : '○'} requireAuth before route</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="mwPillHost">${mwPills(S.drafts.expressCode)}</span>${S.mwTask.passed ? '<span class="badge good">✓ Middleware tests passed!</span>' : ''}`;
+      edHost.append(bar, makeEditor('expressEd', S.drafts.expressCode, v => {
+        S.drafts.expressCode = v; S.mwTask.passed = false; S.verified[22] = false; saveStorage();
+        const ph = bar.querySelector('#mwPillHost'); if (ph) ph.innerHTML = mwPills(v);
+        renderRibbon();
+      }, 175));
+    } else if (m === 23 && S.vscFile === 'migrations/004_add_phone.sql') {
+      const migPills = src => {
+        const c = evalDbMigration(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasAlter ? 'ok' : ''}">${c.hasAlter ? '✓' : '○'} ALTER TABLE users ADD COLUMN phone</span><span class="chk-pill ${!c.destructive ? 'ok' : ''}">${!c.destructive ? '✓' : '○'} Non-destructive</span><span class="chk-pill ${!c.unsafeNotNull ? 'ok' : ''}">${!c.unsafeNotNull ? '✓' : '○'} Safe DEFAULT or Nullable</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="migPillHost">${migPills(S.drafts.migrationSql)}</span>${S.migTask.passed ? '<span class="badge good">✓ Migration applied!</span>' : ''}`;
+      edHost.append(bar, makeEditor('migEd', S.drafts.migrationSql, v => {
+        S.drafts.migrationSql = v; S.migTask.passed = false; S.verified[23] = false; saveStorage();
+        const ph = bar.querySelector('#migPillHost'); if (ph) ph.innerHTML = migPills(v);
+        renderRibbon();
+      }, 160));
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(getLiveRepoMap()[S.vscFile] || '')}</code></pre></div>`;
@@ -6385,6 +6769,69 @@ function getCtx(ctx) {
       botHost.querySelector('#nodeTestBtn').onclick = () => runNodeCmd('node --test');
       botHost.querySelector('#nodeTermRun').onclick = () => runNodeCmd();
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runNodeCmd(); } });
+    } else if (m === 21) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js React Hook Test' : 'React Hook Test'}</span></div><button type="button" class="btn primary sm" id="rxTestBtn">▶ Run React Tests</button></div><pre class="term-out" id="rxTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#rxTermOut'); out.textContent = S.reactTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#rxTestBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const nr = await runLiveNode(S.drafts.reactCode, 'react');
+          if (nr) {
+            S.reactTask.passed = nr.ok;
+            S.reactTask.log.push(`$ node --test cart.test.mjs (Live PC · Real Node.js)\n${nr.out}`);
+            playChime(nr.ok ? 'good' : 'bad');
+            if (nr.ok) { S.verified[21] = true; showToast('✓ Real Node.js React hook tests passed!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = await evalReactFix(S.drafts.reactCode);
+        S.reactTask.passed = res.ok;
+        S.reactTask.log.push('$ node --test cart.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n'));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[21] = true; showToast('✓ React hooks & immutable state passed!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
+    } else if (m === 22) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js Express Test' : 'Express Middleware Test'}</span></div><button type="button" class="btn primary sm" id="mwTestBtn">▶ Run Middleware Tests</button></div><pre class="term-out" id="mwTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#mwTermOut'); out.textContent = S.mwTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#mwTestBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const nr = await runLiveNode(S.drafts.expressCode, 'express');
+          if (nr) {
+            S.mwTask.passed = nr.ok;
+            S.mwTask.log.push(`$ node --test router.test.mjs (Live PC · Real Node.js)\n${nr.out}`);
+            playChime(nr.ok ? 'good' : 'bad');
+            if (nr.ok) { S.verified[22] = true; showToast('✓ Real Node.js middleware tests passed!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = evalExpressMiddleware(S.drafts.expressCode);
+        S.mwTask.passed = res.ok;
+        S.mwTask.log.push('$ node --test router.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n'));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[22] = true; showToast('✓ Express middleware order & 401 guard passed!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
+    } else if (m === 23) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live SQLite3 Migration Runner' : 'Migration Runner'}</span></div><button type="button" class="btn primary sm" id="migRunBtn">▶ Test Migration on Populated DB</button></div><pre class="term-out" id="migTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#migTermOut'); out.textContent = S.migTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#migRunBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const mr = await runLiveMigration(S.drafts.migrationSql);
+          if (mr) {
+            S.migTask.passed = mr.ok;
+            S.migTask.log.push('$ sqlite3 orderflow.db < migrations/004_add_phone.sql (Live PC · Real SQLite3)\n' + mr.out);
+            playChime(mr.ok ? 'good' : 'bad');
+            if (mr.ok) { S.verified[23] = true; showToast('✓ Real SQLite3 migration succeeded (4/4 rows preserved)!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = evalDbMigration(S.drafts.migrationSql);
+        S.migTask.passed = res.ok;
+        S.migTask.log.push('$ sqlite3 orderflow.db < migrations/004_add_phone.sql\n' + (res.ok ? '✓ Migration applied cleanly! Added column `phone` while preserving all 4 existing rows.' : '✗ OperationalError:\n- ' + res.reasons.join('\n- ')));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[23] = true; showToast('✓ Backward-compatible migration verified!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
     }
   }
 
@@ -8059,7 +8506,30 @@ function getCtx(ctx) {
       }
     }
   ];
+  const PM_CURVEBALLS = {
+    pm1: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "Nice fix with `PROCESSED_KEYS = {}` — now what breaks when we scale to 4 API containers behind a load balancer, and how do you fix it?"',
+      rx: /\b(redis|postgres|database|db|shared|distributed|unique|constraint|lock|memory|in-?memory|container|pod|instance)\b/i,
+      rx2: /\b(redis|postgres|database|db|unique|shared|atomic|store)\b/i,
+      model: 'An in-memory Python dict only lives inside one container! Behind a load balancer, retry #2 can hit a different container and double-charge again. Fix: store Idempotency-Key in a shared store (Postgres UNIQUE constraint or Redis SET NX) with atomic locking.'
+    },
+    pm2: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "If indexes make reads 1,000× faster, why not index every column — and how do you add an index on a busy live table without blocking writes?"',
+      rx: /\b(write|insert|update|delete|overhead|disk|storage|slow|maintain)\b/i,
+      rx2: /\b(concurrently|lock|downtime|online|block)\b/i,
+      model: 'Every index must be updated on every INSERT/UPDATE/DELETE (slowing writes and using disk/RAM). In Postgres, run `CREATE INDEX CONCURRENTLY` so production writes aren\'t locked during the build.'
+    },
+    pm3: {
+      q: '⚡ SURPRISE INTERVIEWER CURVEBALL: "A user\'s laptop is stolen before their JWT expires. Why can\'t stateless JWT alone revoke access immediately, and how do production teams handle it?"',
+      rx: /\b(stateless|self-?contained|signature|valid|expir|server|doesn'?t\s+check)\b/i,
+      rx2: /\b(short|ttl|redis|denylist|blacklist|revok|refresh|session|jti)\b/i,
+      model: 'Stateless JWTs remain cryptographically valid until `exp`. Production teams pair short-lived access tokens (5–15 min) with revocable refresh tokens and/or a Redis `jti` denylist for immediate logout/compromise revocation.'
+    }
+  };
+  let pmCurveDrafts = {}, pmCurveFb = {};
   let dsaPos = 0, dsaDrafts = {}, dsaFb = {}, dsaShowPat = true, dsaShowBigOKey = false, dsaBigOAns = {};
+  let dsaColdMode = false, dsaOrder = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dsaSpotPick = {};
+  const DSA_PATTERN_NAMES = ['HashMap / Set', 'Sliding Window', 'Stack', 'Binary Search', 'Sort + Intervals', 'BFS Graph', 'Two Pointers', 'Tree DFS Recursion', 'Heap / Top-K', '1D Dynamic Programming'];
 
   // Browser-native Spoken Walkthrough Voice-to-Text (Web Speech API — 0 external API keys)
   let activeRecog = null, speakTimerId = null, speakSecs = 60, speakTargetId = '';
@@ -8166,16 +8636,25 @@ function getCtx(ctx) {
 
     if (drMode === 'dsa') {
       dsaPos = ((dsaPos % DSA_PROBLEMS.length) + DSA_PROBLEMS.length) % DSA_PROBLEMS.length;
-      const p = DSA_PROBLEMS[dsaPos];
+      const cold = dsaColdMode || S.blindMode;
+      const realIdx = cold ? dsaOrder[dsaPos] : dsaPos;
+      const p = DSA_PROBLEMS[realIdx];
       if (dsaDrafts[p.id] === undefined) dsaDrafts[p.id] = p.starter;
       const fb = dsaFb[p.id];
       const liveReady = !!(LIVE.active && LIVE.enabled);
-      const patOpen = !S.blindMode && dsaShowPat;
+      const patOpen = !cold && dsaShowPat;
       const boPick = dsaBigOAns[p.id];
       const boOk = boPick === p.bigO.ans;
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge purple">${esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
-        + `<b style="display:block;margin-bottom:4px">${esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
-        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>Pattern Blueprint · ${esc(p.pattern)}</span><button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button><button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
+      const expectedPat = DSA_PATTERN_NAMES[realIdx];
+      const spotPicked = dsaSpotPick[p.id];
+      const spotOk = spotPicked === expectedPat;
+      const coldPickerHtml = cold
+        ? `<div class="chat-msg" style="margin-bottom:8px;border-color:${spotOk ? '#166534' : '#f59e0b'}"><div class="small" style="color:#fde68a;font-weight:700;margin-bottom:5px">🎲 STEP 0 · SPOT THE PATTERN COLD (BEFORE CODING!)</div><div class="row" style="gap:5px">${DSA_PATTERN_NAMES.map(nm => `<button type="button" class="btn sm ${spotPicked === nm ? (nm === expectedPat ? 'good' : 'bad') : ''}" data-dsaspot="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>${spotPicked ? `<div class="fb ${spotOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${spotOk ? `✓ Spot-on! This is a ${esc(expectedPat)} problem (${esc(p.pattern)}). Now code it from scratch!` : `✗ Re-read the constraints carefully (sorted? contiguous window? nested pairs? cycles? top-K?) — try another pattern!`}</div>` : ''}</div>`
+        : '';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+        + `<b style="display:block;margin-bottom:4px">${cold ? `Interview Problem #${dsaPos + 1}: ${esc(p.title.replace(/^\d+\.\s*/, ''))}` : esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
+        + coldPickerHtml
+        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>${cold ? 'Interview Reference (Blueprint Locked in Cold Mode)' : `Pattern Blueprint · ${esc(p.pattern)}`}</span>${cold ? '' : `<button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button>`}<button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
         + (dsaShowBigOKey ? `<div class="pattern-keys" style="max-height:175px;margin-bottom:${patOpen ? '8px' : '0'}">${BIGO_VISUAL_KEY.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div>` : '')
         + (patOpen ? `<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel pattern (mirror structure below ↓):</div><pre class="pattern-code">${highlight(p.example)}</pre></div><div><div class="small muted" style="margin-bottom:3px">Key lines &amp; Big-O:</div><div class="pattern-keys">${p.keys.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div></div></div>` : '')
         + `</div>`
@@ -8184,9 +8663,26 @@ function getCtx(ctx) {
         + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`
         + `<div class="chat-msg" style="margin-top:8px;border-color:${boOk ? '#166534' : '#334866'}"><div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:5px">📊 BIG-O INTERVIEW DEFENSE (PLAIN ENGLISH — SPOT IT BY CODE SHAPE)</div><div style="font-size:12.5px;margin-bottom:6px">${esc(p.bigO.q)}</div><div class="def-opts">${p.bigO.opts.map((o, i) => `<button type="button" class="btn sm" data-dsabo="${i}" aria-pressed="${boPick === i}">${esc(o)}</button>`).join('')}</div>${boPick !== undefined ? `<div class="fb ${boOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${boOk ? '✓ Nailed it! ' : '✗ Look at the loop/data-structure shape: '}${esc(p.bigO.explain)}</div>` : ''}</div>`;
       $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 140));
+      $('dsaColdBtn').onclick = () => {
+        dsaColdMode = !dsaColdMode;
+        if (dsaColdMode) {
+          dsaOrder = DSA_PROBLEMS.map((_, idx) => idx).sort(() => Math.random() - 0.5);
+          dsaPos = 0;
+          dsaSpotPick = {};
+          showToast('🎲 Cold Interview Mode ON — patterns hidden & problems shuffled!');
+        }
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dsaspot]').forEach(b => {
+        b.onclick = () => {
+          dsaSpotPick[p.id] = b.dataset.dsaspot;
+          playChime(b.dataset.dsaspot === expectedPat ? 'good' : 'bad');
+          renderDrills();
+        };
+      });
       $('dsaPrev').onclick = () => { dsaPos--; renderDrills(); };
       $('dsaNext').onclick = () => { dsaPos++; renderDrills(); };
-      $('dsaPatBtn').onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
+      const patBtn = $('dsaPatBtn'); if (patBtn) patBtn.onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
       $('dsaBigOKeyBtn').onclick = () => { dsaShowBigOKey = !dsaShowBigOKey; renderDrills(); };
       $('dsaRstBtn').onclick = () => { dsaDrafts[p.id] = p.starter; delete dsaFb[p.id]; renderDrills(); };
       $('drBody').querySelectorAll('[data-dsabo]').forEach(b => {
@@ -8309,7 +8805,11 @@ function getCtx(ctx) {
       const txt = pmDrafts[pm.id] || '';
       const fb = pmFb[pm.id];
       const hits = pm.checks.map(c => ({ lbl: c.lbl, met: c.rx.test(txt) }));
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="small muted" style="margin:0">${esc(pm.prompt)}</p><div class="row"><button type="button" class="btn sm" id="pmVoiceBtn">🎙️ Speak Your Answer (60s)</button><span class="small muted" id="pmVoiceSt"></span></div></div><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Type or click 🎙️ Speak Your Answer to explain out loud: Evidence, Root cause, Fix, Prevention/test..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
+      const cb = PM_CURVEBALLS[pm.id], cbFb = pmCurveFb[pm.id];
+      const curveHtml = (fb?.ok || S.postmortemSolved[pm.id]) && cb
+        ? `<div class="chat-msg" style="margin-top:10px;border-color:#f59e0b"><div class="row" style="justify-content:space-between;margin-bottom:5px"><span class="small" style="color:#fde68a;font-weight:700">${esc(cb.q)}</span><div class="row"><button type="button" class="btn sm" id="pmCurveVoiceBtn">🎙️ Speak Follow-Up</button><span class="small muted" id="pmCurveVoiceSt"></span></div></div><textarea id="pmCurveTa" class="handoff" style="min-height:66px" placeholder="Answer the interviewer's follow-up curveball out loud or typed (35+ chars)..."></textarea><div class="row" style="margin-top:6px"><button type="button" class="btn primary sm" id="pmCurveChkBtn">Check Follow-Up</button></div>${cbFb ? `<div class="fb ${cbFb.ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${esc(cbFb.msg)}</div>` : ''}</div>`
+        : '';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><div class="row" style="justify-content:space-between;margin-bottom:6px"><p class="small muted" style="margin:0">${esc(pm.prompt)}</p><div class="row"><button type="button" class="btn sm" id="pmVoiceBtn">🎙️ Speak Your Answer (60s)</button><span class="small muted" id="pmVoiceSt"></span></div></div><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Type or click 🎙️ Speak Your Answer to explain out loud: Evidence, Root cause, Fix, Prevention/test..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>${curveHtml}`;
       const ta = $('pmTa'); ta.value = txt;
       const syncPmRub = val => {
         pmDrafts[pm.id] = val;
@@ -8318,6 +8818,19 @@ function getCtx(ctx) {
       };
       ta.oninput = () => syncPmRub(ta.value);
       const pmv = $('pmVoiceBtn'); if (pmv) pmv.onclick = () => toggleVoiceDictation('pmTa', syncPmRub, 'pmVoiceSt');
+      const cta = $('pmCurveTa');
+      if (cta) {
+        cta.value = pmCurveDrafts[pm.id] || '';
+        cta.oninput = () => { pmCurveDrafts[pm.id] = cta.value; };
+        const cv = $('pmCurveVoiceBtn'); if (cv) cv.onclick = () => toggleVoiceDictation('pmCurveTa', v => { pmCurveDrafts[pm.id] = v; }, 'pmCurveVoiceSt');
+        $('pmCurveChkBtn').onclick = () => {
+          const v = (pmCurveDrafts[pm.id] || '').trim();
+          const ok = v.length >= 35 && cb.rx.test(v) && cb.rx2.test(v);
+          pmCurveFb[pm.id] = { ok, msg: ok ? `✓ Strong senior-level follow-up! Model answer: ${cb.model}` : `✗ Address both the scaling/production pitfall AND the fix (35+ chars). Hint: ${cb.model}` };
+          playChime(ok ? 'good' : 'bad');
+          renderDrills();
+        };
+      }
       $('pmPrev').onclick = () => { pmPos--; renderDrills(); };
       $('pmNext').onclick = () => { pmPos++; renderDrills(); };
       $('pmGradeBtn').onclick = () => {
@@ -8548,6 +9061,9 @@ function getCtx(ctx) {
     else if (S.mission === 18) { S.vscFile = S.blindMode ? 'README.md' : 'node/checkout_service.js'; }
     else if (S.mission === 19) { S.vscFile = S.blindMode ? 'README.md' : 'src/plan_cache.py'; S.api.activeReq = 'redis'; }
     else if (S.mission === 20) { S.vscFile = S.blindMode ? 'README.md' : 'infra/s3_policy.json'; S.api.activeReq = 'iam'; }
+    else if (S.mission === 21) { S.vscFile = S.blindMode ? 'README.md' : 'web/CartPanel.js'; }
+    else if (S.mission === 22) { S.vscFile = S.blindMode ? 'README.md' : 'node/api_router.js'; }
+    else if (S.mission === 23) { S.vscFile = S.blindMode ? 'README.md' : 'migrations/004_add_phone.sql'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

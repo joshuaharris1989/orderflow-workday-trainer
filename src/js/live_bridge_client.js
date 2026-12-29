@@ -115,8 +115,12 @@
     return await livePost('/api/python', { suite, files, ctx });
   }
 
-  async function runLiveNode(code) {
-    return await livePost('/api/node', { code });
+  async function runLiveNode(code, suite) {
+    return await livePost('/api/node', { code, suite: suite || 'async' });
+  }
+
+  async function runLiveMigration(sql) {
+    return await livePost('/api/migration', { sql });
   }
 
   async function runLiveSql(sql) {

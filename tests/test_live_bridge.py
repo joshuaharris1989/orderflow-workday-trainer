@@ -215,6 +215,22 @@ class TestLiveBridge(unittest.TestCase):
         dp_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "max_job_throughput"}, "files": {"src/solution.py": "def max_job_throughput(jobs):\n    prev2, prev1 = 0, 0\n    for j in jobs:\n        prev2, prev1 = prev1, max(prev1, prev2 + j)\n    return prev1\n"}})
         self.assertTrue(dp_good["ok"], dp_good)
 
+        # 6. Real Node.js React (#122), Express (#123), and Real SQLite3 Migration (#124)
+        rx_bad = self._post("/api/node", {"suite": "react", "code": "export function createCartPanel(R,f){const{useState,useEffect}=R;return function(){const[a,s]=useState([]);useEffect(()=>{f().then(s);});return{items:a,addItem:x=>{a.push(x);s(a);}};};}\n"})
+        self.assertFalse(rx_bad["ok"])
+        rx_good = self._post("/api/node", {"suite": "react", "code": "export function createCartPanel(R,f){const{useState,useEffect}=R;return function(){const[a,s]=useState([]);useEffect(()=>{f().then(s);},[]);return{items:a,addItem:x=>s(p=>[...p,x])};};}\n"})
+        self.assertTrue(rx_good["ok"], rx_good)
+
+        mw_bad = self._post("/api/node", {"suite": "express", "code": "export function requireAuth(q,s,n){if(!q.headers.authorization){s.status(401).json({});}q.user={id:42};n();} export function buildOrdersApp(a,j){a.use(j);a.use(requireAuth);a.post('/api/orders',(q,s)=>s.status(201).json({item:q.body.item,user:q.user.id}));return a;}\n"})
+        self.assertFalse(mw_bad["ok"])
+        mw_good = self._post("/api/node", {"suite": "express", "code": "export function requireAuth(q,s,n){if(!q.headers.authorization){return s.status(401).json({});}q.user={id:42};n();} export function buildOrdersApp(a,j){a.use(j);a.use(requireAuth);a.post('/api/orders',(q,s)=>s.status(201).json({item:q.body.item,user:q.user.id}));return a;}\n"})
+        self.assertTrue(mw_good["ok"], mw_good)
+
+        mg_bad = self._post("/api/migration", {"sql": "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;"})
+        self.assertFalse(mg_bad["ok"])
+        mg_good = self._post("/api/migration", {"sql": "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';"})
+        self.assertTrue(mg_good["ok"], mg_good)
+
 
 if __name__ == "__main__":
     unittest.main()
