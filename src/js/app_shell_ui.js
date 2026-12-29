@@ -82,7 +82,7 @@
     return eligible[0];
   }
 
-  const vizState = { p0: 0, p1: 'copy', p2: 'json', p3: 'busy', p4: 'str', p5: 'join', p6: 'bug', p8: 'maya', p9: 'revert', p10: 'cors', p11: 'env', p12: 'install', p13: 'sqli', p14: 'dup', p15: 'n1', p16: 'seq', p17: 'auth', mode: {} };
+  const vizState = { p0: 0, p1: 'copy', p2: 'json', p3: 'busy', p4: 'str', p5: 'join', p6: 'bug', p8: 'maya', p9: 'revert', p10: 'cors', p11: 'env', p12: 'install', p13: 'sqli', p14: 'dup', p15: 'n1', p16: 'seq', p17: 'auth', p18: 'await', p19: 'stale', p20: 'deny', mode: {} };
 
   function buildVizStrip(mIdx) {
     const box = document.createElement('div');
@@ -105,7 +105,10 @@
       14: 'Idempotency Keys & Safe Replay',
       15: 'N+1 Loop vs Single Set-Based Query',
       16: 'Seq Scan vs B-Tree Index Scan',
-      17: 'Multi-File Flow: JWT + Cursor + Tests'
+      17: 'Multi-File Flow: JWT + Cursor + Tests',
+      18: 'Node.js Promises, await & try/catch',
+      19: 'Redis Cache-Aside, TTL & Invalidation',
+      20: 'Cloud IAM Explicit Deny vs Least Privilege'
     };
     const render = () => {
       const mode = vizState.mode[mIdx] || 'closed'; // 'closed' | 'syntax' | 'viz'
@@ -195,10 +198,22 @@
         const idx = vizState.p16 === 'idx';
         flow = `<button type="button" class="viz-node ${!idx ? 'bad' : ''}" data-vp="seq">Seq Scan (120k rows · 412 ms)</button><button type="button" class="viz-node ${idx ? 'ok' : ''}" data-vp="idx">B-Tree Index Scan (0.42 ms) ✓</button>`;
         cap = idx ? 'CREATE INDEX idx_orders_user_id ON orders (user_id) lets Postgres jump straight to matching rows in O(log N).' : 'Without an index on orders(user_id), Postgres scans all 120,000 rows on every customer history lookup.';
-      } else {
+      } else if (mIdx === 17) {
         const v = vizState.p17;
         flow = `<button type="button" class="viz-node ${v === 'auth' ? 'act' : ''}" data-vp="auth">1. src/auth.py (JWT exp)</button><span class="viz-arrow">→</span><button type="button" class="viz-node ${v === 'repo' ? 'act' : ''}" data-vp="repo">2. src/orders_repo.py (Cursor)</button><span class="viz-arrow">→</span><button type="button" class="viz-node ${v === 'test' ? 'ok' : ''}" data-vp="test">3. tests/test_orders_api.py</button>`;
         cap = v === 'auth' ? 'Enforce exp <= now -> 401 server-side so expired JWTs cannot be replayed.' : v === 'repo' ? 'Filter id > cursor before [:limit] to eliminate OFFSET slowness and duplicate-item drift.' : 'Add regression assertions for both expired tokens (401) and cursor paging, then run pytest -v.';
+      } else if (mIdx === 18) {
+        const ok = vizState.p18 === 'fixed';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="await">No await ❌ -> Promise { pending }</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="fixed">try { await ... } catch -> 200 / 502 ✓</button>`;
+        cap = ok ? 'await unwraps the resolved order object, and try/catch turns rejected promises into clean 502 responses.' : 'Calling an async function without await returns a Promise object (totalCents: undefined) and unhandled rejections crash Node.';
+      } else if (mIdx === 19) {
+        const ok = vizState.p19 === 'del';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="stale">DB=pro, Redis="free" (No DEL ❌)</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="del">setex(TTL) + redis.delete() on write ✓</button>`;
+        cap = ok ? 'Deleting the Redis key on Postgres update forces the next GET to fetch fresh "pro" data and re-cache it with a TTL.' : 'Updating Postgres without invalidating Redis leaves customers stuck seeing stale "free" responses forever.';
+      } else {
+        const ok = vizState.p20 === 'allow';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="deny">Explicit Deny > Allow -> 403 ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="allow">Least-Privilege s3:GetObject -> 200 ✓</button>`;
+        cap = ok ? 'Granting exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* with no conflicting Deny or wildcards passes security review.' : 'Any explicit Deny statement overrides Allow in AWS IAM, and wildcard "*" violates least privilege.';
       }
       box.innerHTML = `${hdr}<div class="viz-flow">${flow}</div><div class="viz-cap">${cap}</div>`;
       box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
@@ -221,9 +236,10 @@
       { title: 'Chapter 1 · Setup & Build From Scratch', range: [0, 3] },
       { title: 'Chapter 2 · Core Debugging (Docker, API, SQL, AI PR)', range: [3, 7] },
       { title: 'Chapter 3 · On-Call, Security, Browser & CI/CD', range: [7, 13] },
-      { title: 'Chapter 4 · Hiring Bar (SQLi, Idempotency, CTE, Index & Multi-File)', range: [13, 18] }
+      { title: 'Chapter 4 · Backend Hiring Bar (SQLi, Idempotency, CTE, Index, Multi-File)', range: [13, 18] },
+      { title: 'Chapter 5 · Modern Systems (Node.js Async, Redis Cache, Cloud IAM)', range: [18, 21] }
     ];
-    sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">4 Chapters</span></div>`
+    sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">5 Chapters</span></div>`
       + chapters.map(ch => `<div class="small muted" style="font-weight:700;letter-spacing:.03em;margin:6px 0 4px">${ch.title}</div><div class="start-grid" style="margin:0 0 8px">${MISSIONS.slice(ch.range[0], ch.range[1]).map(m => `<button type="button" class="start-ticket ${m.id === S.mission ? 'active' : ''} ${S.closed[m.id] ? 'closed' : ''}" data-sm="${m.id}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[m.id] ? '✓' : ''}</span></button>`).join('')}</div>`).join('')
       + `<div class="small muted" style="margin:6px 0">All ${APPS.length} Workstation Apps</div><div class="row">${APPS.map(a => `<button type="button" class="btn sm" data-slaunch="${a.key}">${a.glyph} ${a.label}</button>`).join('')}</div>`;
     sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); switchMission(i, false); if (!S.closed[i]) showTicketIntroCard(i); else openMissionWorkspace(i); }; });
@@ -247,7 +263,7 @@
     const host = $('body-board');
     const doneCount = S.closed.filter(Boolean).length;
     const prio = i => (i === 9 || i === 13) ? 'P1' : (i === 3 || i === 4 || i === 8 || i === 11 || i === 12 || i === 14 || i === 15) ? 'High' : 'Med';
-    const week = i => i < 3 ? 'Ch 1 · Build' : i < 7 ? 'Ch 2 · Debug' : i < 13 ? 'Ch 3 · Prod' : 'Ch 4 · Hiring';
+    const week = i => i < 3 ? 'Ch 1 · Build' : i < 7 ? 'Ch 2 · Debug' : i < 13 ? 'Ch 3 · Prod' : i < 18 ? 'Ch 4 · Hiring' : 'Ch 5 · Cloud';
     const todo = MISSIONS.filter((_, i) => !S.closed[i] && i !== S.mission);
     const inProg = [MISSIONS[S.mission]].filter(m => !S.closed[m.id]);
     const done = MISSIONS.filter((_, i) => S.closed[i]);
@@ -260,7 +276,7 @@
       return `<button type="button" class="kb-card ${isDone ? 'done' : isAct ? 'active' : ''}" data-kbsel="${i}"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:700;color:#93c5fd">${m.code}</span><div class="row" style="gap:4px"><span class="badge ${pr === 'P1' ? 'bad' : pr === 'High' ? 'warn' : ''}" style="font-size:10px;padding:1px 5px">${pr}</span><span class="badge" style="font-size:10px;padding:1px 5px">${week(i)}</span></div></div><div style="font-weight:600;font-size:12.5px">${esc(m.title)}</div><div class="small muted">${esc(m.requester.name)}${isDone ? (S.blindSolves[i] ? ' · ⚡ Blind' : ft ? ' · ★ Gold' : ' · ✓ Done') : isAct ? ' · Active' : ''}</div></button>`;
     };
 
-    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">Ch 1 Build (#101–#103) · Ch 2 Debug (#104–#107) · Ch 3 Prod (#108–#113) · Ch 4 Hiring (#114–#118)</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
+    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">5 Chapters (#101–#121) · ~25–30 min each</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
 
     host.querySelectorAll('[data-kbsel]').forEach(b => { b.onclick = () => { S.boardSel = Number(b.dataset.kbsel); renderSprintBoard(); }; });
     host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); if (!S.closed[selM.id]) showTicketIntroCard(selM.id); else openMissionWorkspace(selM.id); };

@@ -775,7 +775,7 @@
         ],
         cta: 'Open #118 in VS Code →'
       },
-      unlockMsg: 'All 18/18 OrderFlow tickets are complete! Open Shift Debrief to review your Job-Readiness Score, Blind Solves, Spaced-Recall Streak, and Interview Export.',
+      unlockMsg: 'All Chapter 4 Hiring Bar tickets complete! Next up: Chapter 5 · Modern Systems (#119 Node.js Async/Await, #120 Redis Caching, #121 Cloud IAM & S3).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'File 1 (src/auth.py): Inside verify_jwt_claims(claims, now), check if not claims.get("exp") or claims["exp"] <= now: return 401, {"error": "token expired"}.' },
         { text: 'File 2 (src/orders_repo.py): In list_orders_page(rows, cursor=0, limit=2), return [r for r in rows if r["id"] > cursor][:limit].' },
@@ -785,10 +785,136 @@
         { q: 'Why must JWT expiry (exp) be checked on the backend server even if the frontend logs users out automatically?', options: ['Attackers can replay a stolen token directly via curl/Postman — never trust client-side timers for security boundaries.', 'Browsers cannot read timestamps.', 'Checking exp makes JSON smaller.'], answer: 0, wrong: ['', 'Clients can read timestamps, but any attacker can bypass the browser and replay old tokens directly.', 'Security enforcement belongs on the server, not payload size.'], explain: 'Every security boundary (authentication, expiry, authorization) must be enforced server-side.' },
         { q: 'What breaks when a fast-moving orders feed uses LIMIT 20 OFFSET 20 instead of cursor pagination?', options: ['New orders inserted at the top shift row positions, causing page 2 to repeat items from page 1, and large offsets scan thousands of discarded rows.', 'OFFSET deletes rows after reading them.', 'OFFSET only works on strings.'], answer: 0, wrong: ['', 'OFFSET is read-only; the issue is row drift and O(offset) scan cost.', 'OFFSET works on any ordered query, but degrades and drifts on live feeds.'], explain: 'Keyset/cursor pagination avoids both O(offset) slowness and duplicate-item drift.' }
       ]
+    },
+    {
+      id: 18, code: '#119', short: 'Node Async', title: 'Node.js Async/Await & Unhandled Rejections',
+      requester: { name: 'Dev', role: 'Full-Stack Lead', avatar: 'D', color: '#16a34a' },
+      desc: 'Our Node.js checkout worker returns totalCents: undefined on valid orders and crashes the process on upstream timeouts. Fix the missing await and unhandled Promise rejection in node/checkout_service.js, then run node --test in Terminal.',
+      pair: ['vscode', 'chat'],
+      concept: {
+        title: 'Node.js Promises, await, try/catch & npm ci',
+        analogy: 'Calling an async function without await hands you a restaurant buzzer (Promise { <pending> }) instead of the food. Reading buzzer.totalCents gives undefined — and if the kitchen throws an error with no try/catch, the whole Node process crashes.',
+        lead: 'Click each Node.js pattern to see what happens at runtime:',
+        tokens: [
+          ['await fetchOrderAsync(id)', 'Pauses inside the async function until the Promise resolves to the actual order object.'],
+          ['try { ... } catch (err)', 'Catches rejected Promises and returns a clean 502 error object instead of crashing Node.'],
+          ['npm ci vs npm install', 'npm ci installs exact locked versions from package-lock.json cleanly in CI/prod builds.']
+        ],
+        example: `// Parallel example (billing worker — NOT checkout!)\nexport async function getInvoiceTotal(id, fetchInvoiceAsync) {\n  try {\n    const inv = await fetchInvoiceAsync(id);\n    return { ok: true, status: 200, id, cents: inv.cents };\n  } catch (err) {\n    return { ok: false, status: 502, error: err.message };\n  }\n}`,
+        warmup: {
+          q: 'const data = fetchUserAsync(42); console.log(data.email); prints undefined. Why?',
+          options: [
+            'Missing await — data is a pending Promise object, not the resolved user.',
+            'JavaScript does not support .email properties.'
+          ],
+          answer: 0,
+          explain: 'Without await, async functions immediately return a Promise wrapper, not the resolved value.'
+        },
+        glossary: [
+          ['Promise / await', 'Represents an async result; await unwraps the resolved value inside an async function.'],
+          ['UnhandledPromiseRejection', 'Occurs when an awaited/unhandled Promise rejects without a try/catch or .catch(), crashing Node.js.'],
+          ['npm ci', 'Clean Install — deletes node_modules and installs exact versions from package-lock.json.']
+        ],
+        cta: 'Fix #119 in VS Code (Node.js) →'
+      },
+      unlockMsg: 'Node.js async worker passing! Next up: #120 (Redis Caching & Stale Cache Invalidation).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open node/checkout_service.js in VS Code. Notice fetchOrderAsync(orderId) is missing await.' },
+        { text: 'Wrap const order = await fetchOrderAsync(orderId); in try { ... } catch (err) { return { ok: false, status: 502, error: err.message }; }.' },
+        { text: 'Click ▶ Run node --test (or type node --test in the bottom terminal) to verify both resolving and rejecting Promise tests pass.' }
+      ],
+      defense: [
+        { q: 'Why do production CI pipelines run `npm ci` instead of `npm install`?', options: ['npm ci installs exact versions strictly from package-lock.json and fails fast if package.json drifted, guaranteeing reproducible builds.', 'npm ci skips installing dependencies.', 'npm install only works on macOS.'], answer: 0, wrong: ['', 'npm ci installs all locked dependencies cleanly.', 'npm install works on all OSes, but can mutate package-lock.json and cause drift.'], explain: 'Reproducible builds depend on lockfiles (`npm ci`) rather than floating ranges.' },
+        { q: 'What happens in Node.js if an async handler calls an API without try/catch and the Promise rejects?', options: ['It triggers an UnhandledPromiseRejection that can crash the worker or hang the HTTP request instead of returning a clean 502.', 'Node automatically retries 5 times and returns 200 OK.', 'Promises cannot reject inside async functions.'], answer: 0, wrong: ['', 'Node does not auto-retry failed promises; unhandled rejections terminate modern Node processes.', 'Any thrown error or network failure rejects the Promise.'], explain: 'Always handle async errors at service boundaries and return explicit 5xx/fallback responses.' }
+      ]
+    },
+    {
+      id: 19, code: '#120', short: 'Redis Cache', title: 'Redis Cache-Aside & Stale Cache Invalidation',
+      requester: { name: 'Maya', role: 'Support Lead', avatar: 'M', color: '#ec4899' },
+      desc: `Customers upgrade to Pro in Postgres, yet GET /users/${V.user.id}/plan keeps returning "free" (X-Cache: HIT) indefinitely! Inspect src/plan_cache.py in VS Code: add a TTL on cache writes and invalidate the Redis key on upgrade, then verify in Postman.`,
+      pair: ['postman', 'vscode'],
+      concept: {
+        title: 'Redis Cache-Aside, TTLs & Write Invalidation',
+        analogy: 'Redis is a sticky note on your monitor so you don\'t walk to the filing cabinet (Postgres) every second. If someone updates the folder in the cabinet but forgets to rip off the sticky note (redis.delete), you keep reading the stale answer forever.',
+        lead: 'Click each cache step to see the stale-read bug vs. the fix:',
+        tokens: [
+          ['redis.setex(key, 300, val)', 'Caches a value WITH a 300-second TTL so stale data can never live forever.'],
+          ['redis.delete(f"plan:{id}")', 'Immediately evicts the old Redis key right after updating Postgres so the next GET reads fresh data.'],
+          ['X-Cache: HIT vs MISS', 'HIT = served from RAM (~1 ms); MISS = fetched from Postgres and cached for next callers.']
+        ],
+        example: `# Parallel example (feature flags — NOT user plans!)\ndef get_flag(db, redis, org_id):\n    key = f"flag:{org_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    val = db.get_flag(org_id)\n    redis.setex(key, 300, val)\n    return val, "MISS"\n\ndef set_flag(db, redis, org_id, val):\n    db.update_flag(org_id, val)\n    redis.delete(f"flag:{org_id}")`,
+        warmup: {
+          q: 'A user upgrades to Pro in Postgres, but the app still shows Free until Redis restarts. Root cause?',
+          options: [
+            'The write endpoint updated Postgres without invalidating (deleting) the cached Redis key, and the key had no TTL.',
+            'Postgres cannot store the word "pro".'
+          ],
+          answer: 0,
+          explain: 'Cache-aside requires evicting (or updating) the cache key on writes plus bounding keys with a TTL.'
+        },
+        glossary: [
+          ['Cache-Aside (Lazy Loading)', 'App checks Redis first; on MISS it queries DB, writes to Redis with a TTL, and returns.'],
+          ['TTL (Time-To-Live)', 'Expiration timer in seconds (setex / ex=300) preventing unbounded memory growth and permanent stale reads.'],
+          ['Cache Invalidation', 'Deleting stale cache keys (redis.delete) whenever the underlying database row changes.']
+        ],
+        cta: 'Debug #120 in Postman & VS Code →'
+      },
+      unlockMsg: 'Stale Redis cache eliminated! Final ticket: #121 (Cloud IAM & S3 403 AccessDenied).',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'In Postman (left), click GET /users/plan -> Upgrade to Pro -> GET /users/plan again to reproduce the stale "free" (X-Cache: HIT) bug.' },
+        { text: 'In VS Code (src/plan_cache.py): change redis.set(key, plan) to redis.setex(key, 300, plan) (or ex=300).' },
+        { text: 'In upgrade_user_plan, add redis.delete(f"plan:{user_id}") right after db.update_plan(...), then re-test Upgrade + GET in Postman.' }
+      ],
+      defense: [
+        { q: 'Why do production teams BOTH invalidate the Redis key on write AND attach a TTL (e.g. 300s)?', options: ['Invalidation makes updates visible immediately; TTL acts as a safety net against missed writes and prevents Redis memory exhaustion.', 'TTL makes Redis slower than disk.', 'You can never delete keys in Redis.'], answer: 0, wrong: ['', 'TTL metadata is negligible and protects memory.', 'redis.delete(key) deletes keys in O(1) time.'], explain: 'Write invalidation gives instant freshness; TTL guarantees bounded staleness and memory safety.' },
+        { q: 'When a support ticket says "my account upgrade didn\'t take effect even though billing succeeded," what should you check?', options: ['Verify the DB row AND check for stale Redis/CDN caches or stale JWT claims before asking engineering to re-bill.', 'Immediately charge the customer a second time.', 'Tell the customer to reinstall Windows.'], answer: 0, wrong: ['', 'Never double-bill when DB/cache staleness explains the symptom.', 'Server-side Redis/JWT staleness is unaffected by client OS reinstalls.'], explain: 'Distinguishing stale cache/token state from failed writes is a top Support & Backend skill.' }
+      ]
+    },
+    {
+      id: 20, code: '#121', short: 'Cloud IAM', title: 'Cloud IAM Policy & S3 403 AccessDenied',
+      requester: { name: 'Leo', role: 'Ops / Cloud Eng', avatar: 'L', color: '#0ea5e9' },
+      desc: 'Invoice PDF downloads return AWS 403 AccessDenied! Inspect infra/s3_policy.json in VS Code: fix the conflicting IAM rule and grant least-privilege s3:GetObject ONLY on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *), then verify in Postman.',
+      pair: ['postman', 'vscode'],
+      concept: {
+        title: 'Cloud IAM Evaluation: Explicit Deny vs Least-Privilege Allow',
+        analogy: 'Cloud IAM works like a building badge scanner: by default every door is locked (Implicit Deny). One explicit "DENY" rule overrides 100 "ALLOW" rules — and handing out a master key ("*") fails security review.',
+        lead: 'Click each AWS IAM field to see how cloud permissions evaluate:',
+        tokens: [
+          ['Effect: Deny > Allow', 'Any matching explicit Deny ALWAYS wins over any Allow statement in AWS/GCP IAM.'],
+          ['Action: "s3:GetObject"', 'Exact read permission for downloading files (s3:ListBucket only lists filenames!).'],
+          ['Least-Privilege Resource', 'Scope to "arn:aws:s3:::orderflow-invoices/receipts/*", never "*".']
+        ],
+        example: `// Parallel example (exports bucket — NOT orderflow-invoices!)\n{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "ReadExportsOnly",\n      "Effect": "Allow",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::acme-reports/monthly/*"\n    }\n  ]\n}`,
+        warmup: {
+          q: 'An IAM role has Statement 1: Allow s3:GetObject and Statement 2: Deny s3:GetObject on the same bucket. Result?',
+          options: [
+            '403 AccessDenied — an explicit Deny always overrides Allow in IAM.',
+            '200 OK — Allow overrides Deny.'
+          ],
+          answer: 0,
+          explain: 'AWS IAM evaluation order: Explicit Deny -> Explicit Allow -> Default Implicit Deny.'
+        },
+        glossary: [
+          ['Explicit Deny', 'An IAM Deny statement matching the request; overrides every Allow rule unconditionally.'],
+          ['Principle of Least Privilege', 'Grant only the exact Action and Resource prefix required — never Action:"*" or Resource:"*".'],
+          ['Presigned URL / IAM Role', 'Short-lived credential mechanism avoiding hardcoded AWS_SECRET_ACCESS_KEY strings in code.']
+        ],
+        cta: 'Fix #121 in Postman & VS Code →'
+      },
+      unlockMsg: 'All 21/21 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Walkthrough Sheet and run the 15m Mock Technical Screen.',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'Click Send in Postman (left) to reproduce the AWS S3 403 AccessDenied error on GET /invoices/inv-402.pdf.' },
+        { text: 'Open infra/s3_policy.json in VS Code: remove the LegacyTempDeny statement (Explicit Deny always wins!).' },
+        { text: 'Change Action in AllowInvoicesRead from "s3:ListBucket" to "s3:GetObject" (keeping Resource scoped to "arn:aws:s3:::orderflow-invoices/receipts/*" — no "*") and re-test in Postman.' }
+      ],
+      defense: [
+        { q: 'Why did the S3 download fail with 403 AccessDenied even after adding s3:GetObject to the Allow statement if the Deny statement stayed?', options: ['In AWS IAM, an explicit Deny always overrides every Allow statement.', 'JSON files only read the second statement.', 'S3 does not support HTTPS downloads.'], answer: 0, wrong: ['', 'IAM evaluates ALL applicable statements; explicit Deny always wins.', 'S3 serves downloads over HTTPS via presigned URLs or IAM roles.'], explain: 'Always check for explicit Denies (including SCPs and bucket policies) when debugging 403 AccessDenied.' },
+        { q: 'Why did the security audit reject "Action": "s3:*" and "Resource": "*" even though it made downloads work?', options: ['Wildcard permissions violate least privilege — a compromised app could delete or exfiltrate every bucket in the account.', 'AWS rejects JSON containing asterisks.', 'Wildcards slow down S3 download speeds.'], answer: 0, wrong: ['', 'AWS syntax permits wildcards, which is why human/CI least-privilege review is critical.', 'Least privilege is about blast radius, not throughput.'], explain: 'Scope IAM policies to exact actions (s3:GetObject) and bucket prefixes.' }
+      ]
     }
   ];
 
-  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile'];
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam'];
   MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
 
   // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
@@ -802,7 +928,10 @@
     { m: 8, tag: 'Authz 403', q: 'Cold Recall (#109): Logged-in user Maya requests Leo\'s private order. Which 3-digit HTTP status code must the server return?', check: s => /^403\b/.test(s.trim()), ans: '403' },
     { m: 9, tag: 'Prod Revert', q: 'Cold Recall (#110): Safe Git command to undo bad commit c92a1e already pushed to shared main?', check: s => /^git\s+revert\s+c92a1e$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'git revert c92a1e' },
     { m: 13, tag: 'SQLi Fix', q: 'Cold Recall (#114): What placeholder prevents SQL injection in Python psycopg2 cursor.execute("... WHERE email = ?", (email,))?', check: s => /^(?:%s|\?|\$1)$/.test(s.trim()), ans: '%s (or ? in sqlite3)' },
-    { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' }
+    { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' },
+    { m: 18, tag: 'Node CI', q: 'Cold Recall (#119): Which npm command installs exact locked dependencies from package-lock.json in CI?', check: s => /^npm\s+ci$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'npm ci' },
+    { m: 19, tag: 'Redis Cache', q: 'Cold Recall (#120): What Redis operation removes a stale cache key right after a Postgres UPDATE?', check: s => /^(?:redis\.)?(?:del|delete)\b/i.test(s.trim()), ans: 'redis.delete(key) / DEL' },
+    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' }
   ];
 
   const CLARIFY = {
@@ -839,7 +968,8 @@
     { id: 'sqli', title: '7. SQLi, Idempotency & 429', tags: 'sqli injection parameterized idempotency double charge 429 retry-after support', body: '<h4>AppSec &amp; API Reliability</h4><ul><li><b>SQL Injection:</b> Never interpolate user input into SQL strings; always use parameterized queries (<code>%s</code> or <code>?</code>).</li><li><b>Idempotency:</b> Require an <code>Idempotency-Key</code> on payment/write endpoints so network retries replay the first receipt instead of charging twice.</li><li><b>429 Rate Limits:</b> Honor <code>Retry-After</code> with exponential backoff; never retry in tight loops.</li></ul>' },
     { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' },
     { id: 'trace', title: '9. Reading Python Tracebacks', tags: 'traceback stack trace exception bottom up error line keyerror typeerror', body: '<h4>How to Read Any Python Traceback (Bottom-Up!)</h4><ul><li><b>1. Read the VERY LAST line first:</b> That names the actual exception type and message (e.g. <code>ValidationError: customer.id must be an integer</code> or <code>KeyError: \'SERVICE_TOKEN\'</code>).</li><li><b>2. Walk UP to your own file:</b> Skip framework frames and find the first <code>File "src/...", line X, in ...</code> line belonging to your repo.</li><li><b>3. Inspect that exact line &amp; its inputs:</b> Check types (<code>int</code> vs <code>str</code>), <code>None</code> values, and missing dict keys before editing.</li></ul>' },
-    { id: 'realpc', title: '10. Real-PC Companion Lab', tags: 'real local practice powershell git python pytest sqlite docker bridge real-lab', body: '<h4>Runnable Local Companion Lab (<code>real-lab/</code>)</h4><p class="small muted">This repo includes a real, zero-secret local Python + SQLite + Docker + Git companion lab in <code>real-lab/</code> so you can practice on real runtimes with automated grading:</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># Inside your local orderflow-workday-trainer checkout:\ncd real-lab\npython verify_local.py          # Runs real Python, SQLite, JWT &amp; pagination tests\n\n# Real Git branch, commit &amp; safe revert drill (in a throwaway folder):\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit</pre>' }
+    { id: 'realpc', title: '10. Real-PC Companion Lab', tags: 'real local practice powershell git python pytest sqlite docker bridge real-lab', body: '<h4>Runnable Local Companion Lab (<code>real-lab/</code>)</h4><p class="small muted">This repo includes a real, zero-secret local Python + SQLite + Docker + Git companion lab in <code>real-lab/</code> so you can practice on real runtimes with automated grading:</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># Inside your local orderflow-workday-trainer checkout:\ncd real-lab\npython verify_local.py          # Runs real Python, SQLite, JWT &amp; pagination tests\n\n# Real Git branch, commit &amp; safe revert drill (in a throwaway folder):\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit</pre>' },
+    { id: 'modern', title: '11. Node.js, Redis & Cloud IAM', tags: 'node npm ci async await promise redis cache ttl invalidation aws iam s3 deny least privilege', body: '<h4>Modern Cloud &amp; Full-Stack Patterns</h4><ul><li><b>Node.js Async:</b> Always <code>await</code> Promises inside <code>async</code> functions and wrap external calls in <code>try/catch</code> so rejections return clean <code>502</code> errors instead of crashing workers. Use <code>npm ci</code> in CI builds for lockfile reproducibility.</li><li><b>Redis Caching:</b> Always set a TTL (<code>redis.setex(key, 300, val)</code>) AND delete stale keys (<code>redis.delete(key)</code>) right after database writes.</li><li><b>Cloud IAM:</b> Explicit <code>Deny</code> always overrides <code>Allow</code>. Follow least privilege (exact <code>s3:GetObject</code> + bucket prefix, never <code>*</code>).</li></ul>' }
   ];
 
   const DRILLS = [

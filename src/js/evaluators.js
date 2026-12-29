@@ -1530,6 +1530,88 @@ import { getShiftVariant } from './variants.js';
     return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, results };
   }
 
+  // Behavioral Async/Await Evaluator (#119 Node.js) — runs real JS Promises!
+  export async function evalNodeAsync(src) {
+    const clean = (src || '').replace(/\r/g, '').replace(/^\s*export\s+/gm, '');
+    if (!/async\s+function\s+getReceiptSummary\b/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_async_signature', pass: false, detail: 'Keep async function getReceiptSummary(orderId, fetchOrderAsync)' }] };
+    }
+    try {
+      const factory = new Function(`${clean}\nreturn getReceiptSummary;`);
+      const fn = factory();
+      const rOk = await fn('O-901', async id => ({ id, totalCents: 14900 }));
+      const passOk = !!rOk && rOk.ok === true && rOk.status === 200 && rOk.totalCents === 14900;
+      let passErr = false, errDetail = 'Unhandled rejection — wrap await fetchOrderAsync(orderId) in try/catch and return { ok: false, status: 502 }';
+      try {
+        const rErr = await fn('O-902', () => { const p = Promise.reject(new Error('upstream timeout')); p.catch(() => {}); return p; });
+        if (rErr && rErr.ok === false && (rErr.status === 502 || rErr.status === 503 || rErr.status === 500)) {
+          passErr = true;
+          errDetail = `Rejected promise caught cleanly -> status ${rErr.status}`;
+        } else {
+          errDetail = `Expected { ok: false, status: 502 } on rejection, got ${JSON.stringify(rErr)}`;
+        }
+      } catch (e) {
+        errDetail = `UnhandledPromiseRejection: ${e.message}`;
+      }
+      const results = [
+        { name: 'test_awaited_order_total', pass: passOk, detail: passOk ? 'Awaited async order -> totalCents: 14900 (no Promise object leak)' : `FAIL: got ${JSON.stringify(rOk)} (did you forget await?)` },
+        { name: 'test_caught_rejection_502', pass: passErr, detail: errDetail }
+      ];
+      return { ok: passOk && passErr, results };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'SyntaxError: ' + e.message }] };
+    }
+  }
+
+  // Behavioral Redis Cache-Aside & Invalidation Evaluator (#120)
+  export function evalRedisCache(src) {
+    const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
+    const hasGetFn = /def\s+get_user_plan\s*\(/.test(clean);
+    const hasUpgFn = /def\s+upgrade_user_plan\s*\(/.test(clean);
+    if (!hasGetFn || !hasUpgFn) return { ok: false, hasTtl: false, invalidates: false, reason: 'Keep both get_user_plan and upgrade_user_plan functions.' };
+    const getBody = (clean.match(/def\s+get_user_plan[\s\S]*?(?=def\s+upgrade_user_plan|$)/) || [''])[0];
+    const upgBody = (clean.match(/def\s+upgrade_user_plan[\s\S]*$/) || [''])[0];
+    const hasTtl = /\bredis\.setex\s*\(\s*[^,]+,\s*[1-9]\d*\s*,/.test(getBody)
+      || /\bredis\.set\s*\([^)]*\bex\s*=\s*[1-9]\d*/.test(getBody);
+    const updatesDb = /\bdb\.update_plan\s*\(/.test(upgBody);
+    const invalidates = /\bredis\.delete\s*\(\s*(?:f["']plan:\{user_id\}["']|["']plan:["']\s*\+\s*str\s*\(\s*user_id\s*\)|key)\s*\)/.test(upgBody)
+      || /\bredis\.setex\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*[1-9]\d*\s*,\s*new_plan\s*\)/.test(upgBody)
+      || /\bredis\.set\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*new_plan\s*,\s*ex\s*=\s*[1-9]\d*\s*\)/.test(upgBody);
+    const reasons = [];
+    if (!hasTtl) reasons.push('Set a TTL in get_user_plan: redis.setex(key, 300, plan) or redis.set(key, plan, ex=300)');
+    if (!updatesDb) reasons.push('Keep db.update_plan(user_id, new_plan) in upgrade_user_plan');
+    if (!invalidates) reasons.push('Invalidate stale cache in upgrade_user_plan: redis.delete(f"plan:{user_id}")');
+    return { ok: hasTtl && updatesDb && invalidates, hasTtl, invalidates, reasons };
+  }
+
+  // Structural + Least-Privilege AWS IAM S3 Policy Evaluator (#121)
+  export function evalCloudIam(src) {
+    let doc;
+    try { doc = JSON.parse(src || ''); } catch (e) { return { ok: false, reasons: ['Invalid JSON: ' + e.message] }; }
+    const stmts = Array.isArray(doc?.Statement) ? doc.Statement : [];
+    if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array.'] };
+    const toArr = v => Array.isArray(v) ? v : (typeof v === 'string' ? [v] : []);
+    const targetRes = 'arn:aws:s3:::orderflow-invoices/receipts/*';
+    const reasons = [];
+    let allowsGet = false, deniesGet = false, overbroad = false;
+    for (const st of stmts) {
+      const eff = String(st?.Effect || '');
+      const acts = toArr(st?.Action).map(a => a.trim());
+      const ress = toArr(st?.Resource).map(r => r.trim());
+      const matchesGet = acts.some(a => a === 's3:GetObject' || a === 's3:*' || a === '*');
+      const matchesRes = ress.some(r => r === targetRes || r === 'arn:aws:s3:::orderflow-invoices/*' || r === '*');
+      if (eff === 'Deny' && matchesGet && matchesRes) deniesGet = true;
+      if (eff === 'Allow') {
+        if (acts.some(a => a === '*' || a === 's3:*') || ress.some(r => r === '*')) overbroad = true;
+        if (acts.includes('s3:GetObject') && ress.includes(targetRes)) allowsGet = true;
+      }
+    }
+    if (deniesGet) reasons.push('Explicit Deny overrides Allow in AWS IAM — remove the Deny statement blocking s3:GetObject.');
+    if (overbroad) reasons.push('Least-privilege violation: avoid wildcard Action ("*" / "s3:*") or Resource ("*").');
+    if (!allowsGet) reasons.push(`Allow "s3:GetObject" specifically on Resource "${targetRes}".`);
+    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
+  }
+
   export function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];

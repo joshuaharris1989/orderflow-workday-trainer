@@ -113,7 +113,11 @@
     'tests/test_authz.py': `def test_cross_user_forbidden():\n    status, _ = get_order({"Authorization": "Bearer ${V.user.token}"}, ${V.authz.orderId})\n    assert status == 403\n`,
     'src/user_search.py': `def search_user_by_email(cursor, email):\n    query = f"SELECT id, email FROM users WHERE email = '{email}'"\n    return cursor.execute(query)\n`,
     'src/payments.py': `PROCESSED_KEYS = {}\n\ndef charge_order(headers, body):\n    key = headers.get("Idempotency-Key", "").strip()\n    if not key:\n        return 400, {"error": "Idempotency-Key header required"}\n    receipt = {"ok": True, "charge_id": "chg-" + key[:6], "amount_cents": body.get("amount_cents", ${V.pay.amount})}\n    return 200, receipt\n`,
-    'src/order_report.py': `def latest_order_per_user(db):\n    users = db.query("SELECT id, email FROM users")\n    for u in users:\n        u["latest"] = db.query("SELECT * FROM orders WHERE user_id = %s ORDER BY order_id DESC LIMIT 1", (u["id"],))\n    return users\n`
+    'src/order_report.py': `def latest_order_per_user(db):\n    users = db.query("SELECT id, email FROM users")\n    for u in users:\n        u["latest"] = db.query("SELECT * FROM orders WHERE user_id = %s ORDER BY order_id DESC LIMIT 1", (u["id"],))\n    return users\n`,
+    'node/package.json': `{\n  "name": "orderflow-checkout-worker",\n  "version": "1.0.0",\n  "type": "module",\n  "scripts": {\n    "test": "node --test"\n  }\n}\n`,
+    'node/checkout_service.js': `export async function getReceiptSummary(orderId, fetchOrderAsync) {\n  const order = fetchOrderAsync(orderId);\n  return { ok: true, status: 200, orderId, totalCents: order.totalCents };\n}\n`,
+    'src/plan_cache.py': `def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    plan = db.get_plan(user_id)\n    redis.set(key, plan)\n    return plan, "MISS"\n\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    return {"ok": True, "plan": new_plan}\n`,
+    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`
   };
 
   const DEFAULT_DRAFTS = {
@@ -147,6 +151,9 @@
     indexSql: `EXPLAIN ANALYZE SELECT order_id, user_id, status\nFROM orders\nWHERE user_id = ${V.user.id};`,
     mfAuth: REPO_FILES['src/auth.py'],
     mfRepo: REPO_FILES['src/orders_repo.py'],
-    mfTests: REPO_FILES['tests/test_orders_api.py']
+    mfTests: REPO_FILES['tests/test_orders_api.py'],
+    nodeAsync: REPO_FILES['node/checkout_service.js'],
+    redisCache: REPO_FILES['src/plan_cache.py'],
+    cloudIam: REPO_FILES['infra/s3_policy.json']
   };
 

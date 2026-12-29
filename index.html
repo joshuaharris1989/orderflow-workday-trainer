@@ -542,11 +542,11 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
       <span class="small muted" id="healthStat" hidden>Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b> · Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
       <button type="button" class="btn sm good" id="liveBadgeBtn" hidden title="Live PC Engine connected">⚡ LIVE PC</button>
       <button type="button" class="btn sm ghost" id="modeToggleBtn" aria-pressed="false" title="Switch between Guided Step-by-Step and Blind Exam Mode (no file/bug spoilers, no Tab autocomplete)">Guided</button>
-      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/18</b></button>
+      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/21</b></button>
       <button type="button" class="btn sm ghost" id="snapPairBtn" title="Snap this ticket's apps side-by-side (or tabbed full-width on narrow screens)">◫ Snap</button>
     </div>
   </header>
-  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="18" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="21" aria-valuenow="0"><span id="shiftBarFill"></span></div>
   <div id="missionBar" class="mission-bar" aria-live="polite"></div>
   <div id="narrowTabs" class="narrow-tabs" hidden aria-label="Half-screen app switcher"></div>
 
@@ -568,7 +568,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
   <!-- Ctrl+K Quick Command Palette -->
   <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
     <div id="cmdPalette">
-      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#118), or action... (↑/↓ Enter · Esc)">
+      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#121), or action... (↑/↓ Enter · Esc)">
       <div id="cmdList"></div>
     </div>
   </div>
@@ -738,7 +738,11 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     'tests/test_authz.py': `def test_cross_user_forbidden():\n    status, _ = get_order({"Authorization": "Bearer ${V.user.token}"}, ${V.authz.orderId})\n    assert status == 403\n`,
     'src/user_search.py': `def search_user_by_email(cursor, email):\n    query = f"SELECT id, email FROM users WHERE email = '{email}'"\n    return cursor.execute(query)\n`,
     'src/payments.py': `PROCESSED_KEYS = {}\n\ndef charge_order(headers, body):\n    key = headers.get("Idempotency-Key", "").strip()\n    if not key:\n        return 400, {"error": "Idempotency-Key header required"}\n    receipt = {"ok": True, "charge_id": "chg-" + key[:6], "amount_cents": body.get("amount_cents", ${V.pay.amount})}\n    return 200, receipt\n`,
-    'src/order_report.py': `def latest_order_per_user(db):\n    users = db.query("SELECT id, email FROM users")\n    for u in users:\n        u["latest"] = db.query("SELECT * FROM orders WHERE user_id = %s ORDER BY order_id DESC LIMIT 1", (u["id"],))\n    return users\n`
+    'src/order_report.py': `def latest_order_per_user(db):\n    users = db.query("SELECT id, email FROM users")\n    for u in users:\n        u["latest"] = db.query("SELECT * FROM orders WHERE user_id = %s ORDER BY order_id DESC LIMIT 1", (u["id"],))\n    return users\n`,
+    'node/package.json': `{\n  "name": "orderflow-checkout-worker",\n  "version": "1.0.0",\n  "type": "module",\n  "scripts": {\n    "test": "node --test"\n  }\n}\n`,
+    'node/checkout_service.js': `export async function getReceiptSummary(orderId, fetchOrderAsync) {\n  const order = fetchOrderAsync(orderId);\n  return { ok: true, status: 200, orderId, totalCents: order.totalCents };\n}\n`,
+    'src/plan_cache.py': `def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    plan = db.get_plan(user_id)\n    redis.set(key, plan)\n    return plan, "MISS"\n\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    return {"ok": True, "plan": new_plan}\n`,
+    'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`
   };
 
   const DEFAULT_DRAFTS = {
@@ -772,7 +776,10 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     indexSql: `EXPLAIN ANALYZE SELECT order_id, user_id, status\nFROM orders\nWHERE user_id = ${V.user.id};`,
     mfAuth: REPO_FILES['src/auth.py'],
     mfRepo: REPO_FILES['src/orders_repo.py'],
-    mfTests: REPO_FILES['tests/test_orders_api.py']
+    mfTests: REPO_FILES['tests/test_orders_api.py'],
+    nodeAsync: REPO_FILES['node/checkout_service.js'],
+    redisCache: REPO_FILES['src/plan_cache.py'],
+    cloudIam: REPO_FILES['infra/s3_policy.json']
   };
 
   // --- module: src/js/missions.js ---
@@ -1553,7 +1560,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
         ],
         cta: 'Open #118 in VS Code →'
       },
-      unlockMsg: 'All 18/18 OrderFlow tickets are complete! Open Shift Debrief to review your Job-Readiness Score, Blind Solves, Spaced-Recall Streak, and Interview Export.',
+      unlockMsg: 'All Chapter 4 Hiring Bar tickets complete! Next up: Chapter 5 · Modern Systems (#119 Node.js Async/Await, #120 Redis Caching, #121 Cloud IAM & S3).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'File 1 (src/auth.py): Inside verify_jwt_claims(claims, now), check if not claims.get("exp") or claims["exp"] <= now: return 401, {"error": "token expired"}.' },
         { text: 'File 2 (src/orders_repo.py): In list_orders_page(rows, cursor=0, limit=2), return [r for r in rows if r["id"] > cursor][:limit].' },
@@ -1563,10 +1570,136 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
         { q: 'Why must JWT expiry (exp) be checked on the backend server even if the frontend logs users out automatically?', options: ['Attackers can replay a stolen token directly via curl/Postman — never trust client-side timers for security boundaries.', 'Browsers cannot read timestamps.', 'Checking exp makes JSON smaller.'], answer: 0, wrong: ['', 'Clients can read timestamps, but any attacker can bypass the browser and replay old tokens directly.', 'Security enforcement belongs on the server, not payload size.'], explain: 'Every security boundary (authentication, expiry, authorization) must be enforced server-side.' },
         { q: 'What breaks when a fast-moving orders feed uses LIMIT 20 OFFSET 20 instead of cursor pagination?', options: ['New orders inserted at the top shift row positions, causing page 2 to repeat items from page 1, and large offsets scan thousands of discarded rows.', 'OFFSET deletes rows after reading them.', 'OFFSET only works on strings.'], answer: 0, wrong: ['', 'OFFSET is read-only; the issue is row drift and O(offset) scan cost.', 'OFFSET works on any ordered query, but degrades and drifts on live feeds.'], explain: 'Keyset/cursor pagination avoids both O(offset) slowness and duplicate-item drift.' }
       ]
+    },
+    {
+      id: 18, code: '#119', short: 'Node Async', title: 'Node.js Async/Await & Unhandled Rejections',
+      requester: { name: 'Dev', role: 'Full-Stack Lead', avatar: 'D', color: '#16a34a' },
+      desc: 'Our Node.js checkout worker returns totalCents: undefined on valid orders and crashes the process on upstream timeouts. Fix the missing await and unhandled Promise rejection in node/checkout_service.js, then run node --test in Terminal.',
+      pair: ['vscode', 'chat'],
+      concept: {
+        title: 'Node.js Promises, await, try/catch & npm ci',
+        analogy: 'Calling an async function without await hands you a restaurant buzzer (Promise { <pending> }) instead of the food. Reading buzzer.totalCents gives undefined — and if the kitchen throws an error with no try/catch, the whole Node process crashes.',
+        lead: 'Click each Node.js pattern to see what happens at runtime:',
+        tokens: [
+          ['await fetchOrderAsync(id)', 'Pauses inside the async function until the Promise resolves to the actual order object.'],
+          ['try { ... } catch (err)', 'Catches rejected Promises and returns a clean 502 error object instead of crashing Node.'],
+          ['npm ci vs npm install', 'npm ci installs exact locked versions from package-lock.json cleanly in CI/prod builds.']
+        ],
+        example: `// Parallel example (billing worker — NOT checkout!)\nexport async function getInvoiceTotal(id, fetchInvoiceAsync) {\n  try {\n    const inv = await fetchInvoiceAsync(id);\n    return { ok: true, status: 200, id, cents: inv.cents };\n  } catch (err) {\n    return { ok: false, status: 502, error: err.message };\n  }\n}`,
+        warmup: {
+          q: 'const data = fetchUserAsync(42); console.log(data.email); prints undefined. Why?',
+          options: [
+            'Missing await — data is a pending Promise object, not the resolved user.',
+            'JavaScript does not support .email properties.'
+          ],
+          answer: 0,
+          explain: 'Without await, async functions immediately return a Promise wrapper, not the resolved value.'
+        },
+        glossary: [
+          ['Promise / await', 'Represents an async result; await unwraps the resolved value inside an async function.'],
+          ['UnhandledPromiseRejection', 'Occurs when an awaited/unhandled Promise rejects without a try/catch or .catch(), crashing Node.js.'],
+          ['npm ci', 'Clean Install — deletes node_modules and installs exact versions from package-lock.json.']
+        ],
+        cta: 'Fix #119 in VS Code (Node.js) →'
+      },
+      unlockMsg: 'Node.js async worker passing! Next up: #120 (Redis Caching & Stale Cache Invalidation).',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open node/checkout_service.js in VS Code. Notice fetchOrderAsync(orderId) is missing await.' },
+        { text: 'Wrap const order = await fetchOrderAsync(orderId); in try { ... } catch (err) { return { ok: false, status: 502, error: err.message }; }.' },
+        { text: 'Click ▶ Run node --test (or type node --test in the bottom terminal) to verify both resolving and rejecting Promise tests pass.' }
+      ],
+      defense: [
+        { q: 'Why do production CI pipelines run `npm ci` instead of `npm install`?', options: ['npm ci installs exact versions strictly from package-lock.json and fails fast if package.json drifted, guaranteeing reproducible builds.', 'npm ci skips installing dependencies.', 'npm install only works on macOS.'], answer: 0, wrong: ['', 'npm ci installs all locked dependencies cleanly.', 'npm install works on all OSes, but can mutate package-lock.json and cause drift.'], explain: 'Reproducible builds depend on lockfiles (`npm ci`) rather than floating ranges.' },
+        { q: 'What happens in Node.js if an async handler calls an API without try/catch and the Promise rejects?', options: ['It triggers an UnhandledPromiseRejection that can crash the worker or hang the HTTP request instead of returning a clean 502.', 'Node automatically retries 5 times and returns 200 OK.', 'Promises cannot reject inside async functions.'], answer: 0, wrong: ['', 'Node does not auto-retry failed promises; unhandled rejections terminate modern Node processes.', 'Any thrown error or network failure rejects the Promise.'], explain: 'Always handle async errors at service boundaries and return explicit 5xx/fallback responses.' }
+      ]
+    },
+    {
+      id: 19, code: '#120', short: 'Redis Cache', title: 'Redis Cache-Aside & Stale Cache Invalidation',
+      requester: { name: 'Maya', role: 'Support Lead', avatar: 'M', color: '#ec4899' },
+      desc: `Customers upgrade to Pro in Postgres, yet GET /users/${V.user.id}/plan keeps returning "free" (X-Cache: HIT) indefinitely! Inspect src/plan_cache.py in VS Code: add a TTL on cache writes and invalidate the Redis key on upgrade, then verify in Postman.`,
+      pair: ['postman', 'vscode'],
+      concept: {
+        title: 'Redis Cache-Aside, TTLs & Write Invalidation',
+        analogy: 'Redis is a sticky note on your monitor so you don\'t walk to the filing cabinet (Postgres) every second. If someone updates the folder in the cabinet but forgets to rip off the sticky note (redis.delete), you keep reading the stale answer forever.',
+        lead: 'Click each cache step to see the stale-read bug vs. the fix:',
+        tokens: [
+          ['redis.setex(key, 300, val)', 'Caches a value WITH a 300-second TTL so stale data can never live forever.'],
+          ['redis.delete(f"plan:{id}")', 'Immediately evicts the old Redis key right after updating Postgres so the next GET reads fresh data.'],
+          ['X-Cache: HIT vs MISS', 'HIT = served from RAM (~1 ms); MISS = fetched from Postgres and cached for next callers.']
+        ],
+        example: `# Parallel example (feature flags — NOT user plans!)\ndef get_flag(db, redis, org_id):\n    key = f"flag:{org_id}"\n    cached = redis.get(key)\n    if cached:\n        return cached, "HIT"\n    val = db.get_flag(org_id)\n    redis.setex(key, 300, val)\n    return val, "MISS"\n\ndef set_flag(db, redis, org_id, val):\n    db.update_flag(org_id, val)\n    redis.delete(f"flag:{org_id}")`,
+        warmup: {
+          q: 'A user upgrades to Pro in Postgres, but the app still shows Free until Redis restarts. Root cause?',
+          options: [
+            'The write endpoint updated Postgres without invalidating (deleting) the cached Redis key, and the key had no TTL.',
+            'Postgres cannot store the word "pro".'
+          ],
+          answer: 0,
+          explain: 'Cache-aside requires evicting (or updating) the cache key on writes plus bounding keys with a TTL.'
+        },
+        glossary: [
+          ['Cache-Aside (Lazy Loading)', 'App checks Redis first; on MISS it queries DB, writes to Redis with a TTL, and returns.'],
+          ['TTL (Time-To-Live)', 'Expiration timer in seconds (setex / ex=300) preventing unbounded memory growth and permanent stale reads.'],
+          ['Cache Invalidation', 'Deleting stale cache keys (redis.delete) whenever the underlying database row changes.']
+        ],
+        cta: 'Debug #120 in Postman & VS Code →'
+      },
+      unlockMsg: 'Stale Redis cache eliminated! Final ticket: #121 (Cloud IAM & S3 403 AccessDenied).',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'In Postman (left), click GET /users/plan -> Upgrade to Pro -> GET /users/plan again to reproduce the stale "free" (X-Cache: HIT) bug.' },
+        { text: 'In VS Code (src/plan_cache.py): change redis.set(key, plan) to redis.setex(key, 300, plan) (or ex=300).' },
+        { text: 'In upgrade_user_plan, add redis.delete(f"plan:{user_id}") right after db.update_plan(...), then re-test Upgrade + GET in Postman.' }
+      ],
+      defense: [
+        { q: 'Why do production teams BOTH invalidate the Redis key on write AND attach a TTL (e.g. 300s)?', options: ['Invalidation makes updates visible immediately; TTL acts as a safety net against missed writes and prevents Redis memory exhaustion.', 'TTL makes Redis slower than disk.', 'You can never delete keys in Redis.'], answer: 0, wrong: ['', 'TTL metadata is negligible and protects memory.', 'redis.delete(key) deletes keys in O(1) time.'], explain: 'Write invalidation gives instant freshness; TTL guarantees bounded staleness and memory safety.' },
+        { q: 'When a support ticket says "my account upgrade didn\'t take effect even though billing succeeded," what should you check?', options: ['Verify the DB row AND check for stale Redis/CDN caches or stale JWT claims before asking engineering to re-bill.', 'Immediately charge the customer a second time.', 'Tell the customer to reinstall Windows.'], answer: 0, wrong: ['', 'Never double-bill when DB/cache staleness explains the symptom.', 'Server-side Redis/JWT staleness is unaffected by client OS reinstalls.'], explain: 'Distinguishing stale cache/token state from failed writes is a top Support & Backend skill.' }
+      ]
+    },
+    {
+      id: 20, code: '#121', short: 'Cloud IAM', title: 'Cloud IAM Policy & S3 403 AccessDenied',
+      requester: { name: 'Leo', role: 'Ops / Cloud Eng', avatar: 'L', color: '#0ea5e9' },
+      desc: 'Invoice PDF downloads return AWS 403 AccessDenied! Inspect infra/s3_policy.json in VS Code: fix the conflicting IAM rule and grant least-privilege s3:GetObject ONLY on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *), then verify in Postman.',
+      pair: ['postman', 'vscode'],
+      concept: {
+        title: 'Cloud IAM Evaluation: Explicit Deny vs Least-Privilege Allow',
+        analogy: 'Cloud IAM works like a building badge scanner: by default every door is locked (Implicit Deny). One explicit "DENY" rule overrides 100 "ALLOW" rules — and handing out a master key ("*") fails security review.',
+        lead: 'Click each AWS IAM field to see how cloud permissions evaluate:',
+        tokens: [
+          ['Effect: Deny > Allow', 'Any matching explicit Deny ALWAYS wins over any Allow statement in AWS/GCP IAM.'],
+          ['Action: "s3:GetObject"', 'Exact read permission for downloading files (s3:ListBucket only lists filenames!).'],
+          ['Least-Privilege Resource', 'Scope to "arn:aws:s3:::orderflow-invoices/receipts/*", never "*".']
+        ],
+        example: `// Parallel example (exports bucket — NOT orderflow-invoices!)\n{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "ReadExportsOnly",\n      "Effect": "Allow",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::acme-reports/monthly/*"\n    }\n  ]\n}`,
+        warmup: {
+          q: 'An IAM role has Statement 1: Allow s3:GetObject and Statement 2: Deny s3:GetObject on the same bucket. Result?',
+          options: [
+            '403 AccessDenied — an explicit Deny always overrides Allow in IAM.',
+            '200 OK — Allow overrides Deny.'
+          ],
+          answer: 0,
+          explain: 'AWS IAM evaluation order: Explicit Deny -> Explicit Allow -> Default Implicit Deny.'
+        },
+        glossary: [
+          ['Explicit Deny', 'An IAM Deny statement matching the request; overrides every Allow rule unconditionally.'],
+          ['Principle of Least Privilege', 'Grant only the exact Action and Resource prefix required — never Action:"*" or Resource:"*".'],
+          ['Presigned URL / IAM Role', 'Short-lived credential mechanism avoiding hardcoded AWS_SECRET_ACCESS_KEY strings in code.']
+        ],
+        cta: 'Fix #121 in Postman & VS Code →'
+      },
+      unlockMsg: 'All 21/21 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Walkthrough Sheet and run the 15m Mock Technical Screen.',
+      hints: [
+        { ping: '[data-open="postman"]', text: 'Click Send in Postman (left) to reproduce the AWS S3 403 AccessDenied error on GET /invoices/inv-402.pdf.' },
+        { text: 'Open infra/s3_policy.json in VS Code: remove the LegacyTempDeny statement (Explicit Deny always wins!).' },
+        { text: 'Change Action in AllowInvoicesRead from "s3:ListBucket" to "s3:GetObject" (keeping Resource scoped to "arn:aws:s3:::orderflow-invoices/receipts/*" — no "*") and re-test in Postman.' }
+      ],
+      defense: [
+        { q: 'Why did the S3 download fail with 403 AccessDenied even after adding s3:GetObject to the Allow statement if the Deny statement stayed?', options: ['In AWS IAM, an explicit Deny always overrides every Allow statement.', 'JSON files only read the second statement.', 'S3 does not support HTTPS downloads.'], answer: 0, wrong: ['', 'IAM evaluates ALL applicable statements; explicit Deny always wins.', 'S3 serves downloads over HTTPS via presigned URLs or IAM roles.'], explain: 'Always check for explicit Denies (including SCPs and bucket policies) when debugging 403 AccessDenied.' },
+        { q: 'Why did the security audit reject "Action": "s3:*" and "Resource": "*" even though it made downloads work?', options: ['Wildcard permissions violate least privilege — a compromised app could delete or exfiltrate every bucket in the account.', 'AWS rejects JSON containing asterisks.', 'Wildcards slow down S3 download speeds.'], answer: 0, wrong: ['', 'AWS syntax permits wildcards, which is why human/CI least-privilege review is critical.', 'Least privilege is about blast radius, not throughput.'], explain: 'Scope IAM policies to exact actions (s3:GetObject) and bucket prefixes.' }
+      ]
     }
   ];
 
-  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile'];
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam'];
   MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
 
   // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
@@ -1580,7 +1713,10 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     { m: 8, tag: 'Authz 403', q: 'Cold Recall (#109): Logged-in user Maya requests Leo\'s private order. Which 3-digit HTTP status code must the server return?', check: s => /^403\b/.test(s.trim()), ans: '403' },
     { m: 9, tag: 'Prod Revert', q: 'Cold Recall (#110): Safe Git command to undo bad commit c92a1e already pushed to shared main?', check: s => /^git\s+revert\s+c92a1e$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'git revert c92a1e' },
     { m: 13, tag: 'SQLi Fix', q: 'Cold Recall (#114): What placeholder prevents SQL injection in Python psycopg2 cursor.execute("... WHERE email = ?", (email,))?', check: s => /^(?:%s|\?|\$1)$/.test(s.trim()), ans: '%s (or ? in sqlite3)' },
-    { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' }
+    { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' },
+    { m: 18, tag: 'Node CI', q: 'Cold Recall (#119): Which npm command installs exact locked dependencies from package-lock.json in CI?', check: s => /^npm\s+ci$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'npm ci' },
+    { m: 19, tag: 'Redis Cache', q: 'Cold Recall (#120): What Redis operation removes a stale cache key right after a Postgres UPDATE?', check: s => /^(?:redis\.)?(?:del|delete)\b/i.test(s.trim()), ans: 'redis.delete(key) / DEL' },
+    { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' }
   ];
 
   const CLARIFY = {
@@ -1617,7 +1753,8 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     { id: 'sqli', title: '7. SQLi, Idempotency & 429', tags: 'sqli injection parameterized idempotency double charge 429 retry-after support', body: '<h4>AppSec &amp; API Reliability</h4><ul><li><b>SQL Injection:</b> Never interpolate user input into SQL strings; always use parameterized queries (<code>%s</code> or <code>?</code>).</li><li><b>Idempotency:</b> Require an <code>Idempotency-Key</code> on payment/write endpoints so network retries replay the first receipt instead of charging twice.</li><li><b>429 Rate Limits:</b> Honor <code>Retry-After</code> with exponential backoff; never retry in tight loops.</li></ul>' },
     { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' },
     { id: 'trace', title: '9. Reading Python Tracebacks', tags: 'traceback stack trace exception bottom up error line keyerror typeerror', body: '<h4>How to Read Any Python Traceback (Bottom-Up!)</h4><ul><li><b>1. Read the VERY LAST line first:</b> That names the actual exception type and message (e.g. <code>ValidationError: customer.id must be an integer</code> or <code>KeyError: \'SERVICE_TOKEN\'</code>).</li><li><b>2. Walk UP to your own file:</b> Skip framework frames and find the first <code>File "src/...", line X, in ...</code> line belonging to your repo.</li><li><b>3. Inspect that exact line &amp; its inputs:</b> Check types (<code>int</code> vs <code>str</code>), <code>None</code> values, and missing dict keys before editing.</li></ul>' },
-    { id: 'realpc', title: '10. Real-PC Companion Lab', tags: 'real local practice powershell git python pytest sqlite docker bridge real-lab', body: '<h4>Runnable Local Companion Lab (<code>real-lab/</code>)</h4><p class="small muted">This repo includes a real, zero-secret local Python + SQLite + Docker + Git companion lab in <code>real-lab/</code> so you can practice on real runtimes with automated grading:</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># Inside your local orderflow-workday-trainer checkout:\ncd real-lab\npython verify_local.py          # Runs real Python, SQLite, JWT &amp; pagination tests\n\n# Real Git branch, commit &amp; safe revert drill (in a throwaway folder):\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit</pre>' }
+    { id: 'realpc', title: '10. Real-PC Companion Lab', tags: 'real local practice powershell git python pytest sqlite docker bridge real-lab', body: '<h4>Runnable Local Companion Lab (<code>real-lab/</code>)</h4><p class="small muted">This repo includes a real, zero-secret local Python + SQLite + Docker + Git companion lab in <code>real-lab/</code> so you can practice on real runtimes with automated grading:</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># Inside your local orderflow-workday-trainer checkout:\ncd real-lab\npython verify_local.py          # Runs real Python, SQLite, JWT &amp; pagination tests\n\n# Real Git branch, commit &amp; safe revert drill (in a throwaway folder):\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit</pre>' },
+    { id: 'modern', title: '11. Node.js, Redis & Cloud IAM', tags: 'node npm ci async await promise redis cache ttl invalidation aws iam s3 deny least privilege', body: '<h4>Modern Cloud &amp; Full-Stack Patterns</h4><ul><li><b>Node.js Async:</b> Always <code>await</code> Promises inside <code>async</code> functions and wrap external calls in <code>try/catch</code> so rejections return clean <code>502</code> errors instead of crashing workers. Use <code>npm ci</code> in CI builds for lockfile reproducibility.</li><li><b>Redis Caching:</b> Always set a TTL (<code>redis.setex(key, 300, val)</code>) AND delete stale keys (<code>redis.delete(key)</code>) right after database writes.</li><li><b>Cloud IAM:</b> Explicit <code>Deny</code> always overrides <code>Allow</code>. Follow least privilege (exact <code>s3:GetObject</code> + bucket prefix, never <code>*</code>).</li></ul>' }
   ];
 
   const DRILLS = [
@@ -1679,6 +1816,9 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
       author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or 📖 Syntax Pattern), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
       dbIndex: { hasIndex: false, ranSeqScan: false, ranIdxScan: false },
       mf: { pytestPassed: false, log: ['PS C:\\work\\orderflow> # Fix src/auth.py, src/orders_repo.py & tests/test_orders_api.py, then run: pytest -v'] },
+      nodeTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/checkout_service.js, then run: node --test (or npm ci)'] },
+      redis: { dbPlan: 'free', cacheVal: null, cacheTtl: null, reproStale: false, lastStatus: 'Not tested yet', lastResp: `1) Click GET Plan to warm Redis cache, 2) Click Upgrade to Pro, 3) Click GET Plan again to reproduce the stale "free" (X-Cache: HIT) bug.` },
+      iam: { reproDenied: false, lastStatus: 'Not tested yet', lastResp: 'Click Send to test GET /invoices/inv-402.pdf against infra/s3_policy.json.' },
       docker: { status: 'Exited (1)', port: `${V.docker.port}:${V.docker.port}`, health: 'unhealthy', tab: 'logs', logs: `Previous start: FATAL required ${V.docker.env} is missing; exit 1\nCurrent start: failed to bind host port ${V.docker.port}: address already in use\nHint: orderflow-api listens on container port ${V.docker.port}.` },
       api: {
         activeReq: 'local', subtab: 'body', status: '422 Unprocessable Entity', ok: false,
@@ -1788,7 +1928,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
           if (d.diagDone && typeof d.diagDone === 'object') Object.assign(S.oncall.diagDone, { ip: !!d.diagDone.ip, dns: !!d.diagDone.dns, tcp: !!d.diagDone.tcp });
           if (Array.isArray(d.handoffs)) d.handoffs.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && typeof v === 'string') S.handoffs[ni] = v.slice(0, 1000); });
           if (d.drafts && typeof d.drafts === 'object') {
-            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
+            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests', 'nodeAsync', 'redisCache', 'cloudIam'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
             if (Array.isArray(d.drafts.apiHeaders)) S.drafts.apiHeaders = d.drafts.apiHeaders.slice(0, 6);
             if (Array.isArray(d.drafts.oncallHeaders)) S.drafts.oncallHeaders = d.drafts.oncallHeaders.slice(0, 6);
           }
@@ -3625,6 +3765,88 @@ function getCtx(ctx) {
     return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, results };
   }
 
+  // Behavioral Async/Await Evaluator (#119 Node.js) — runs real JS Promises!
+  async function evalNodeAsync(src) {
+    const clean = (src || '').replace(/\r/g, '').replace(/^\s*export\s+/gm, '');
+    if (!/async\s+function\s+getReceiptSummary\b/.test(clean)) {
+      return { ok: false, results: [{ name: 'test_async_signature', pass: false, detail: 'Keep async function getReceiptSummary(orderId, fetchOrderAsync)' }] };
+    }
+    try {
+      const factory = new Function(`${clean}\nreturn getReceiptSummary;`);
+      const fn = factory();
+      const rOk = await fn('O-901', async id => ({ id, totalCents: 14900 }));
+      const passOk = !!rOk && rOk.ok === true && rOk.status === 200 && rOk.totalCents === 14900;
+      let passErr = false, errDetail = 'Unhandled rejection — wrap await fetchOrderAsync(orderId) in try/catch and return { ok: false, status: 502 }';
+      try {
+        const rErr = await fn('O-902', () => { const p = Promise.reject(new Error('upstream timeout')); p.catch(() => {}); return p; });
+        if (rErr && rErr.ok === false && (rErr.status === 502 || rErr.status === 503 || rErr.status === 500)) {
+          passErr = true;
+          errDetail = `Rejected promise caught cleanly -> status ${rErr.status}`;
+        } else {
+          errDetail = `Expected { ok: false, status: 502 } on rejection, got ${JSON.stringify(rErr)}`;
+        }
+      } catch (e) {
+        errDetail = `UnhandledPromiseRejection: ${e.message}`;
+      }
+      const results = [
+        { name: 'test_awaited_order_total', pass: passOk, detail: passOk ? 'Awaited async order -> totalCents: 14900 (no Promise object leak)' : `FAIL: got ${JSON.stringify(rOk)} (did you forget await?)` },
+        { name: 'test_caught_rejection_502', pass: passErr, detail: errDetail }
+      ];
+      return { ok: passOk && passErr, results };
+    } catch (e) {
+      return { ok: false, results: [{ name: 'test_syntax', pass: false, detail: 'SyntaxError: ' + e.message }] };
+    }
+  }
+
+  // Behavioral Redis Cache-Aside & Invalidation Evaluator (#120)
+  function evalRedisCache(src) {
+    const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
+    const hasGetFn = /def\s+get_user_plan\s*\(/.test(clean);
+    const hasUpgFn = /def\s+upgrade_user_plan\s*\(/.test(clean);
+    if (!hasGetFn || !hasUpgFn) return { ok: false, hasTtl: false, invalidates: false, reason: 'Keep both get_user_plan and upgrade_user_plan functions.' };
+    const getBody = (clean.match(/def\s+get_user_plan[\s\S]*?(?=def\s+upgrade_user_plan|$)/) || [''])[0];
+    const upgBody = (clean.match(/def\s+upgrade_user_plan[\s\S]*$/) || [''])[0];
+    const hasTtl = /\bredis\.setex\s*\(\s*[^,]+,\s*[1-9]\d*\s*,/.test(getBody)
+      || /\bredis\.set\s*\([^)]*\bex\s*=\s*[1-9]\d*/.test(getBody);
+    const updatesDb = /\bdb\.update_plan\s*\(/.test(upgBody);
+    const invalidates = /\bredis\.delete\s*\(\s*(?:f["']plan:\{user_id\}["']|["']plan:["']\s*\+\s*str\s*\(\s*user_id\s*\)|key)\s*\)/.test(upgBody)
+      || /\bredis\.setex\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*[1-9]\d*\s*,\s*new_plan\s*\)/.test(upgBody)
+      || /\bredis\.set\s*\(\s*(?:f["']plan:\{user_id\}["']|key)\s*,\s*new_plan\s*,\s*ex\s*=\s*[1-9]\d*\s*\)/.test(upgBody);
+    const reasons = [];
+    if (!hasTtl) reasons.push('Set a TTL in get_user_plan: redis.setex(key, 300, plan) or redis.set(key, plan, ex=300)');
+    if (!updatesDb) reasons.push('Keep db.update_plan(user_id, new_plan) in upgrade_user_plan');
+    if (!invalidates) reasons.push('Invalidate stale cache in upgrade_user_plan: redis.delete(f"plan:{user_id}")');
+    return { ok: hasTtl && updatesDb && invalidates, hasTtl, invalidates, reasons };
+  }
+
+  // Structural + Least-Privilege AWS IAM S3 Policy Evaluator (#121)
+  function evalCloudIam(src) {
+    let doc;
+    try { doc = JSON.parse(src || ''); } catch (e) { return { ok: false, reasons: ['Invalid JSON: ' + e.message] }; }
+    const stmts = Array.isArray(doc?.Statement) ? doc.Statement : [];
+    if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array.'] };
+    const toArr = v => Array.isArray(v) ? v : (typeof v === 'string' ? [v] : []);
+    const targetRes = 'arn:aws:s3:::orderflow-invoices/receipts/*';
+    const reasons = [];
+    let allowsGet = false, deniesGet = false, overbroad = false;
+    for (const st of stmts) {
+      const eff = String(st?.Effect || '');
+      const acts = toArr(st?.Action).map(a => a.trim());
+      const ress = toArr(st?.Resource).map(r => r.trim());
+      const matchesGet = acts.some(a => a === 's3:GetObject' || a === 's3:*' || a === '*');
+      const matchesRes = ress.some(r => r === targetRes || r === 'arn:aws:s3:::orderflow-invoices/*' || r === '*');
+      if (eff === 'Deny' && matchesGet && matchesRes) deniesGet = true;
+      if (eff === 'Allow') {
+        if (acts.some(a => a === '*' || a === 's3:*') || ress.some(r => r === '*')) overbroad = true;
+        if (acts.includes('s3:GetObject') && ress.includes(targetRes)) allowsGet = true;
+      }
+    }
+    if (deniesGet) reasons.push('Explicit Deny overrides Allow in AWS IAM — remove the Deny statement blocking s3:GetObject.');
+    if (overbroad) reasons.push('Least-privilege violation: avoid wildcard Action ("*" / "s3:*") or Resource ("*").');
+    if (!allowsGet) reasons.push(`Allow "s3:GetObject" specifically on Resource "${targetRes}".`);
+    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
+  }
+
   function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];
@@ -3926,6 +4148,10 @@ function getCtx(ctx) {
     return await livePost('/api/python', { suite, files, ctx });
   }
 
+  async function runLiveNode(code) {
+    return await livePost('/api/node', { code });
+  }
+
   async function runLiveSql(sql) {
     return await livePost('/api/sql', { sql });
   }
@@ -4208,8 +4434,8 @@ function getCtx(ctx) {
   function openMissionWorkspace(mIdx) {
     const idx = mIdx !== undefined ? mIdx : S.mission;
     const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
-    // Single-focus solo workspace for #101, #102, #106, #117, #118 until verified -> TeamChat pings in!
-    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17) && !S.verified[idx]) {
+    // Single-focus solo workspace for #101, #102, #106, #117, #118, #119 until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17 || idx === 18) && !S.verified[idx]) {
       const soloKey = (idx === 5 || idx === 16) ? 'supabase' : 'vscode';
       closeAllApps();
       const w = WM.wins[soloKey];
@@ -4534,6 +4760,30 @@ function getCtx(ctx) {
           { lbl: 'VS Code (src/orders_repo.py): Filter rows with id > cursor before [:limit] in list_orders_page.', done: evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).repoOk },
           { lbl: 'VS Code (tests/test_orders_api.py): Add expired-JWT & cursor tests, then run pytest -v in Terminal.', done: S.verified[17] }
         ]
+      },
+      {
+        story: 'Our Node.js checkout worker returns totalCents: undefined and crashes on upstream timeouts. Fix the missing await and add try/catch in node/checkout_service.js, then run node --test.',
+        steps: [
+          { lbl: 'VS Code (node/checkout_service.js): Add await before fetchOrderAsync(orderId) and wrap in try/catch returning { ok: false, status: 502 }.', done: S.nodeTask.passed || S.verified[18] },
+          { lbl: 'VS Code Terminal: Run node --test (and optionally npm ci) to verify both async tests pass.', done: S.verified[18] },
+          { lbl: 'Defend & close #119 in TeamChat.', done: S.closed[18] }
+        ]
+      },
+      {
+        story: `Customer ${V.user.name} upgraded to Pro in Postgres, yet GET /users/${V.user.id}/plan keeps returning stale "free" from Redis! Reproduce in Postman, add a TTL + redis.delete() in src/plan_cache.py, and re-verify.`,
+        steps: [
+          { lbl: 'Postman (left): Click GET Plan -> POST Upgrade -> GET Plan to reproduce stale X-Cache: HIT.', done: S.redis.reproStale || S.verified[19] },
+          { lbl: 'VS Code (right, src/plan_cache.py): Add TTL (setex / ex=300) and redis.delete(f"plan:{user_id}") on upgrade.', done: evalRedisCache(S.drafts.redisCache).ok },
+          { lbl: 'Postman (left): Upgrade + GET Plan to confirm fresh "pro" with TTL 300s, then defend & close #120.', done: S.verified[19] }
+        ]
+      },
+      {
+        story: 'Invoice PDF downloads fail with AWS S3 403 AccessDenied. Reproduce in Postman, fix the explicit Deny and least-privilege s3:GetObject rule in infra/s3_policy.json, and re-verify 200 OK.',
+        steps: [
+          { lbl: 'Postman (left): Click Send on GET /invoices/inv-402.pdf to inspect the 403 AccessDenied error.', done: S.iam.reproDenied || S.verified[20] },
+          { lbl: 'VS Code (right, infra/s3_policy.json): Remove the explicit Deny and allow exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *).', done: evalCloudIam(S.drafts.cloudIam).ok },
+          { lbl: 'Postman (left): Re-send to confirm 200 OK Presigned PDF Ready, then defend & close #121.', done: S.verified[20] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -4592,7 +4842,10 @@ function getCtx(ctx) {
         'Retries on POST /payments are double-charging customers. Reproduce, make it idempotent, and verify replay.',
         'GET /reports/latest-orders takes 3.8s. Inspect the slow trace and replace the N+1 pattern with 1 fast query.',
         'Order history lookups take 412 ms on 120k rows. Profile the SQL query plan, index it, and verify Index Scan.',
-        'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.'
+        'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.',
+        'Our Node.js checkout worker returns undefined totals and crashes on upstream rejections. Diagnose and pass node --test.',
+        'Upgraded customers still see Free plan responses from the API. Reproduce stale caching, fix TTL + invalidation, and verify.',
+        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.'
       ];
       return {
         cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
@@ -4729,11 +4982,24 @@ function getCtx(ctx) {
       if (!S.dbIndex.hasIndex) return stepObj('STEP 2/3 · CREATE B-TREE INDEX', 'Run `CREATE INDEX idx_orders_user_id ON orders (user_id);` in Supabase Studio to index the filtered foreign key.');
       return stepObj('STEP 3/3 · VERIFY INDEX SCAN', `Click Load EXPLAIN ANALYZE and ▶ Run again to confirm Postgres switches to \`Index Scan\` (0.42 ms).`);
     }
-    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
-    if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
-    if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
-    if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
-    return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
+    if (m === 17) {
+      const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
+      if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
+      if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
+      return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
+    }
+    if (m === 18) {
+      return stepObj('STEP 1/2 · FIX ASYNC & RUN NODE --TEST', 'VS Code (`node/checkout_service.js`): Add `await` before `fetchOrderAsync(orderId)` inside a `try/catch` returning `{ ok: false, status: 502 }`, then run `node --test`.');
+    }
+    if (m === 19) {
+      if (!S.redis.reproStale && !evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 1/3 · REPRODUCE STALE CACHE', 'Postman (left): Click `GET Plan` -> `POST Upgrade → Pro` -> `GET Plan` again to reproduce stale `"free"` (`X-Cache: HIT`).');
+      if (!evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 2/3 · ADD TTL & INVALIDATE', 'VS Code (`src/plan_cache.py`): Use `redis.setex(key, 300, plan)` (or `ex=300`) and call `redis.delete(f"plan:{user_id}")` inside `upgrade_user_plan`.');
+      return stepObj('STEP 3/3 · VERIFY FRESH PRO', 'Cache code ready! In Postman (left), click `POST Upgrade → Pro` then `GET Plan` to confirm fresh `"pro"` (TTL 300s).');
+    }
+    if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
+    if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
+    return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
   }
 
   function renderMissionBar() {
@@ -4856,11 +5122,31 @@ function getCtx(ctx) {
       { lbl: '3. Index Scan', done: S.verified[16] },
       { lbl: '4. Defend & Close', done: cl }
     ];
-    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+    if (m === 17) {
+      const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+      return [
+        { lbl: '1. auth.py JWT', done: mf.authOk },
+        { lbl: '2. repo Cursor', done: mf.repoOk },
+        { lbl: '3. Tests & Pytest', done: S.verified[17] },
+        { lbl: '4. Defend & Close', done: cl }
+      ];
+    }
+    if (m === 18) return [
+      { lbl: '1. Fix Async/Catch', done: S.nodeTask.passed || S.verified[18] },
+      { lbl: '2. node --test', done: S.verified[18] },
+      { lbl: '3. Defend', done: S.verified[18] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    if (m === 19) return [
+      { lbl: '1. Repro Stale HIT', done: S.redis.reproStale || S.verified[19] },
+      { lbl: '2. TTL & Delete', done: evalRedisCache(S.drafts.redisCache).ok },
+      { lbl: '3. Verify Fresh', done: S.verified[19] },
+      { lbl: '4. Defend & Close', done: cl }
+    ];
     return [
-      { lbl: '1. auth.py JWT', done: mf.authOk },
-      { lbl: '2. repo Cursor', done: mf.repoOk },
-      { lbl: '3. Tests & Pytest', done: S.verified[17] },
+      { lbl: '1. Repro 403', done: S.iam.reproDenied || S.verified[20] },
+      { lbl: '2. Least-Priv IAM', done: evalCloudIam(S.drafts.cloudIam).ok },
+      { lbl: '3. Verify 200', done: S.verified[20] },
       { lbl: '4. Defend & Close', done: cl }
     ];
   }
@@ -4935,7 +5221,7 @@ function getCtx(ctx) {
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
-    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Full Hiring Bar Capstone Complete!' };
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 20: 'Chapter 5 · Modern Systems Complete — All 21/21 Tickets Done!' };
     const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
       ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
       : '';
@@ -5087,7 +5373,7 @@ function getCtx(ctx) {
     return eligible[0];
   }
 
-  const vizState = { p0: 0, p1: 'copy', p2: 'json', p3: 'busy', p4: 'str', p5: 'join', p6: 'bug', p8: 'maya', p9: 'revert', p10: 'cors', p11: 'env', p12: 'install', p13: 'sqli', p14: 'dup', p15: 'n1', p16: 'seq', p17: 'auth', mode: {} };
+  const vizState = { p0: 0, p1: 'copy', p2: 'json', p3: 'busy', p4: 'str', p5: 'join', p6: 'bug', p8: 'maya', p9: 'revert', p10: 'cors', p11: 'env', p12: 'install', p13: 'sqli', p14: 'dup', p15: 'n1', p16: 'seq', p17: 'auth', p18: 'await', p19: 'stale', p20: 'deny', mode: {} };
 
   function buildVizStrip(mIdx) {
     const box = document.createElement('div');
@@ -5110,7 +5396,10 @@ function getCtx(ctx) {
       14: 'Idempotency Keys & Safe Replay',
       15: 'N+1 Loop vs Single Set-Based Query',
       16: 'Seq Scan vs B-Tree Index Scan',
-      17: 'Multi-File Flow: JWT + Cursor + Tests'
+      17: 'Multi-File Flow: JWT + Cursor + Tests',
+      18: 'Node.js Promises, await & try/catch',
+      19: 'Redis Cache-Aside, TTL & Invalidation',
+      20: 'Cloud IAM Explicit Deny vs Least Privilege'
     };
     const render = () => {
       const mode = vizState.mode[mIdx] || 'closed'; // 'closed' | 'syntax' | 'viz'
@@ -5200,10 +5489,22 @@ function getCtx(ctx) {
         const idx = vizState.p16 === 'idx';
         flow = `<button type="button" class="viz-node ${!idx ? 'bad' : ''}" data-vp="seq">Seq Scan (120k rows · 412 ms)</button><button type="button" class="viz-node ${idx ? 'ok' : ''}" data-vp="idx">B-Tree Index Scan (0.42 ms) ✓</button>`;
         cap = idx ? 'CREATE INDEX idx_orders_user_id ON orders (user_id) lets Postgres jump straight to matching rows in O(log N).' : 'Without an index on orders(user_id), Postgres scans all 120,000 rows on every customer history lookup.';
-      } else {
+      } else if (mIdx === 17) {
         const v = vizState.p17;
         flow = `<button type="button" class="viz-node ${v === 'auth' ? 'act' : ''}" data-vp="auth">1. src/auth.py (JWT exp)</button><span class="viz-arrow">→</span><button type="button" class="viz-node ${v === 'repo' ? 'act' : ''}" data-vp="repo">2. src/orders_repo.py (Cursor)</button><span class="viz-arrow">→</span><button type="button" class="viz-node ${v === 'test' ? 'ok' : ''}" data-vp="test">3. tests/test_orders_api.py</button>`;
         cap = v === 'auth' ? 'Enforce exp <= now -> 401 server-side so expired JWTs cannot be replayed.' : v === 'repo' ? 'Filter id > cursor before [:limit] to eliminate OFFSET slowness and duplicate-item drift.' : 'Add regression assertions for both expired tokens (401) and cursor paging, then run pytest -v.';
+      } else if (mIdx === 18) {
+        const ok = vizState.p18 === 'fixed';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="await">No await ❌ -> Promise { pending }</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="fixed">try { await ... } catch -> 200 / 502 ✓</button>`;
+        cap = ok ? 'await unwraps the resolved order object, and try/catch turns rejected promises into clean 502 responses.' : 'Calling an async function without await returns a Promise object (totalCents: undefined) and unhandled rejections crash Node.';
+      } else if (mIdx === 19) {
+        const ok = vizState.p19 === 'del';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="stale">DB=pro, Redis="free" (No DEL ❌)</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="del">setex(TTL) + redis.delete() on write ✓</button>`;
+        cap = ok ? 'Deleting the Redis key on Postgres update forces the next GET to fetch fresh "pro" data and re-cache it with a TTL.' : 'Updating Postgres without invalidating Redis leaves customers stuck seeing stale "free" responses forever.';
+      } else {
+        const ok = vizState.p20 === 'allow';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="deny">Explicit Deny > Allow -> 403 ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="allow">Least-Privilege s3:GetObject -> 200 ✓</button>`;
+        cap = ok ? 'Granting exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* with no conflicting Deny or wildcards passes security review.' : 'Any explicit Deny statement overrides Allow in AWS IAM, and wildcard "*" violates least privilege.';
       }
       box.innerHTML = `${hdr}<div class="viz-flow">${flow}</div><div class="viz-cap">${cap}</div>`;
       box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
@@ -5226,9 +5527,10 @@ function getCtx(ctx) {
       { title: 'Chapter 1 · Setup & Build From Scratch', range: [0, 3] },
       { title: 'Chapter 2 · Core Debugging (Docker, API, SQL, AI PR)', range: [3, 7] },
       { title: 'Chapter 3 · On-Call, Security, Browser & CI/CD', range: [7, 13] },
-      { title: 'Chapter 4 · Hiring Bar (SQLi, Idempotency, CTE, Index & Multi-File)', range: [13, 18] }
+      { title: 'Chapter 4 · Backend Hiring Bar (SQLi, Idempotency, CTE, Index, Multi-File)', range: [13, 18] },
+      { title: 'Chapter 5 · Modern Systems (Node.js Async, Redis Cache, Cloud IAM)', range: [18, 21] }
     ];
-    sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">4 Chapters</span></div>`
+    sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">5 Chapters</span></div>`
       + chapters.map(ch => `<div class="small muted" style="font-weight:700;letter-spacing:.03em;margin:6px 0 4px">${ch.title}</div><div class="start-grid" style="margin:0 0 8px">${MISSIONS.slice(ch.range[0], ch.range[1]).map(m => `<button type="button" class="start-ticket ${m.id === S.mission ? 'active' : ''} ${S.closed[m.id] ? 'closed' : ''}" data-sm="${m.id}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[m.id] ? '✓' : ''}</span></button>`).join('')}</div>`).join('')
       + `<div class="small muted" style="margin:6px 0">All ${APPS.length} Workstation Apps</div><div class="row">${APPS.map(a => `<button type="button" class="btn sm" data-slaunch="${a.key}">${a.glyph} ${a.label}</button>`).join('')}</div>`;
     sm.querySelectorAll('[data-sm]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.sm); sm.hidden = true; $('startBtn').setAttribute('aria-expanded', 'false'); switchMission(i, false); if (!S.closed[i]) showTicketIntroCard(i); else openMissionWorkspace(i); }; });
@@ -5252,7 +5554,7 @@ function getCtx(ctx) {
     const host = $('body-board');
     const doneCount = S.closed.filter(Boolean).length;
     const prio = i => (i === 9 || i === 13) ? 'P1' : (i === 3 || i === 4 || i === 8 || i === 11 || i === 12 || i === 14 || i === 15) ? 'High' : 'Med';
-    const week = i => i < 3 ? 'Ch 1 · Build' : i < 7 ? 'Ch 2 · Debug' : i < 13 ? 'Ch 3 · Prod' : 'Ch 4 · Hiring';
+    const week = i => i < 3 ? 'Ch 1 · Build' : i < 7 ? 'Ch 2 · Debug' : i < 13 ? 'Ch 3 · Prod' : i < 18 ? 'Ch 4 · Hiring' : 'Ch 5 · Cloud';
     const todo = MISSIONS.filter((_, i) => !S.closed[i] && i !== S.mission);
     const inProg = [MISSIONS[S.mission]].filter(m => !S.closed[m.id]);
     const done = MISSIONS.filter((_, i) => S.closed[i]);
@@ -5265,7 +5567,7 @@ function getCtx(ctx) {
       return `<button type="button" class="kb-card ${isDone ? 'done' : isAct ? 'active' : ''}" data-kbsel="${i}"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:700;color:#93c5fd">${m.code}</span><div class="row" style="gap:4px"><span class="badge ${pr === 'P1' ? 'bad' : pr === 'High' ? 'warn' : ''}" style="font-size:10px;padding:1px 5px">${pr}</span><span class="badge" style="font-size:10px;padding:1px 5px">${week(i)}</span></div></div><div style="font-weight:600;font-size:12.5px">${esc(m.title)}</div><div class="small muted">${esc(m.requester.name)}${isDone ? (S.blindSolves[i] ? ' · ⚡ Blind' : ft ? ' · ★ Gold' : ' · ✓ Done') : isAct ? ' · Active' : ''}</div></button>`;
     };
 
-    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">Ch 1 Build (#101–#103) · Ch 2 Debug (#104–#107) · Ch 3 Prod (#108–#113) · Ch 4 Hiring (#114–#118)</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
+    host.innerHTML = `<div class="kb-shell"><div class="kb-hdr"><div class="row"><b>OrderFlow · Engineering Sprint Board</b><span class="badge info">${doneCount}/${MISSIONS.length} Done</span></div><div class="row"><span class="small muted">5 Chapters (#101–#121) · ~25–30 min each</span><button type="button" class="btn sm good" id="kbOncallBtn">⚡ Endless On-Call</button></div></div><div class="kb-cols"><div class="kb-col"><div class="kb-col-hdr"><span>TO DO</span><span>${todo.length}</span></div>${todo.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Queue clear!</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#60a5fa">IN PROGRESS</span><span>${inProg.length}</span></div>${inProg.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Pick a ticket from To Do</div>'}</div><div class="kb-col"><div class="kb-col-hdr"><span style="color:#4ade80">DONE ✓</span><span>${done.length}</span></div>${done.map(cardHtml).join('') || '<div class="small muted" style="padding:6px">Close tickets to move them here</div>'}</div></div><div class="kb-detail"><div style="min-width:0;flex:1"><div class="row" style="margin-bottom:3px"><b style="color:#93c5fd">${selM.code} · ${esc(selM.title)}</b><span class="badge">${week(selM.id)}</span><span class="small muted">Assigned: You · Reporter: ${esc(selM.requester.name)}</span></div><div class="small" style="color:#cbd5e1">${esc(selM.desc)}</div></div><button type="button" class="btn primary sm" id="kbLaunchBtn">Work on ${selM.code} →</button></div></div>`;
 
     host.querySelectorAll('[data-kbsel]').forEach(b => { b.onclick = () => { S.boardSel = Number(b.dataset.kbsel); renderSprintBoard(); }; });
     host.querySelector('#kbLaunchBtn').onclick = () => { switchMission(selM.id, false); if (!S.closed[selM.id]) showTicketIntroCard(selM.id); else openMissionWorkspace(selM.id); };
@@ -5414,7 +5716,10 @@ function getCtx(ctx) {
       'src/payments.py': S.drafts.payCode,
       'src/auth.py': S.drafts.mfAuth,
       'src/orders_repo.py': S.drafts.mfRepo,
-      'tests/test_orders_api.py': S.drafts.mfTests
+      'tests/test_orders_api.py': S.drafts.mfTests,
+      'node/checkout_service.js': S.drafts.nodeAsync,
+      'src/plan_cache.py': S.drafts.redisCache,
+      'infra/s3_policy.json': S.drafts.cloudIam
     };
     if (S.build.envCopied) map['.env'] = S.drafts.localEnv || REPO_FILES['.env.example'];
     return map;
@@ -5436,12 +5741,15 @@ function getCtx(ctx) {
       13: ['src/user_search.py', 'src/routes.py'],
       14: ['src/payments.py', 'src/routes.py'],
       15: ['src/order_report.py', 'src/routes.py'],
-      17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py']
+      17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py'],
+      18: ['node/checkout_service.js', 'node/package.json', 'README.md'],
+      19: ['src/plan_cache.py', 'src/routes.py'],
+      20: ['infra/s3_policy.json', '.env.example']
     };
     const files = fileSets[m] || Object.keys(REPO_FILES).slice(0, 8);
     if (files.length && !files.includes(S.vscFile) && !getLiveRepoMap()[S.vscFile]) S.vscFile = files[0];
 
-    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17);
+    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20);
     const editable = isEditable(S.vscFile);
     const crumbs = files.length ? `orderflow › ${S.vscFile.split('/').join(' › ')}` : 'No folder opened';
     const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
@@ -5473,7 +5781,7 @@ function getCtx(ctx) {
     host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
     host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
-    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17].includes(m)) edHost.append(buildVizStrip(m));
+    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -5624,6 +5932,39 @@ function getCtx(ctx) {
         bar.innerHTML = drawMfBadges(evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests));
         renderRibbon();
       }, 175));
+    } else if (m === 18 && S.vscFile === 'node/checkout_service.js') {
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${S.nodeTask.passed ? 'good' : 'warn'}">${S.nodeTask.passed ? '✓ Node.js async tests passed!' : 'Fix missing await & catch rejected Promises -> run node --test below'}</span>`;
+      edHost.append(bar, makeEditor('nodeAsyncEd', S.drafts.nodeAsync, v => {
+        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage(); renderRibbon();
+      }, 175));
+    } else if (m === 19 && S.vscFile === 'src/plan_cache.py') {
+      const st = evalRedisCache(S.drafts.redisCache);
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade'}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
+      edHost.append(bar, makeEditor('redisCacheEd', S.drafts.redisCache, v => {
+        S.drafts.redisCache = v; S.verified[19] = false; saveStorage();
+        const c = evalRedisCache(v);
+        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'warn');
+        bar.querySelector('.badge').textContent = c.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade';
+        renderRibbon();
+      }, 175));
+      bar.querySelector('#vscTestRedis').onclick = () => { S.api.activeReq = 'redis'; openApp('postman', 'left'); };
+    } else if (m === 20 && S.vscFile === 'infra/s3_policy.json') {
+      const st = evalCloudIam(S.drafts.cloudIam);
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + esc(st.reasons[0] || 'Fix IAM policy')}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
+      edHost.append(bar, makeEditor('cloudIamEd', S.drafts.cloudIam, v => {
+        S.drafts.cloudIam = v; S.verified[20] = false; saveStorage();
+        const c = evalCloudIam(v);
+        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'bad');
+        bar.querySelector('.badge').textContent = c.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + (c.reasons[0] || 'Fix IAM policy');
+        renderRibbon();
+      }, 185));
+      bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(getLiveRepoMap()[S.vscFile] || '')}</code></pre></div>`;
@@ -5899,6 +6240,44 @@ function getCtx(ctx) {
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runMfCmd(); } });
+    } else if (m === 18) {
+      const prompt = 'PS C:\\work\\orderflow\\node>';
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js' : 'Node.js'}</span></div><div class="row"><button type="button" class="btn primary sm" id="nodeTestBtn">▶ Run node --test</button></div></div><pre class="term-out" id="nodeTermOut" style="height:108px"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><input id="nodeTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="Run node --test or npm ci..."><button type="button" class="btn primary sm" id="nodeTermRun">Run</button></div></div>`;
+      const out = botHost.querySelector('#nodeTermOut'); out.textContent = S.nodeTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      const inp = botHost.querySelector('#nodeTermIn');
+      const runNodeCmd = async cmdStr => {
+        const raw = (cmdStr || inp.value || '').trim(); if (!raw) return;
+        S.nodeTask.log.push(`${prompt} ${raw}`);
+        inp.value = '';
+        if (/^npm\s+ci$/i.test(raw)) {
+          S.nodeTask.log.push('✓ added 0 packages from package-lock.json in 0.28s (exact lockfile match, 0 drift)');
+          playChime('good'); saveStorage(); renderAll(); return;
+        }
+        if (/^(?:node\s+--test|npm\s+test)/i.test(raw)) {
+          if (LIVE.active && LIVE.enabled) {
+            const nr = await runLiveNode(S.drafts.nodeAsync);
+            if (nr) {
+              S.nodeTask.passed = nr.ok;
+              S.nodeTask.log.push(`$ node --test (Live PC · Real Node.js)\n${nr.out}`);
+              playChime(nr.ok ? 'good' : 'bad');
+              if (nr.ok) { S.verified[18] = true; showToast('✓ Real Node.js async tests passed!'); openApp('chat'); }
+              saveStorage(); renderAll(); return;
+            }
+          }
+          const res = await evalNodeAsync(S.drafts.nodeAsync);
+          S.nodeTask.passed = res.ok;
+          S.nodeTask.log.push('$ node --test checkout.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + (res.ok ? '\n✓ 2 passed!' : ''));
+          playChime(res.ok ? 'good' : 'bad');
+          if (res.ok) { S.verified[18] = true; showToast('✓ Node.js async tests passed!'); openApp('chat'); }
+          saveStorage(); renderAll(); return;
+        }
+        const sh = runRealShell(raw, { cwd: 'C:\\work\\orderflow\\node', emptyRepo: false });
+        S.nodeTask.log.push(sh.handled ? sh.out : 'Try: node --test | npm ci | cat node/package.json');
+        saveStorage(); renderAll();
+      };
+      botHost.querySelector('#nodeTestBtn').onclick = () => runNodeCmd('node --test');
+      botHost.querySelector('#nodeTermRun').onclick = () => runNodeCmd();
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runNodeCmd(); } });
     }
   }
 
@@ -5923,7 +6302,9 @@ function getCtx(ctx) {
       ['staging', 'POST', '/orders (Staging)'],
       ['security', 'GET', `/orders/${V.authz.orderId} (Authz)`],
       ['sqli', 'GET', '/users/search (SQLi)'],
-      ['payments', 'POST', '/payments (Idempotency)']
+      ['payments', 'POST', '/payments (Idempotency)'],
+      ['redis', 'GET', `/users/${V.user.id}/plan (Redis)`],
+      ['iam', 'GET', '/invoices/inv-402.pdf (S3 IAM)']
     ];
     host.innerHTML = `<div class="pm-shell"><div class="pm-side"><div class="vsc-side-hdr">Collections · OrderFlow</div>${reqs.map(([k, met, lbl]) => `<button type="button" class="pm-req-btn ${k === reqKey ? 'active' : ''}" data-pmr="${k}"><span class="small" style="color:${met === 'GET' ? '#6bdd9a' : '#ffe47e'};font-weight:700">${met}</span><span>${lbl}</span></button>`).join('')}</div><div class="pm-main" id="pmMain"></div></div>`;
     host.querySelectorAll('[data-pmr]').forEach(b => {
@@ -5933,6 +6314,80 @@ function getCtx(ctx) {
       };
     });
     const main = host.querySelector('#pmMain');
+
+    if (reqKey === 'redis') {
+      const rd = S.redis;
+      const sz = new Blob([rd.lastResp || '']).size;
+      main.innerHTML = `<div id="pmRedisViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/users/${V.user.id}/plan" readonly><button type="button" class="btn orange" id="pmRdGet">GET Plan</button><button type="button" class="btn primary sm" id="pmRdUpgrade">POST Upgrade → Pro</button><button type="button" class="btn sm ghost" id="pmRdReset">Reset</button></div><div class="small muted"><span class="badge info">Postgres DB: ${esc(rd.dbPlan)}</span> <span class="badge ${rd.cacheVal ? 'warn' : ''}">Redis plan:${V.user.id} = ${rd.cacheVal ? esc(rd.cacheVal) + (rd.cacheTtl ? ` (TTL ${rd.cacheTtl}s)` : ' (NO TTL!)') : '(empty)'}</span> <span class="badge ${rd.reproStale ? 'good' : ''}">${rd.reproStale ? '✓' : '○'} Stale HIT seen</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${rd.lastStatus.includes('✓') ? 'good' : rd.lastStatus.includes('STALE') ? 'bad' : ''}">${esc(rd.lastStatus)}</span><span>6 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(rd.lastResp)}</pre>`;
+      main.querySelector('#pmRedisViz').append(buildVizStrip(19));
+      main.querySelector('#pmRdReset').onclick = () => { rd.dbPlan = 'free'; rd.cacheVal = null; rd.cacheTtl = null; rd.lastStatus = 'Reset'; rd.lastResp = 'Cache cleared & DB reset to "free".'; renderPostman(); };
+      main.querySelector('#pmRdUpgrade').onclick = async () => {
+        let st = evalRedisCache(S.drafts.redisCache);
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('redis', { 'src/plan_cache.py': S.drafts.redisCache });
+          if (lr) st = { ...st, ok: lr.ok, invalidates: lr.ok || st.invalidates };
+        }
+        rd.dbPlan = 'pro';
+        if (st.invalidates) { rd.cacheVal = null; rd.cacheTtl = null; }
+        rd.lastStatus = st.invalidates ? '200 OK · Upgraded & Redis key evicted' : '200 OK · Upgraded in Postgres (Redis NOT evicted!)';
+        rd.lastResp = JSON.stringify({ ok: true, db_plan: 'pro', redis_evicted: !!st.invalidates, next: 'Now click GET Plan to verify what the API returns!' }, null, 2);
+        saveStorage(); renderAll();
+      };
+      main.querySelector('#pmRdGet').onclick = async () => {
+        let st = evalRedisCache(S.drafts.redisCache);
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('redis', { 'src/plan_cache.py': S.drafts.redisCache });
+          if (lr) st = { ...st, ok: lr.ok, hasTtl: lr.ok || st.hasTtl, invalidates: lr.ok || st.invalidates };
+        }
+        if (rd.cacheVal) {
+          const stale = rd.cacheVal !== rd.dbPlan;
+          if (stale) {
+            rd.reproStale = true;
+            rd.lastStatus = '200 OK · X-Cache: HIT (STALE DATA!)';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.cacheVal, x_cache: 'HIT', db_actual: rd.dbPlan, bug: 'Postgres says "pro" but Redis returned stale "free"! Fix src/plan_cache.py.' }, null, 2);
+            playChime('bad'); showToast('Stale Redis HIT reproduced! Add TTL + redis.delete in src/plan_cache.py.');
+          } else {
+            rd.lastStatus = '200 OK · X-Cache: HIT';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.cacheVal, x_cache: 'HIT', ttl_sec: rd.cacheTtl }, null, 2);
+          }
+        } else {
+          rd.cacheVal = rd.dbPlan;
+          rd.cacheTtl = st.hasTtl ? 300 : null;
+          if (rd.dbPlan === 'pro' && st.ok) {
+            rd.lastStatus = '200 OK · X-Cache: MISS -> Fresh "pro" cached (TTL 300s) ✓';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: 'pro', x_cache: 'MISS', cached_with_ttl: 300 }, null, 2);
+            S.verified[19] = true; playChime('good'); showToast('✓ Stale Redis cache fixed & verified!'); openApp('chat');
+          } else {
+            rd.lastStatus = '200 OK · X-Cache: MISS (cached)';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.dbPlan, x_cache: 'MISS', ttl_sec: rd.cacheTtl, note: rd.dbPlan === 'free' ? 'Now click POST Upgrade -> Pro, then GET Plan again.' : 'Add a TTL (setex/ex=) and redis.delete in src/plan_cache.py.' }, null, 2);
+          }
+        }
+        saveStorage(); renderAll();
+      };
+      return;
+    }
+
+    if (reqKey === 'iam') {
+      const im = S.iam;
+      const sz = new Blob([im.lastResp || '']).size;
+      main.innerHTML = `<div id="pmIamViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="https://s3.orderflow.local/orderflow-invoices/receipts/inv-402.pdf" readonly><button type="button" class="btn orange" id="pmIamSend">Send</button></div><div class="small muted">Evaluates <code>infra/s3_policy.json</code> with AWS IAM rules (Explicit Deny &gt; Allow &gt; Default Deny + Least Privilege)</div><div class="row" style="justify-content:space-between"><span class="small muted">Response · AWS S3</span><div class="pm-resp-meta"><span class="badge ${im.lastStatus.includes('200') ? 'good' : im.lastStatus.includes('403') ? 'bad' : ''}">${esc(im.lastStatus)}</span><span>18 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(im.lastResp)}</pre>`;
+      main.querySelector('#pmIamViz').append(buildVizStrip(20));
+      main.querySelector('#pmIamSend').onclick = () => {
+        const res = evalCloudIam(S.drafts.cloudIam);
+        if (!res.ok) {
+          im.reproDenied = true;
+          im.lastStatus = res.overbroad ? '403 Policy Rejected (Wildcard Violation)' : '403 AccessDenied';
+          im.lastResp = JSON.stringify({ error: res.overbroad ? 'SecurityPolicyViolation' : 'AccessDenied', bucket: 'orderflow-invoices', key: 'receipts/inv-402.pdf', details: res.reasons }, null, 2);
+          playChime('bad'); showToast('403 AccessDenied — inspect infra/s3_policy.json in VS Code.');
+        } else {
+          im.lastStatus = '200 OK · Presigned PDF Ready ✓';
+          im.lastResp = JSON.stringify({ ok: true, status: 200, action: 's3:GetObject', resource: 'arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf', least_privilege: 'verified' }, null, 2);
+          S.verified[20] = true; playChime('good'); showToast('✓ Least-privilege S3 IAM policy verified!'); openApp('chat');
+        }
+        saveStorage(); renderAll();
+      };
+      return;
+    }
 
     if (reqKey === 'fresh') {
       const au = S.author;
@@ -7467,6 +7922,9 @@ function getCtx(ctx) {
     else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
     else if (S.mission === 16) { S.vscFile = 'src/order_report.py'; }
     else if (S.mission === 17) { S.vscFile = S.blindMode ? 'README.md' : 'src/auth.py'; }
+    else if (S.mission === 18) { S.vscFile = S.blindMode ? 'README.md' : 'node/checkout_service.js'; }
+    else if (S.mission === 19) { S.vscFile = S.blindMode ? 'README.md' : 'src/plan_cache.py'; S.api.activeReq = 'redis'; }
+    else if (S.mission === 20) { S.vscFile = S.blindMode ? 'README.md' : 'infra/s3_policy.json'; S.api.activeReq = 'iam'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

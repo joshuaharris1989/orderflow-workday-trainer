@@ -113,6 +113,10 @@
     return await livePost('/api/python', { suite, files, ctx });
   }
 
+  async function runLiveNode(code) {
+    return await livePost('/api/node', { code });
+  }
+
   async function runLiveSql(sql) {
     return await livePost('/api/sql', { sql });
   }

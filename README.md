@@ -17,12 +17,13 @@ No installation, backend server, or internet connection is required.
 
 ## What You Practice
 
-The simulator includes **18 connected tickets** organized into **4 chapters** (Setup/Build → Core Debugging → Production/CI → Hiring Bar):
+The simulator includes **21 connected tickets** organized into **5 chapters** (~25–30 minutes per chapter):
 
 - **Chapter 1 · Setup & Build From Scratch (`#101`–`#103`):** Git cloning & feature branching, creating local `.env`, authoring a `Dockerfile`, running `docker build` + real `git add` / `git commit -m` / `git push`, and writing your first nested JSON API request (`201 Created`) and SQL `SELECT ... WHERE` verification query from a blank editor.
-- **Chapter 2 · Core Debugging (`#104`–`#107`):** Docker port/environment crashes, reading multi-frame Python tracebacks & HTTP `401`/`422` schema fixes, read-first SQL `JOIN` & primary-key scoped `UPDATE`, and auditing an AI-generated pull request (merge conflicts, weak tests, mutable defaults).
+- **Chapter 2 · Core Debugging (`#104`–`#107`):** Docker port/environment crashes (real crashable `docker compose up` in Live PC Mode), reading multi-frame Python tracebacks & HTTP `401`/`422` schema fixes, read-first SQL `JOIN` & primary-key scoped `UPDATE`, and auditing an AI-generated pull request (real 2-branch Git merge conflict, weak tests, mutable defaults).
 - **Chapter 3 · Production, Security, Browser & CI (`#108`–`#113`):** Layered staging triage (`nslookup` → TCP → logs → API), `403` IDOR authorization fixes, P1 triage with `git revert`, Browser DevTools (`F12`), CORS & HTML-vs-JSON `404` debugging, `.gitignore` secret hygiene & typosquatted dependency traps, and repairing a failing GitHub Actions CI pipeline.
-- **Chapter 4 · Hiring Bar (`#114`–`#118`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + HTTP `429` (`Retry-After`) + customer escalation updates, eliminating an `N+1` query bottleneck with CTEs (`WITH`) + `ROW_NUMBER()`, profiling `EXPLAIN ANALYZE` (`Seq Scan` → `CREATE INDEX` → `Index Scan`), and shipping a **3-file capstone** (`src/auth.py` JWT expiry, `src/orders_repo.py` cursor pagination, `tests/test_orders_api.py` + `pytest -v`).
+- **Chapter 4 · Backend Hiring Bar (`#114`–`#118`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + real 10-thread concurrent burst + HTTP `429` (`Retry-After`), eliminating an `N+1` query bottleneck with CTEs (`WITH`) + `ROW_NUMBER()`, profiling `EXPLAIN ANALYZE` (`Seq Scan` → `CREATE INDEX` → `Index Scan`), and shipping a **3-file capstone** (`src/auth.py` JWT expiry, `src/orders_repo.py` cursor pagination, `tests/test_orders_api.py` + `pytest -v`).
+- **Chapter 5 · Modern Cloud & Full-Stack Systems (`#119`–`#121`):** Node.js async/await, unhandled Promise rejections & `npm ci` (real `node --test` in Live PC Mode), Redis cache-aside TTLs & write invalidation (`redis.delete`), and AWS Cloud IAM / S3 `403 AccessDenied` least-privilege policy debugging.
 
 ### Workstation & Practice Modes
 - **9 Desktop Apps + Real-Feel Shared Shell:** TeamChat, Sprint Board, VS Code, Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal — with a shared shell engine supporting `ls -la`, `cat`, `grep`, `git diff`, `git branch`, `docker ps`, `docker images`, `curl -i`, `lsof`, `chmod`, `pytest -v`, and `| grep` pipes.
@@ -35,7 +36,7 @@ The simulator includes **18 connected tickets** organized into **4 chapters** (S
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~592 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~662 KB, 0 external deps)
 ├── Start-OrderFlow-Live.bat    # 1-click Windows launcher for Live PC Engine (http://127.0.0.1:8787)
 ├── Pin-To-Desktop.bat          # Creates an "OrderFlow Live PC" shortcut on your Windows Desktop
 ├── src/

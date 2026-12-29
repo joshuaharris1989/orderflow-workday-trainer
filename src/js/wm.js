@@ -248,8 +248,8 @@
   function openMissionWorkspace(mIdx) {
     const idx = mIdx !== undefined ? mIdx : S.mission;
     const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
-    // Single-focus solo workspace for #101, #102, #106, #117, #118 until verified -> TeamChat pings in!
-    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17) && !S.verified[idx]) {
+    // Single-focus solo workspace for #101, #102, #106, #117, #118, #119 until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17 || idx === 18) && !S.verified[idx]) {
       const soloKey = (idx === 5 || idx === 16) ? 'supabase' : 'vscode';
       closeAllApps();
       const w = WM.wins[soloKey];
@@ -574,6 +574,30 @@
           { lbl: 'VS Code (src/orders_repo.py): Filter rows with id > cursor before [:limit] in list_orders_page.', done: evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).repoOk },
           { lbl: 'VS Code (tests/test_orders_api.py): Add expired-JWT & cursor tests, then run pytest -v in Terminal.', done: S.verified[17] }
         ]
+      },
+      {
+        story: 'Our Node.js checkout worker returns totalCents: undefined and crashes on upstream timeouts. Fix the missing await and add try/catch in node/checkout_service.js, then run node --test.',
+        steps: [
+          { lbl: 'VS Code (node/checkout_service.js): Add await before fetchOrderAsync(orderId) and wrap in try/catch returning { ok: false, status: 502 }.', done: S.nodeTask.passed || S.verified[18] },
+          { lbl: 'VS Code Terminal: Run node --test (and optionally npm ci) to verify both async tests pass.', done: S.verified[18] },
+          { lbl: 'Defend & close #119 in TeamChat.', done: S.closed[18] }
+        ]
+      },
+      {
+        story: `Customer ${V.user.name} upgraded to Pro in Postgres, yet GET /users/${V.user.id}/plan keeps returning stale "free" from Redis! Reproduce in Postman, add a TTL + redis.delete() in src/plan_cache.py, and re-verify.`,
+        steps: [
+          { lbl: 'Postman (left): Click GET Plan -> POST Upgrade -> GET Plan to reproduce stale X-Cache: HIT.', done: S.redis.reproStale || S.verified[19] },
+          { lbl: 'VS Code (right, src/plan_cache.py): Add TTL (setex / ex=300) and redis.delete(f"plan:{user_id}") on upgrade.', done: evalRedisCache(S.drafts.redisCache).ok },
+          { lbl: 'Postman (left): Upgrade + GET Plan to confirm fresh "pro" with TTL 300s, then defend & close #120.', done: S.verified[19] }
+        ]
+      },
+      {
+        story: 'Invoice PDF downloads fail with AWS S3 403 AccessDenied. Reproduce in Postman, fix the explicit Deny and least-privilege s3:GetObject rule in infra/s3_policy.json, and re-verify 200 OK.',
+        steps: [
+          { lbl: 'Postman (left): Click Send on GET /invoices/inv-402.pdf to inspect the 403 AccessDenied error.', done: S.iam.reproDenied || S.verified[20] },
+          { lbl: 'VS Code (right, infra/s3_policy.json): Remove the explicit Deny and allow exact s3:GetObject on arn:aws:s3:::orderflow-invoices/receipts/* (no wildcards *).', done: evalCloudIam(S.drafts.cloudIam).ok },
+          { lbl: 'Postman (left): Re-send to confirm 200 OK Presigned PDF Ready, then defend & close #121.', done: S.verified[20] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -632,7 +656,10 @@
         'Retries on POST /payments are double-charging customers. Reproduce, make it idempotent, and verify replay.',
         'GET /reports/latest-orders takes 3.8s. Inspect the slow trace and replace the N+1 pattern with 1 fast query.',
         'Order history lookups take 412 ms on 120k rows. Profile the SQL query plan, index it, and verify Index Scan.',
-        'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.'
+        'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.',
+        'Our Node.js checkout worker returns undefined totals and crashes on upstream rejections. Diagnose and pass node --test.',
+        'Upgraded customers still see Free plan responses from the API. Reproduce stale caching, fix TTL + invalidation, and verify.',
+        'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.'
       ];
       return {
         cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
@@ -769,11 +796,24 @@
       if (!S.dbIndex.hasIndex) return stepObj('STEP 2/3 · CREATE B-TREE INDEX', 'Run `CREATE INDEX idx_orders_user_id ON orders (user_id);` in Supabase Studio to index the filtered foreign key.');
       return stepObj('STEP 3/3 · VERIFY INDEX SCAN', `Click Load EXPLAIN ANALYZE and ▶ Run again to confirm Postgres switches to \`Index Scan\` (0.42 ms).`);
     }
-    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
-    if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
-    if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
-    if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
-    return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
+    if (m === 17) {
+      const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
+      if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
+      if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
+      return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
+    }
+    if (m === 18) {
+      return stepObj('STEP 1/2 · FIX ASYNC & RUN NODE --TEST', 'VS Code (`node/checkout_service.js`): Add `await` before `fetchOrderAsync(orderId)` inside a `try/catch` returning `{ ok: false, status: 502 }`, then run `node --test`.');
+    }
+    if (m === 19) {
+      if (!S.redis.reproStale && !evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 1/3 · REPRODUCE STALE CACHE', 'Postman (left): Click `GET Plan` -> `POST Upgrade → Pro` -> `GET Plan` again to reproduce stale `"free"` (`X-Cache: HIT`).');
+      if (!evalRedisCache(S.drafts.redisCache).ok) return stepObj('STEP 2/3 · ADD TTL & INVALIDATE', 'VS Code (`src/plan_cache.py`): Use `redis.setex(key, 300, plan)` (or `ex=300`) and call `redis.delete(f"plan:{user_id}")` inside `upgrade_user_plan`.');
+      return stepObj('STEP 3/3 · VERIFY FRESH PRO', 'Cache code ready! In Postman (left), click `POST Upgrade → Pro` then `GET Plan` to confirm fresh `"pro"` (TTL 300s).');
+    }
+    if (!S.iam.reproDenied && !evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 1/3 · REPRODUCE 403', 'Postman (left): Click `Send` on `GET /invoices/inv-402.pdf` to see the AWS S3 `403 AccessDenied` error.');
+    if (!evalCloudIam(S.drafts.cloudIam).ok) return stepObj('STEP 2/3 · FIX LEAST-PRIVILEGE IAM', 'VS Code (`infra/s3_policy.json`): Remove the explicit `Deny` statement and allow exact `"s3:GetObject"` on `"arn:aws:s3:::orderflow-invoices/receipts/*"` (no `*` wildcards).');
+    return stepObj('STEP 3/3 · VERIFY 200 OK', 'IAM policy looks clean! Click `Send` in Postman (left) to verify `200 OK · Presigned PDF Ready`.');
   }
 
   function renderMissionBar() {
@@ -896,11 +936,31 @@
       { lbl: '3. Index Scan', done: S.verified[16] },
       { lbl: '4. Defend & Close', done: cl }
     ];
-    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+    if (m === 17) {
+      const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+      return [
+        { lbl: '1. auth.py JWT', done: mf.authOk },
+        { lbl: '2. repo Cursor', done: mf.repoOk },
+        { lbl: '3. Tests & Pytest', done: S.verified[17] },
+        { lbl: '4. Defend & Close', done: cl }
+      ];
+    }
+    if (m === 18) return [
+      { lbl: '1. Fix Async/Catch', done: S.nodeTask.passed || S.verified[18] },
+      { lbl: '2. node --test', done: S.verified[18] },
+      { lbl: '3. Defend', done: S.verified[18] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    if (m === 19) return [
+      { lbl: '1. Repro Stale HIT', done: S.redis.reproStale || S.verified[19] },
+      { lbl: '2. TTL & Delete', done: evalRedisCache(S.drafts.redisCache).ok },
+      { lbl: '3. Verify Fresh', done: S.verified[19] },
+      { lbl: '4. Defend & Close', done: cl }
+    ];
     return [
-      { lbl: '1. auth.py JWT', done: mf.authOk },
-      { lbl: '2. repo Cursor', done: mf.repoOk },
-      { lbl: '3. Tests & Pytest', done: S.verified[17] },
+      { lbl: '1. Repro 403', done: S.iam.reproDenied || S.verified[20] },
+      { lbl: '2. Least-Priv IAM', done: evalCloudIam(S.drafts.cloudIam).ok },
+      { lbl: '3. Verify 200', done: S.verified[20] },
       { lbl: '4. Defend & Close', done: cl }
     ];
   }
@@ -975,7 +1035,7 @@
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
-    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Full Hiring Bar Capstone Complete!' };
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 20: 'Chapter 5 · Modern Systems Complete — All 21/21 Tickets Done!' };
     const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
       ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
       : '';

@@ -18,7 +18,9 @@
       ['staging', 'POST', '/orders (Staging)'],
       ['security', 'GET', `/orders/${V.authz.orderId} (Authz)`],
       ['sqli', 'GET', '/users/search (SQLi)'],
-      ['payments', 'POST', '/payments (Idempotency)']
+      ['payments', 'POST', '/payments (Idempotency)'],
+      ['redis', 'GET', `/users/${V.user.id}/plan (Redis)`],
+      ['iam', 'GET', '/invoices/inv-402.pdf (S3 IAM)']
     ];
     host.innerHTML = `<div class="pm-shell"><div class="pm-side"><div class="vsc-side-hdr">Collections · OrderFlow</div>${reqs.map(([k, met, lbl]) => `<button type="button" class="pm-req-btn ${k === reqKey ? 'active' : ''}" data-pmr="${k}"><span class="small" style="color:${met === 'GET' ? '#6bdd9a' : '#ffe47e'};font-weight:700">${met}</span><span>${lbl}</span></button>`).join('')}</div><div class="pm-main" id="pmMain"></div></div>`;
     host.querySelectorAll('[data-pmr]').forEach(b => {
@@ -28,6 +30,80 @@
       };
     });
     const main = host.querySelector('#pmMain');
+
+    if (reqKey === 'redis') {
+      const rd = S.redis;
+      const sz = new Blob([rd.lastResp || '']).size;
+      main.innerHTML = `<div id="pmRedisViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/users/${V.user.id}/plan" readonly><button type="button" class="btn orange" id="pmRdGet">GET Plan</button><button type="button" class="btn primary sm" id="pmRdUpgrade">POST Upgrade → Pro</button><button type="button" class="btn sm ghost" id="pmRdReset">Reset</button></div><div class="small muted"><span class="badge info">Postgres DB: ${esc(rd.dbPlan)}</span> <span class="badge ${rd.cacheVal ? 'warn' : ''}">Redis plan:${V.user.id} = ${rd.cacheVal ? esc(rd.cacheVal) + (rd.cacheTtl ? ` (TTL ${rd.cacheTtl}s)` : ' (NO TTL!)') : '(empty)'}</span> <span class="badge ${rd.reproStale ? 'good' : ''}">${rd.reproStale ? '✓' : '○'} Stale HIT seen</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${rd.lastStatus.includes('✓') ? 'good' : rd.lastStatus.includes('STALE') ? 'bad' : ''}">${esc(rd.lastStatus)}</span><span>6 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(rd.lastResp)}</pre>`;
+      main.querySelector('#pmRedisViz').append(buildVizStrip(19));
+      main.querySelector('#pmRdReset').onclick = () => { rd.dbPlan = 'free'; rd.cacheVal = null; rd.cacheTtl = null; rd.lastStatus = 'Reset'; rd.lastResp = 'Cache cleared & DB reset to "free".'; renderPostman(); };
+      main.querySelector('#pmRdUpgrade').onclick = async () => {
+        let st = evalRedisCache(S.drafts.redisCache);
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('redis', { 'src/plan_cache.py': S.drafts.redisCache });
+          if (lr) st = { ...st, ok: lr.ok, invalidates: lr.ok || st.invalidates };
+        }
+        rd.dbPlan = 'pro';
+        if (st.invalidates) { rd.cacheVal = null; rd.cacheTtl = null; }
+        rd.lastStatus = st.invalidates ? '200 OK · Upgraded & Redis key evicted' : '200 OK · Upgraded in Postgres (Redis NOT evicted!)';
+        rd.lastResp = JSON.stringify({ ok: true, db_plan: 'pro', redis_evicted: !!st.invalidates, next: 'Now click GET Plan to verify what the API returns!' }, null, 2);
+        saveStorage(); renderAll();
+      };
+      main.querySelector('#pmRdGet').onclick = async () => {
+        let st = evalRedisCache(S.drafts.redisCache);
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('redis', { 'src/plan_cache.py': S.drafts.redisCache });
+          if (lr) st = { ...st, ok: lr.ok, hasTtl: lr.ok || st.hasTtl, invalidates: lr.ok || st.invalidates };
+        }
+        if (rd.cacheVal) {
+          const stale = rd.cacheVal !== rd.dbPlan;
+          if (stale) {
+            rd.reproStale = true;
+            rd.lastStatus = '200 OK · X-Cache: HIT (STALE DATA!)';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.cacheVal, x_cache: 'HIT', db_actual: rd.dbPlan, bug: 'Postgres says "pro" but Redis returned stale "free"! Fix src/plan_cache.py.' }, null, 2);
+            playChime('bad'); showToast('Stale Redis HIT reproduced! Add TTL + redis.delete in src/plan_cache.py.');
+          } else {
+            rd.lastStatus = '200 OK · X-Cache: HIT';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.cacheVal, x_cache: 'HIT', ttl_sec: rd.cacheTtl }, null, 2);
+          }
+        } else {
+          rd.cacheVal = rd.dbPlan;
+          rd.cacheTtl = st.hasTtl ? 300 : null;
+          if (rd.dbPlan === 'pro' && st.ok) {
+            rd.lastStatus = '200 OK · X-Cache: MISS -> Fresh "pro" cached (TTL 300s) ✓';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: 'pro', x_cache: 'MISS', cached_with_ttl: 300 }, null, 2);
+            S.verified[19] = true; playChime('good'); showToast('✓ Stale Redis cache fixed & verified!'); openApp('chat');
+          } else {
+            rd.lastStatus = '200 OK · X-Cache: MISS (cached)';
+            rd.lastResp = JSON.stringify({ user_id: V.user.id, plan: rd.dbPlan, x_cache: 'MISS', ttl_sec: rd.cacheTtl, note: rd.dbPlan === 'free' ? 'Now click POST Upgrade -> Pro, then GET Plan again.' : 'Add a TTL (setex/ex=) and redis.delete in src/plan_cache.py.' }, null, 2);
+          }
+        }
+        saveStorage(); renderAll();
+      };
+      return;
+    }
+
+    if (reqKey === 'iam') {
+      const im = S.iam;
+      const sz = new Blob([im.lastResp || '']).size;
+      main.innerHTML = `<div id="pmIamViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="https://s3.orderflow.local/orderflow-invoices/receipts/inv-402.pdf" readonly><button type="button" class="btn orange" id="pmIamSend">Send</button></div><div class="small muted">Evaluates <code>infra/s3_policy.json</code> with AWS IAM rules (Explicit Deny &gt; Allow &gt; Default Deny + Least Privilege)</div><div class="row" style="justify-content:space-between"><span class="small muted">Response · AWS S3</span><div class="pm-resp-meta"><span class="badge ${im.lastStatus.includes('200') ? 'good' : im.lastStatus.includes('403') ? 'bad' : ''}">${esc(im.lastStatus)}</span><span>18 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(im.lastResp)}</pre>`;
+      main.querySelector('#pmIamViz').append(buildVizStrip(20));
+      main.querySelector('#pmIamSend').onclick = () => {
+        const res = evalCloudIam(S.drafts.cloudIam);
+        if (!res.ok) {
+          im.reproDenied = true;
+          im.lastStatus = res.overbroad ? '403 Policy Rejected (Wildcard Violation)' : '403 AccessDenied';
+          im.lastResp = JSON.stringify({ error: res.overbroad ? 'SecurityPolicyViolation' : 'AccessDenied', bucket: 'orderflow-invoices', key: 'receipts/inv-402.pdf', details: res.reasons }, null, 2);
+          playChime('bad'); showToast('403 AccessDenied — inspect infra/s3_policy.json in VS Code.');
+        } else {
+          im.lastStatus = '200 OK · Presigned PDF Ready ✓';
+          im.lastResp = JSON.stringify({ ok: true, status: 200, action: 's3:GetObject', resource: 'arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf', least_privilege: 'verified' }, null, 2);
+          S.verified[20] = true; playChime('good'); showToast('✓ Least-privilege S3 IAM policy verified!'); openApp('chat');
+        }
+        saveStorage(); renderAll();
+      };
+      return;
+    }
 
     if (reqKey === 'fresh') {
       const au = S.author;

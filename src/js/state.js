@@ -40,6 +40,9 @@
       author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or 📖 Syntax Pattern), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
       dbIndex: { hasIndex: false, ranSeqScan: false, ranIdxScan: false },
       mf: { pytestPassed: false, log: ['PS C:\\work\\orderflow> # Fix src/auth.py, src/orders_repo.py & tests/test_orders_api.py, then run: pytest -v'] },
+      nodeTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/checkout_service.js, then run: node --test (or npm ci)'] },
+      redis: { dbPlan: 'free', cacheVal: null, cacheTtl: null, reproStale: false, lastStatus: 'Not tested yet', lastResp: `1) Click GET Plan to warm Redis cache, 2) Click Upgrade to Pro, 3) Click GET Plan again to reproduce the stale "free" (X-Cache: HIT) bug.` },
+      iam: { reproDenied: false, lastStatus: 'Not tested yet', lastResp: 'Click Send to test GET /invoices/inv-402.pdf against infra/s3_policy.json.' },
       docker: { status: 'Exited (1)', port: `${V.docker.port}:${V.docker.port}`, health: 'unhealthy', tab: 'logs', logs: `Previous start: FATAL required ${V.docker.env} is missing; exit 1\nCurrent start: failed to bind host port ${V.docker.port}: address already in use\nHint: orderflow-api listens on container port ${V.docker.port}.` },
       api: {
         activeReq: 'local', subtab: 'body', status: '422 Unprocessable Entity', ok: false,
@@ -149,7 +152,7 @@
           if (d.diagDone && typeof d.diagDone === 'object') Object.assign(S.oncall.diagDone, { ip: !!d.diagDone.ip, dns: !!d.diagDone.dns, tcp: !!d.diagDone.tcp });
           if (Array.isArray(d.handoffs)) d.handoffs.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && typeof v === 'string') S.handoffs[ni] = v.slice(0, 1000); });
           if (d.drafts && typeof d.drafts === 'object') {
-            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
+            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql', 'indexSql', 'mfAuth', 'mfRepo', 'mfTests', 'nodeAsync', 'redisCache', 'cloudIam'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
             if (Array.isArray(d.drafts.apiHeaders)) S.drafts.apiHeaders = d.drafts.apiHeaders.slice(0, 6);
             if (Array.isArray(d.drafts.oncallHeaders)) S.drafts.oncallHeaders = d.drafts.oncallHeaders.slice(0, 6);
           }

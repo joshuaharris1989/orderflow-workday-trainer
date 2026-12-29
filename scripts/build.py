@@ -25,7 +25,7 @@ JS_MODULES = [
 def strip_esm_syntax(source: str) -> str:
     """Strip ES module import/export wrappers when bundling into the offline file:// IIFE."""
     out = re.sub(r"(?m)^[ \t]*import\s+[^\n]+;\s*\n?", "", source)
-    out = re.sub(r"(?m)^([ \t]*)export\s+(?=(?:function|const|let|var|class)\b)", r"\1", out)
+    out = re.sub(r"(?m)^([ \t]*)export\s+(?=(?:async\s+function|function|const|let|var|class)\b)", r"\1", out)
     out = re.sub(r"(?m)^[ \t]*export\s*\{[^}]*\}\s*;?\s*\n?", "", out)
     return out
 

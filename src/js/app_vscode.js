@@ -16,7 +16,10 @@
       'src/payments.py': S.drafts.payCode,
       'src/auth.py': S.drafts.mfAuth,
       'src/orders_repo.py': S.drafts.mfRepo,
-      'tests/test_orders_api.py': S.drafts.mfTests
+      'tests/test_orders_api.py': S.drafts.mfTests,
+      'node/checkout_service.js': S.drafts.nodeAsync,
+      'src/plan_cache.py': S.drafts.redisCache,
+      'infra/s3_policy.json': S.drafts.cloudIam
     };
     if (S.build.envCopied) map['.env'] = S.drafts.localEnv || REPO_FILES['.env.example'];
     return map;
@@ -38,12 +41,15 @@
       13: ['src/user_search.py', 'src/routes.py'],
       14: ['src/payments.py', 'src/routes.py'],
       15: ['src/order_report.py', 'src/routes.py'],
-      17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py']
+      17: ['src/auth.py', 'src/orders_repo.py', 'tests/test_orders_api.py', 'src/routes.py'],
+      18: ['node/checkout_service.js', 'node/package.json', 'README.md'],
+      19: ['src/plan_cache.py', 'src/routes.py'],
+      20: ['infra/s3_policy.json', '.env.example']
     };
     const files = fileSets[m] || Object.keys(REPO_FILES).slice(0, 8);
     if (files.length && !files.includes(S.vscFile) && !getLiveRepoMap()[S.vscFile]) S.vscFile = files[0];
 
-    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17);
+    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20);
     const editable = isEditable(S.vscFile);
     const crumbs = files.length ? `orderflow › ${S.vscFile.split('/').join(' › ')}` : 'No folder opened';
     const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
@@ -75,7 +81,7 @@
     host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
     host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
-    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17].includes(m)) edHost.append(buildVizStrip(m));
+    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -226,6 +232,39 @@
         bar.innerHTML = drawMfBadges(evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests));
         renderRibbon();
       }, 175));
+    } else if (m === 18 && S.vscFile === 'node/checkout_service.js') {
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${S.nodeTask.passed ? 'good' : 'warn'}">${S.nodeTask.passed ? '✓ Node.js async tests passed!' : 'Fix missing await & catch rejected Promises -> run node --test below'}</span>`;
+      edHost.append(bar, makeEditor('nodeAsyncEd', S.drafts.nodeAsync, v => {
+        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage(); renderRibbon();
+      }, 175));
+    } else if (m === 19 && S.vscFile === 'src/plan_cache.py') {
+      const st = evalRedisCache(S.drafts.redisCache);
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade'}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
+      edHost.append(bar, makeEditor('redisCacheEd', S.drafts.redisCache, v => {
+        S.drafts.redisCache = v; S.verified[19] = false; saveStorage();
+        const c = evalRedisCache(v);
+        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'warn');
+        bar.querySelector('.badge').textContent = c.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade';
+        renderRibbon();
+      }, 175));
+      bar.querySelector('#vscTestRedis').onclick = () => { S.api.activeReq = 'redis'; openApp('postman', 'left'); };
+    } else if (m === 20 && S.vscFile === 'infra/s3_policy.json') {
+      const st = evalCloudIam(S.drafts.cloudIam);
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + esc(st.reasons[0] || 'Fix IAM policy')}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
+      edHost.append(bar, makeEditor('cloudIamEd', S.drafts.cloudIam, v => {
+        S.drafts.cloudIam = v; S.verified[20] = false; saveStorage();
+        const c = evalCloudIam(v);
+        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'bad');
+        bar.querySelector('.badge').textContent = c.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + (c.reasons[0] || 'Fix IAM policy');
+        renderRibbon();
+      }, 185));
+      bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(getLiveRepoMap()[S.vscFile] || '')}</code></pre></div>`;
@@ -501,6 +540,44 @@
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runMfCmd(); } });
+    } else if (m === 18) {
+      const prompt = 'PS C:\\work\\orderflow\\node>';
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node.js' : 'Node.js'}</span></div><div class="row"><button type="button" class="btn primary sm" id="nodeTestBtn">▶ Run node --test</button></div></div><pre class="term-out" id="nodeTermOut" style="height:108px"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><input id="nodeTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="Run node --test or npm ci..."><button type="button" class="btn primary sm" id="nodeTermRun">Run</button></div></div>`;
+      const out = botHost.querySelector('#nodeTermOut'); out.textContent = S.nodeTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      const inp = botHost.querySelector('#nodeTermIn');
+      const runNodeCmd = async cmdStr => {
+        const raw = (cmdStr || inp.value || '').trim(); if (!raw) return;
+        S.nodeTask.log.push(`${prompt} ${raw}`);
+        inp.value = '';
+        if (/^npm\s+ci$/i.test(raw)) {
+          S.nodeTask.log.push('✓ added 0 packages from package-lock.json in 0.28s (exact lockfile match, 0 drift)');
+          playChime('good'); saveStorage(); renderAll(); return;
+        }
+        if (/^(?:node\s+--test|npm\s+test)/i.test(raw)) {
+          if (LIVE.active && LIVE.enabled) {
+            const nr = await runLiveNode(S.drafts.nodeAsync);
+            if (nr) {
+              S.nodeTask.passed = nr.ok;
+              S.nodeTask.log.push(`$ node --test (Live PC · Real Node.js)\n${nr.out}`);
+              playChime(nr.ok ? 'good' : 'bad');
+              if (nr.ok) { S.verified[18] = true; showToast('✓ Real Node.js async tests passed!'); openApp('chat'); }
+              saveStorage(); renderAll(); return;
+            }
+          }
+          const res = await evalNodeAsync(S.drafts.nodeAsync);
+          S.nodeTask.passed = res.ok;
+          S.nodeTask.log.push('$ node --test checkout.test.mjs\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + (res.ok ? '\n✓ 2 passed!' : ''));
+          playChime(res.ok ? 'good' : 'bad');
+          if (res.ok) { S.verified[18] = true; showToast('✓ Node.js async tests passed!'); openApp('chat'); }
+          saveStorage(); renderAll(); return;
+        }
+        const sh = runRealShell(raw, { cwd: 'C:\\work\\orderflow\\node', emptyRepo: false });
+        S.nodeTask.log.push(sh.handled ? sh.out : 'Try: node --test | npm ci | cat node/package.json');
+        saveStorage(); renderAll();
+      };
+      botHost.querySelector('#nodeTestBtn').onclick = () => runNodeCmd('node --test');
+      botHost.querySelector('#nodeTermRun').onclick = () => runNodeCmd();
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runNodeCmd(); } });
     }
   }
 

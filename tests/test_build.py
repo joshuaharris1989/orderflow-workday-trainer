@@ -41,11 +41,11 @@ class TestOfflineBuild(unittest.TestCase):
         )
         self.assertEqual(ext_tags, [], f"Unexpected external tags: {ext_tags}")
 
-    def test_all_eighteen_missions_present(self):
+    def test_all_twenty_one_missions_present(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
-        for num in range(101, 119):
+        for num in range(101, 122):
             self.assertIn(f"#{num}", html, f"Missing ticket #{num} in index.html")
-        for token in ["modeToggleBtn", "narrowTabs", "runRealShell", "evalIndexAndExplain", "evalMultiFileFeature", "RECALL_CARDS", "POSTMORTEMS"]:
+        for token in ["modeToggleBtn", "narrowTabs", "runRealShell", "evalIndexAndExplain", "evalMultiFileFeature", "evalNodeAsync", "evalRedisCache", "evalCloudIam", "RECALL_CARDS", "POSTMORTEMS"]:
             self.assertIn(token, html, f"Missing feature token {token} in index.html")
 
 

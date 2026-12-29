@@ -490,6 +490,41 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
                     unittest.main(verbosity=2)
                 """
             )
+        elif suite == "redis":
+            runner = textwrap.dedent(
+                """\
+                import sys, unittest
+                sys.path.insert(0, "src")
+                import plan_cache
+
+                class FakeDB:
+                    def __init__(self): self.plans = {42: "free"}
+                    def get_plan(self, uid): return self.plans.get(uid, "free")
+                    def update_plan(self, uid, p): self.plans[uid] = p
+
+                class FakeRedis:
+                    def __init__(self): self.store = {}; self.ttls = {}
+                    def get(self, k): return self.store.get(k)
+                    def set(self, k, v, ex=None): self.store[k] = v; self.ttls[k] = ex
+                    def setex(self, k, ttl, v): self.store[k] = v; self.ttls[k] = ttl
+                    def delete(self, k): self.store.pop(k, None); self.ttls.pop(k, None)
+
+                class LiveRedisCacheTests(unittest.TestCase):
+                    def test_ttl_and_invalidation(self):
+                        db, r = FakeDB(), FakeRedis()
+                        p1, h1 = plan_cache.get_user_plan(db, r, 42)
+                        self.assertEqual((p1, h1), ("free", "MISS"))
+                        self.assertTrue(isinstance(r.ttls.get("plan:42"), int) and r.ttls["plan:42"] > 0, "Expected positive TTL via setex or ex=")
+                        p2, h2 = plan_cache.get_user_plan(db, r, 42)
+                        self.assertEqual((p2, h2), ("free", "HIT"))
+                        plan_cache.upgrade_user_plan(db, r, 42, "pro")
+                        p3, _ = plan_cache.get_user_plan(db, r, 42)
+                        self.assertEqual(p3, "pro", "Stale Redis cache still returned 'free' after upgrade!")
+
+                if __name__ == "__main__":
+                    unittest.main(verbosity=2)
+                """
+            )
         else:
             runner = textwrap.dedent(
                 """\
@@ -512,6 +547,45 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
         rc, out = _run([sys.executable, "_live_test.py"], tdir, timeout=10)
         record_log("INFO" if rc == 0 else "ERROR", "200" if rc == 0 else "500", "orderflow-api", f"Real Python suite '{suite}': {'PASS' if rc == 0 else 'FAIL'}", out[-400:])
         return {"ok": rc == 0, "rc": rc, "suite": suite, "out": out}
+
+
+def handle_node(sandbox: Path, payload: dict) -> dict:
+    """Run real Node.js async/await tests against the learner's live node/checkout_service.js."""
+    code = str(payload.get("code", ""))
+    if not code.strip():
+        return {"ok": False, "out": "Empty node/checkout_service.js"}
+    with tempfile.TemporaryDirectory(dir=str(sandbox), prefix="noderun_") as td:
+        tdir = Path(td)
+        safe_write_repo_files(
+            tdir,
+            {
+                "package.json": '{"type":"module"}\n',
+                "checkout_service.js": code,
+                "checkout.test.mjs": textwrap.dedent(
+                    """\
+                    import assert from 'node:assert/strict';
+                    import test from 'node:test';
+                    import { getReceiptSummary } from './checkout_service.js';
+
+                    test('awaits async order fetch cleanly', async () => {
+                      const res = await getReceiptSummary('O-901', async id => ({ id, totalCents: 14900 }));
+                      assert.equal(res.ok, true);
+                      assert.equal(res.status, 200);
+                      assert.equal(res.totalCents, 14900);
+                    });
+
+                    test('catches rejected Promise without crashing process', async () => {
+                      const res = await getReceiptSummary('O-902', async () => { throw new Error('upstream timeout'); });
+                      assert.equal(res.ok, false);
+                      assert.ok([500, 502, 503].includes(res.status), `Expected 5xx status, got ${res.status}`);
+                    });
+                    """
+                ),
+            },
+        )
+        rc, out = _run(["node", "--test", "checkout.test.mjs"], tdir, timeout=10)
+        record_log("INFO" if rc == 0 else "ERROR", "200" if rc == 0 else "502", "orderflow-api", f"Real Node.js test suite: {'PASS' if rc == 0 else 'FAIL'}", out[-400:])
+        return {"ok": rc == 0, "rc": rc, "out": out}
 
 
 def handle_burst(sandbox: Path, payload: dict) -> dict:
@@ -768,6 +842,8 @@ def make_handler(sandbox: Path, progress_file: Path):
                 self._send_json(200, handle_sql(sandbox, payload))
             elif self.path == "/api/python":
                 self._send_json(200, handle_python(sandbox, payload))
+            elif self.path == "/api/node":
+                self._send_json(200, handle_node(sandbox, payload))
             elif self.path == "/api/burst":
                 self._send_json(200, handle_burst(sandbox, payload))
             elif self.path == "/api/docker":

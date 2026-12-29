@@ -20,6 +20,9 @@ import {
   evalIdempotency,
   evalIndexAndExplain,
   evalMultiFileFeature,
+  evalNodeAsync,
+  evalRedisCache,
+  evalCloudIam,
   rubricOf
 } from '../src/js/evaluators.js';
 
@@ -280,4 +283,20 @@ test('evalIndexAndExplain (#117) and evalMultiFileFeature (#118) enforce real in
   assert.equal(evalMultiFileFeature(goodAuth, badRepo, goodTests).ok, false);
   assert.equal(evalMultiFileFeature(goodAuth, goodRepo, badTests).ok, false);
   assert.equal(evalMultiFileFeature(goodAuth, goodRepo, goodTests).ok, true);
+});
+
+test('Chapter 5 evaluators (#119 Node async, #120 Redis cache, #121 Cloud IAM) enforce real behavior & least privilege', async () => {
+  // #119 Node async/await + rejection catch
+  assert.equal((await evalNodeAsync('export async function getReceiptSummary(orderId, fetchOrderAsync) { const o = fetchOrderAsync(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; }')).ok, false);
+  assert.equal((await evalNodeAsync('export async function getReceiptSummary(orderId, fetchOrderAsync) { const o = await fetchOrderAsync(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; }')).ok, false);
+  assert.equal((await evalNodeAsync('export async function getReceiptSummary(orderId, fetchOrderAsync) { try { const o = await fetchOrderAsync(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; } catch (e) { return { ok: false, status: 502, error: e.message }; } }')).ok, true);
+
+  // #120 Redis TTL + write invalidation
+  assert.equal(evalRedisCache('def get_user_plan(db, redis, user_id):\n    redis.set("plan:" + str(user_id), "free")\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)').ok, false);
+  assert.equal(evalRedisCache('def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    redis.setex(key, 300, db.get_plan(user_id))\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    redis.delete(f"plan:{user_id}")').ok, true);
+
+  // #121 Cloud IAM: reject Explicit Deny, reject wildcards (* / s3:*), accept scoped s3:GetObject
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"},{"Effect":"Deny","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}]}').ok, false);
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*"}]}').ok, false);
+  assert.equal(evalCloudIam('{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"}]}').ok, true);
 });

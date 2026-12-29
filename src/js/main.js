@@ -32,6 +32,9 @@
     else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
     else if (S.mission === 16) { S.vscFile = 'src/order_report.py'; }
     else if (S.mission === 17) { S.vscFile = S.blindMode ? 'README.md' : 'src/auth.py'; }
+    else if (S.mission === 18) { S.vscFile = S.blindMode ? 'README.md' : 'node/checkout_service.js'; }
+    else if (S.mission === 19) { S.vscFile = S.blindMode ? 'README.md' : 'src/plan_cache.py'; S.api.activeReq = 'redis'; }
+    else if (S.mission === 20) { S.vscFile = S.blindMode ? 'README.md' : 'infra/s3_policy.json'; S.api.activeReq = 'iam'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

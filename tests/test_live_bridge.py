@@ -137,6 +137,19 @@ class TestLiveBridge(unittest.TestCase):
         self.assertEqual(b_good["chargesCreated"], 1)
         self.assertEqual(b_good["replays"], 9)
 
+        # Real Node.js async/await execution (#119)
+        n_bad = self._post("/api/node", {"code": "export async function getReceiptSummary(orderId, f) { const o = f(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; }\n"})
+        self.assertFalse(n_bad["ok"])
+        n_good = self._post("/api/node", {"code": "export async function getReceiptSummary(orderId, f) { try { const o = await f(orderId); return { ok: true, status: 200, orderId, totalCents: o.totalCents }; } catch (e) { return { ok: false, status: 502 }; } }\n"})
+        self.assertTrue(n_good["ok"], n_good)
+
+        # Real Python Redis cache suite (#120)
+        r_good = self._post(
+            "/api/python",
+            {"suite": "redis", "files": {"src/plan_cache.py": 'def get_user_plan(db, redis, user_id):\n    key = f"plan:{user_id}"\n    c = redis.get(key)\n    if c: return c, "HIT"\n    p = db.get_plan(user_id)\n    redis.setex(key, 300, p)\n    return p, "MISS"\ndef upgrade_user_plan(db, redis, user_id, new_plan):\n    db.update_plan(user_id, new_plan)\n    redis.delete(f"plan:{user_id}")\n    return {"ok": True}\n'}},
+        )
+        self.assertTrue(r_good["ok"], r_good)
+
 
 if __name__ == "__main__":
     unittest.main()
