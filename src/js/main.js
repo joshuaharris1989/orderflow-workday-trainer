@@ -18,6 +18,8 @@
     else if (S.mission === 13) { S.vscFile = 'src/user_search.py'; S.api.activeReq = 'sqli'; }
     else if (S.mission === 14) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
     else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
+    else if (S.mission === 16) { S.vscFile = 'src/order_report.py'; }
+    else if (S.mission === 17) { S.vscFile = 'src/auth.py'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);
@@ -105,6 +107,12 @@
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
   });
+  $('modeToggleBtn').onclick = () => {
+    S.blindMode = !S.blindMode;
+    saveStorage();
+    renderAll();
+    showToast(S.blindMode ? '⚡ Blind Exam Mode ON: vague tickets, no file spoilers, no Tab autocomplete!' : 'Guided Mode ON: step-by-step micro-guidance & Tab autocomplete restored.');
+  };
   $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
   $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); renderMissionBar(); };
   $('runbookBtn').onclick = () => { renderRunbook(); $('runbookModal').classList.add('open'); };
@@ -135,6 +143,11 @@
   $('newShiftBtn').onclick = openResetModal;
 
   document.addEventListener('keydown', e => {
+    if (e.altKey && ['1', '2', '3', '4'].includes(e.key) && !$('narrowTabs').hidden) {
+      const tabs = $('narrowTabs').querySelectorAll('[data-ntab]');
+      const idx = Number(e.key) - 1;
+      if (tabs[idx]) { e.preventDefault(); tabs[idx].click(); return; }
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if ($('cmdPaletteBg').classList.contains('open')) closeCmdPalette();
@@ -161,7 +174,7 @@
 
   const updateClock = () => { $('tbClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · SIM'; };
   updateClock(); setInterval(updateClock, 30000);
-  addEventListener('resize', () => { clampAllWindows(); if (activeTour) renderAppTourStep(); else updateCoachmark(); });
+  addEventListener('resize', () => { clampAllWindows(); renderNarrowTabs(); if (activeTour) renderAppTourStep(); else updateCoachmark(); });
 
   applyDisplayPrefs();
   buildDesktopShell();

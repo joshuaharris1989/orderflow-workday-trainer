@@ -23,7 +23,7 @@ class TestOfflineBuild(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"build.py failed:\n{proc.stderr}")
         after = INDEX_HTML.read_text(encoding="utf-8")
         self.assertGreater(len(after), 150_000, "index.html unexpectedly small")
-        self.assertLess(len(after), 600_000, "index.html unexpectedly bloated")
+        self.assertLess(len(after), 700_000, "index.html unexpectedly bloated")
         self.assertTrue(after.rstrip().endswith("</html>"))
         if before:
             self.assertEqual(
@@ -41,10 +41,12 @@ class TestOfflineBuild(unittest.TestCase):
         )
         self.assertEqual(ext_tags, [], f"Unexpected external tags: {ext_tags}")
 
-    def test_all_sixteen_missions_present(self):
+    def test_all_eighteen_missions_present(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
-        for num in range(101, 117):
+        for num in range(101, 119):
             self.assertIn(f"#{num}", html, f"Missing ticket #{num} in index.html")
+        for token in ["modeToggleBtn", "narrowTabs", "runRealShell", "evalIndexAndExplain", "evalMultiFileFeature", "RECALL_CARDS", "POSTMORTEMS"]:
+            self.assertIn(token, html, f"Missing feature token {token} in index.html")
 
 
 if __name__ == "__main__":

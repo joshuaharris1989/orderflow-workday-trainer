@@ -10,7 +10,7 @@
   function resolveShiftSeed() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_V2) || 'null');
-      if (saved && saved.version === 2 && Number.isInteger(saved.shiftSeed) && saved.shiftSeed >= 0) return saved.shiftSeed;
+      if (saved && saved.version >= 2 && Number.isInteger(saved.shiftSeed) && saved.shiftSeed >= 0) return saved.shiftSeed;
       const raw = Number(localStorage.getItem(SEED_KEY));
       if (Number.isInteger(raw) && raw >= 0) return raw;
     } catch (_) {}
@@ -106,8 +106,9 @@
     'src/schema.py': `def validate_customer(body):\n    errors = []\n    customer = body.get("customer")\n    if not isinstance(customer, dict):\n        return ["customer must be an object"]\n    if type(customer.get("id")) is not int:\n        errors.append("customer.id must be an integer")\n    if not isinstance(customer.get("email"), str) or not customer["email"].strip():\n        errors.append("customer.email is required (string)")\n    return errors\n`,
     'src/cart.py': `def add_item(item, items=[]):\n    items.append(item)\n<<<<<<< HEAD\n    return items\n=======\n    return list(items)\n>>>>>>> agent`,
     'tests/test_cart.py': `from cart import add_item\n\ndef test_single_call():\n    assert add_item("sku-1") == ["sku-1"]\n`,
-    'src/auth.py': `TOKENS = {\n    "Bearer ${V.user.token}": {"id": ${V.user.id}, "email": "${V.user.email}"},\n    "Bearer ${V.owner.token}": {"id": ${V.owner.id}, "email": "${V.owner.email}"}\n}\n\ndef get_current_user(headers):\n    return TOKENS.get(headers.get("Authorization", ""))\n`,
-    'src/orders_repo.py': `ORDERS = {\n    ${V.authz.orderId}: {"id": ${V.authz.orderId}, "user_id": ${V.owner.id}, "item": "Pro Keyboard", "total": 149},\n    ${V.authz.ownOrderId}: {"id": ${V.authz.ownOrderId}, "user_id": ${V.user.id}, "item": "USB-C Dock", "total": 89}\n}\n\ndef find_order(order_id):\n    return ORDERS.get(order_id)\n`,
+    'src/auth.py': `TOKENS = {\n    "Bearer ${V.user.token}": {"id": ${V.user.id}, "email": "${V.user.email}"},\n    "Bearer ${V.owner.token}": {"id": ${V.owner.id}, "email": "${V.owner.email}"}\n}\n\ndef get_current_user(headers):\n    return TOKENS.get(headers.get("Authorization", ""))\n\ndef verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub"):\n        return 401, {"error": "invalid token"}\n    return 200, claims\n`,
+    'src/orders_repo.py': `ORDERS = {\n    ${V.authz.orderId}: {"id": ${V.authz.orderId}, "user_id": ${V.owner.id}, "item": "Pro Keyboard", "total": 149},\n    ${V.authz.ownOrderId}: {"id": ${V.authz.ownOrderId}, "user_id": ${V.user.id}, "item": "USB-C Dock", "total": 89}\n}\n\ndef find_order(order_id):\n    return ORDERS.get(order_id)\n\ndef list_orders_page(rows, cursor=0, limit=2):\n    return rows[:limit]\n`,
+    'tests/test_orders_api.py': `from auth import verify_jwt_claims\nfrom orders_repo import list_orders_page\n\ndef test_valid_jwt():\n    status, _ = verify_jwt_claims({"sub": ${V.user.id}, "exp": 2000}, 1000)\n    assert status == 200\n`,
     'src/orders_get.py': `from auth import get_current_user\nfrom orders_repo import find_order\n\ndef get_order(headers, order_id):\n    user = get_current_user(headers)\n    if not user:\n        return 401, {"error": "unauthorized"}\n    order = find_order(order_id)\n    if not order:\n        return 404, {"error": "not found"}\n    return 200, order\n`,
     'tests/test_authz.py': `def test_cross_user_forbidden():\n    status, _ = get_order({"Authorization": "Bearer ${V.user.token}"}, ${V.authz.orderId})\n    assert status == 403\n`,
     'src/user_search.py': `def search_user_by_email(cursor, email):\n    query = f"SELECT id, email FROM users WHERE email = '{email}'"\n    return cursor.execute(query)\n`,
@@ -142,6 +143,10 @@
     ciYaml: REPO_FILES['.github/workflows/ci.yml'],
     sqliCode: REPO_FILES['src/user_search.py'],
     payCode: REPO_FILES['src/payments.py'],
-    perfSql: "WITH ranked_orders AS (\n  SELECT order_id, user_id, status,\n         ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn\n  FROM orders\n)\n-- Filter ranked_orders for rn = 1 to get each customer's latest order in 1 query"
+    perfSql: "WITH ranked_orders AS (\n  SELECT order_id, user_id, status,\n         ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn\n  FROM orders\n)\n-- Filter ranked_orders for rn = 1 to get each customer's latest order in 1 query",
+    indexSql: `EXPLAIN ANALYZE SELECT order_id, user_id, status\nFROM orders\nWHERE user_id = ${V.user.id};`,
+    mfAuth: REPO_FILES['src/auth.py'],
+    mfRepo: REPO_FILES['src/orders_repo.py'],
+    mfTests: REPO_FILES['tests/test_orders_api.py']
   };
 

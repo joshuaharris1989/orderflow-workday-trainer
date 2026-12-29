@@ -93,6 +93,14 @@ pre,textarea,input,.selectable{user-select:text}
 .mb-text{min-width:0;flex:1 1 280px}
 .mb-text code{background:#091930;color:#7dd3fc;border:1px solid #38bdf855;padding:1px 6px;font-weight:600}
 .mb-actions{display:flex;align-items:center;gap:6px;flex:none}
+.btn.blind-on{background:#4c1d95;border-color:#a78bfa;color:#f5f3ff;font-weight:700}
+.narrow-tabs{flex:none;display:flex;align-items:center;gap:6px;padding:5px 12px;background:#101a2c;border-bottom:1px solid #263954;overflow-x:auto;z-index:285}
+.narrow-tabs[hidden]{display:none!important}
+.ntab{border:1px solid #2d4261;border-radius:6px;padding:4px 11px;background:#18253a;color:#cbd5e1;font-size:12.5px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.ntab:hover{border-color:#60a5fa;color:#fff}
+.ntab.active{background:#1d4ed8;border-color:#60a5fa;color:#fff}
+.win.narrow-full{left:8px!important;top:8px!important;width:calc(100% - 16px)!important;height:calc(100% - 16px)!important;border-radius:8px}
+.recall-box{margin:8px 0 10px;padding:10px 12px;border-radius:8px;background:#102238;border:1px solid #38bdf866}
 .tour-pop{position:fixed;z-index:680;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:10px;background:#0e2440fa;border:1px solid #38bdf8;box-shadow:0 20px 52px #000d;color:#e6f2ff;font-size:13px;line-height:1.45}
 .tour-pop[hidden]{display:none!important}
 .tour-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:.05em;color:#7dd3fc;text-transform:uppercase}
@@ -175,7 +183,7 @@ pre,textarea,input,.selectable{user-select:text}
 /* Start Menu / Ticket Switcher Popup */
 #startMenu{
   position:absolute;bottom:54px;left:12px;width:min(440px,calc(100vw - 24px));max-height:74vh;overflow:auto;
-  background:#111a2cf7;border:1px solid #3f5778;border-radius:10px;box-shadow:0 20px 60px #000c;padding:14px;z-index:620
+  background:#111a2cf7;border:1px solid #3f5778;border-radius:10px;box-shadow:0 20px 60px #000c;padding:14px;z-index:660
 }
 .start-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0 12px}
 .start-ticket{border:1px solid #2b3b54;border-radius:7px;padding:7px 9px;background:#162235;color:#cbd5e1;text-align:left;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:6px}

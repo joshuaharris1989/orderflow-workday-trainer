@@ -6,12 +6,14 @@
     <div class="step-pills" id="stepPills" aria-label="Current ticket steps"></div>
     <div class="ribbon-right">
       <span class="small muted" id="healthStat" hidden>Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b> · Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
-      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/16</b></button>
-      <button type="button" class="btn sm ghost" id="snapPairBtn" title="Snap this ticket's apps side-by-side">◫ Snap</button>
+      <button type="button" class="btn sm ghost" id="modeToggleBtn" aria-pressed="false" title="Switch between Guided Step-by-Step and Blind Exam Mode (no file/bug spoilers, no Tab autocomplete)">Guided</button>
+      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/18</b></button>
+      <button type="button" class="btn sm ghost" id="snapPairBtn" title="Snap this ticket's apps side-by-side (or tabbed full-width on narrow screens)">◫ Snap</button>
     </div>
   </header>
-  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="18" aria-valuenow="0"><span id="shiftBarFill"></span></div>
   <div id="missionBar" class="mission-bar" aria-live="polite"></div>
+  <div id="narrowTabs" class="narrow-tabs" hidden aria-label="Half-screen app switcher"></div>
 
   <!-- Windows-like Desktop -->
   <main id="desktop" aria-label="OrderFlow simulated Windows desktop">
@@ -28,7 +30,7 @@
   <!-- Ctrl+K Quick Command Palette -->
   <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
     <div id="cmdPalette">
-      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#116), or action... (↑/↓ Enter · Esc)">
+      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#118), or action... (↑/↓ Enter · Esc)">
       <div id="cmdList"></div>
     </div>
   </div>

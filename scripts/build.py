@@ -11,8 +11,11 @@ JS_MODULES = [
     "missions.js",
     "state.js",
     "evaluators.js",
+    "shell_engine.js",
     "wm.js",
-    "apps.js",
+    "app_shell_ui.js",
+    "app_vscode.js",
+    "app_tools.js",
     "drills.js",
     "main.js",
 ]

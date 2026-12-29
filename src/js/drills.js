@@ -478,8 +478,77 @@
   let bhPos = 0, bhPicked = {}, psPos = 0, psChosen = {}, psFb = {};
   let evPos = 0, evState = {};
 
+  const POSTMORTEMS = [
+    {
+      id: 'pm1', title: 'Postmortem 1 · Payment Double-Charge Outage',
+      trace: '14:02:11 POST /payments Idempotency-Key: pay-9042 -> 200 chg-pay904-1 ($149.00)\n14:02:13 Client timeout -> retry with same Idempotency-Key: pay-9042 -> 200 chg-pay904-2 ($149.00)\nCode: src/payments.py creates receipt before checking PROCESSED_KEYS.',
+      prompt: 'Write a 4-part incident postmortem (Evidence, Root Cause, Scoped Fix, Prevention Test) in your own words (no multiple choice, 60+ chars):',
+      checks: [
+        { lbl: 'Cites evidence (retry / key / duplicate)', rx: /\b(retry|retries|timeout|idempotency|pay-9042|duplicate|twice|double)\b/i },
+        { lbl: 'Cites root cause (missing cache check)', rx: /\b(before|never|missing|without|not\s+check|cache|processed_keys|lookup)\b/i },
+        { lbl: 'Cites scoped fix (check & return cached)', rx: /\b(check|return\s+cached|store|cache|replay|first\s+receipt)\b/i },
+        { lbl: 'Cites prevention (regression test)', rx: /\b(test|pytest|assert|replay|monitor|alert|idempotent)\b/i }
+      ]
+    },
+    {
+      id: 'pm2', title: 'Postmortem 2 · 412 ms Customer Orders Slowdown',
+      trace: 'EXPLAIN ANALYZE SELECT order_id, status FROM orders WHERE user_id = 42;\nSeq Scan on orders (cost=0.00..4820.00) (actual time=412.84 ms)\n  Rows Removed by Filter: 119998',
+      prompt: 'Explain the root cause, zero-downtime fix, and verification plan for a senior interviewer (60+ chars):',
+      checks: [
+        { lbl: 'Cites Seq Scan / full table scan', rx: /\b(seq\s*scan|sequential|full\s+table|120|119998|412)\b/i },
+        { lbl: 'Cites missing B-tree index on user_id', rx: /\b(index|b-?tree|user_id|orders\s*\(\s*user_id\s*\))\b/i },
+        { lbl: 'Cites safe rollout (CONCURRENTLY / migration)', rx: /\b(concurrently|migration|create\s+index|additive|zero-?downtime)\b/i },
+        { lbl: 'Cites EXPLAIN ANALYZE Index Scan verify', rx: /\b(explain|index\s*scan|latency|0\.42|verify|re-?run)\b/i }
+      ]
+    },
+    {
+      id: 'pm3', title: 'Postmortem 3 · IDOR Data Exposure & Expired JWT Replay',
+      trace: 'GET /orders/901 Authorization: Bearer maya-token (exp: 1700000000, now: 1700099999)\n-> 200 OK {"id": 901, "user_id": 87, "total": 149}',
+      prompt: 'Write a concise security postmortem explaining BOTH flaws, the HTTP codes required, and how to prevent recurrence (60+ chars):',
+      checks: [
+        { lbl: 'Identifies expired JWT -> 401', rx: /\b(exp|expir|jwt|401|unauthorized)\b/i },
+        { lbl: 'Identifies IDOR ownership -> 403', rx: /\b(idor|owner|user_id|403|forbidden|87)\b/i },
+        { lbl: 'Cites server-side enforcement', rx: /\b(server|backend|check|enforce|reject|guard)\b/i },
+        { lbl: 'Cites negative security tests', rx: /\b(test|pytest|negative|assert|ci|audit)\b/i }
+      ]
+    }
+  ];
+  let pmPos = 0, pmDrafts = {}, pmFb = {};
+
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">⚡ Endless On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval Arena (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt (${Object.keys(S.bugHuntSolved).length}/${BUG_HUNTS.length})</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Step Ordering (${Object.keys(S.parsonsSolved).length}/${PARSONS_TASKS.length})</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions (${DRILLS.length})</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Quick Fixes (${HANDSON_DRILLS.length})</button></div>`;
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">⚡ On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt (${Object.keys(S.bugHuntSolved).length}/${BUG_HUNTS.length})</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order (${Object.keys(S.parsonsSolved).length}/${PARSONS_TASKS.length})</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions (${DRILLS.length})</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes (${HANDSON_DRILLS.length})</button></div>`;
+
+    if (drMode === 'postmortem') {
+      pmPos = ((pmPos % POSTMORTEMS.length) + POSTMORTEMS.length) % POSTMORTEMS.length;
+      const pm = POSTMORTEMS[pmPos];
+      const txt = pmDrafts[pm.id] || '';
+      const fb = pmFb[pm.id];
+      const hits = pm.checks.map(c => ({ lbl: c.lbl, met: c.rx.test(txt) }));
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="badge info">Active-Recall Interview Drill · ${pmPos + 1}/${POSTMORTEMS.length}</span><div class="row"><button type="button" class="btn sm" id="pmPrev">←</button><button type="button" class="btn sm" id="pmNext">→</button></div></div><b>${esc(pm.title)}</b><pre class="term-out" style="height:auto;margin:6px 0 8px;border:1px solid #2b384e;border-radius:6px">${esc(pm.trace)}</pre><p class="small muted" style="margin:0 0 6px">${esc(pm.prompt)}</p><textarea id="pmTa" class="handoff" style="min-height:92px" placeholder="Evidence: ... Root cause: ... Fix: ... Prevention/test: ..."></textarea><div class="rubric" id="pmRub" style="margin:6px 0">${hits.map(h => `<span class="${h.met ? 'met' : ''}">${h.met ? '✓' : '○'} ${esc(h.lbl)}</span>`).join('')}</div><div class="row"><button type="button" class="btn primary sm" id="pmGradeBtn">Grade Postmortem</button></div><div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}">${fb ? esc(fb.msg) : ''}</div>`;
+      const ta = $('pmTa'); ta.value = txt;
+      ta.oninput = () => {
+        pmDrafts[pm.id] = ta.value;
+        $('pmRub').innerHTML = pm.checks.map(c => { const m = c.rx.test(ta.value); return `<span class="${m ? 'met' : ''}">${m ? '✓' : '○'} ${esc(c.lbl)}</span>`; }).join('');
+      };
+      $('pmPrev').onclick = () => { pmPos--; renderDrills(); };
+      $('pmNext').onclick = () => { pmPos++; renderDrills(); };
+      $('pmGradeBtn').onclick = () => {
+        const val = (pmDrafts[pm.id] || '').trim();
+        const metCnt = pm.checks.filter(c => c.rx.test(val)).length;
+        const hasCausal = /\b(because|since|causes?|prevents?|instead|therefore|so\s+that|which|ensures?|without)\b/i.test(val);
+        if (val.length < 60 || metCnt < 3 || !hasCausal) {
+          pmFb[pm.id] = { ok: false, msg: `✗ Needs 60+ chars, causal reasoning (e.g. "because/prevents/instead"), and at least 3/4 rubric elements (currently ${metCnt}/4).` };
+          playChime('bad');
+        } else {
+          pmFb[pm.id] = { ok: true, msg: `✓ Strong interview postmortem (${metCnt}/4 elements + clear causal reasoning)!` };
+          playChime('good');
+          if (!S.postmortemSolved[pm.id]) { S.postmortemSolved[pm.id] = true; saveStorage(); showToast(`✓ Postmortem passed (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})!`); }
+        }
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
 
     if (drMode === 'aieval') {
       evPos = ((evPos % AI_EVALS.length) + AI_EVALS.length) % AI_EVALS.length;
@@ -507,9 +576,11 @@
         const contradicts = new RegExp(`\\b(model\\s*${loser}\\s+(?:wins|is\\s+(?:much\\s+)?better)|prefer\\s+(?:model\\s*)?${loser}|${loser}\\s+wins)\\b`, 'i').test(note);
         const techHits = ev.rubricRx.slice(0, 2).filter(r => r.rx.test(note)).length;
         const verdictHit = ev.rubricRx[2].rx.test(note);
+        const hasCausal = /\b(because|since|while|whereas|instead|avoids?|prevents?|fails?|crashes?|violates?|handles?|returns?)\b/i.test(note);
+        const wordCnt = note.split(/\s+/).filter(Boolean).length;
         if (st.win !== ev.winner) return { ok: false, msg: '✗ Re-check both models carefully against the prompt constraints, edge cases, and complexity.' };
         if (contradicts) return { ok: false, msg: `✗ Your written justification contradicts your selected verdict (Model ${ev.winner}). State clearly why Model ${ev.winner} wins.` };
-        if (note.length < 35 || !verdictHit || techHits < 1) return { ok: false, msg: '✗ Write a substantive justification (35+ characters) naming the winning model and citing at least one concrete technical defect or fix.' };
+        if (note.length < 45 || wordCnt < 8 || !verdictHit || techHits < 1 || !hasCausal) return { ok: false, msg: '✗ Write a real causal rationale (45+ chars, 8+ words) explaining WHY the winner beats the loser (not just isolated keywords).' };
         return { ok: true };
       };
       const lockBtn = $('evLockBtn');
@@ -620,9 +691,9 @@
       { name: 'Git & Secrets', pct: cap((S.closed[0] ? 20 : 0) + (S.closed[1] ? 20 : 0) + (S.closed[9] ? 20 : 0) + (S.closed[11] ? 20 : 0) + (S.bugHuntSolved.bh6 ? 10 : 0) + (S.parsonsSolved.p5 ? 10 : 0)) },
       { name: 'Docker & CI/CD', pct: cap((S.closed[1] ? 30 : 0) + (S.closed[3] ? 25 : 0) + (S.closed[12] ? 25 : 0) + (S.bugHuntSolved.bh4 ? 10 : 0) + (S.bugHuntSolved.bh8 ? 10 : 0) + (S.oncallSkills.docker || 0) * 10) },
       { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[4] ? 20 : 0) + (S.closed[10] ? 20 : 0) + (S.closed[14] ? 25 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
-      { name: 'Relational SQL & CTEs', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[5] ? 30 : 0) + (S.closed[15] ? 30 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.bugHuntSolved.bh9 ? 5 : 0) + (S.parsonsSolved.p1 ? 10 : 0) + (S.oncallSkills.sql || 0) * 10) },
+      { name: 'Relational SQL, CTEs & Indexing', pct: cap((S.closed[2] ? 10 : 0) + (S.closed[5] ? 25 : 0) + (S.closed[15] ? 25 : 0) + (S.closed[16] ? 25 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.parsonsSolved.p1 ? 5 : 0) + (S.oncallSkills.sql || 0) * 10) },
       { name: 'AI Code & Eval Rubric', pct: cap((S.closed[6] ? 25 : 0) + (S.closed[11] ? 15 : 0) + (S.bugHuntSolved.bh2 ? 5 : 0) + (S.parsonsSolved.p3 ? 5 : 0) + Object.keys(S.aiEvalSolved).length * 8 + (S.oncallSkills.python || 0) * 10) },
-      { name: 'Auth & AppSec (IDOR/SQLi)', pct: cap((S.closed[8] ? 35 : 0) + (S.closed[13] ? 35 : 0) + ftCount(8) * 5 + ftCount(13) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0) + (S.bugHuntSolved.bh10 ? 5 : 0)) },
+      { name: 'Auth, JWT & AppSec (IDOR/SQLi)', pct: cap((S.closed[8] ? 30 : 0) + (S.closed[13] ? 30 : 0) + (S.closed[17] ? 25 : 0) + ftCount(8) * 5 + ftCount(13) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0)) },
       { name: 'On-Call & Performance', pct: cap((S.closed[7] ? 25 : 0) + (S.closed[9] ? 25 : 0) + (S.closed[15] ? 20 : 0) + (S.bugHuntSolved.bh11 ? 10 : 0) + (S.parsonsSolved.p2 ? 10 : 0) + Math.min(15, S.oncallSolved * 5)) },
       { name: 'Sprint & Support Process', pct: cap(Math.round((S.closed.filter(Boolean).length / MISSIONS.length) * 75) + (Object.keys(S.parsonsSolved).length * 5)) }
     ];
@@ -630,11 +701,12 @@
 
   function renderDebrief() {
     const cl = S.closed.filter(Boolean).length;
+    const blindCnt = S.blindSolves.filter(Boolean).length;
     const ftTotal = S.defenseFirstTry.reduce((sum, obj) => sum + Object.values(obj || {}).filter(Boolean).length, 0);
     const ftMax = MISSIONS.length * 2;
-    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length;
+    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length;
     const skills = computeSkillMastery();
-    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Randomized Shift →</button></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Endless On-Call</span><b>${S.oncallSolved}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview Readiness Report (.md)</button><button type="button" class="btn good sm" id="dbOncallBtn">⚡ Endless On-Call →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? '✓ Closed' : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🧠 Recall Streak: ${S.recallStreak}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Endless On-Call</span><b>${S.oncallSolved}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview Readiness Report (.md)</button><button type="button" class="btn good sm" id="dbOncallBtn">⚡ Endless On-Call →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
     $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
     $('dbOncallBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };

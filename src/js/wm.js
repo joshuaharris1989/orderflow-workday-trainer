@@ -247,18 +247,24 @@
 
   function openMissionWorkspace(mIdx) {
     const idx = mIdx !== undefined ? mIdx : S.mission;
-    // Single-focus solo workspace for #101 (VS Code), #102 (VS Code Build), and #106 (Supabase SQL) until verified -> TeamChat pings in!
-    if ((idx === 0 || idx === 1 || idx === 5) && !S.verified[idx]) {
-      const soloKey = idx === 5 ? 'supabase' : 'vscode';
+    const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
+    // Single-focus solo workspace for #101, #102, #106, #117, #118 until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 1 || idx === 5 || idx === 16 || idx === 17) && !S.verified[idx]) {
+      const soloKey = (idx === 5 || idx === 16) ? 'supabase' : 'vscode';
       closeAllApps();
       const w = WM.wins[soloKey];
-      w.classList.remove('maximized', 'snap-left', 'snap-right');
-      w.style.left = '96px';
-      w.style.top = '12px';
-      w.style.width = 'calc(100% - 112px)';
-      w.style.height = 'calc(100% - 24px)';
+      w.classList.remove('maximized', 'snap-left', 'snap-right', 'narrow-full');
+      if (narrow) {
+        w.classList.add('narrow-full');
+      } else {
+        w.style.left = '96px';
+        w.style.top = '12px';
+        w.style.width = 'calc(100% - 112px)';
+        w.style.height = 'calc(100% - 24px)';
+      }
       openApp(soloKey, undefined, true);
-      if (SHIFT_SEED === 0 && TOURABLE_APPS.has(soloKey) && !S.touredApps[soloKey] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+      if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
+      if (SHIFT_SEED === 0 && !S.blindMode && TOURABLE_APPS.has(soloKey) && !S.touredApps[soloKey] && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
         setTimeout(() => startAppTour(soloKey, false), 80);
       }
       return;
@@ -268,13 +274,29 @@
 
   function snapMissionPair() {
     const [leftKey, rightKey] = MISSIONS[S.mission].pair;
-    APPS.forEach(a => { if (a.key !== leftKey && a.key !== rightKey) WM.wins[a.key].hidden = true; });
-    openApp(leftKey, 'left', true);
-    openApp(rightKey, 'right', true);
-    showToast(`◫ Snapped ${leftKey} + ${rightKey} side-by-side`);
+    const narrow = typeof isNarrowViewport === 'function' && isNarrowViewport();
+    if (narrow) {
+      APPS.forEach(a => { if (WM.wins[a.key]) WM.wins[a.key].hidden = true; });
+      openApp(leftKey, undefined, true);
+      if (WM.wins[leftKey]) {
+        WM.wins[leftKey].classList.remove('maximized', 'snap-left', 'snap-right');
+        WM.wins[leftKey].classList.add('narrow-full');
+      }
+      if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
+      showToast(`◫ Half-screen Tab Mode: switch between ${leftKey} & ${rightKey} above (Alt+1 / Alt+2)`);
+    } else {
+      APPS.forEach(a => {
+        if (WM.wins[a.key]) WM.wins[a.key].classList.remove('narrow-full');
+        if (a.key !== leftKey && a.key !== rightKey) WM.wins[a.key].hidden = true;
+      });
+      openApp(leftKey, 'left', true);
+      openApp(rightKey, 'right', true);
+      if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
+      showToast(`◫ Snapped ${leftKey} + ${rightKey} side-by-side`);
+    }
     // Auto-launch first-time 3-step UI tour on the primary unseen tool app (never two at once!)
     const firstUnseen = [leftKey, rightKey].find(k => TOURABLE_APPS.has(k) && !S.touredApps[k]);
-    if (SHIFT_SEED === 0 && firstUnseen && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
+    if (SHIFT_SEED === 0 && !S.blindMode && firstUnseen && !activeTour && !anyModalOpen() && $('stackCard').hidden) {
       setTimeout(() => startAppTour(firstUnseen, false), 80);
     }
   }
@@ -536,6 +558,22 @@
           { lbl: 'Supabase (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then press ▶ Run.', done: S.verified[15] },
           { lbl: 'Open TeamChat to answer 2 defense questions and close #116.', done: S.verified[15] && defenseDone(15) }
         ]
+      },
+      {
+        story: `Customer order history queries (WHERE user_id = ${V.user.id}) take 412 ms across 120,000 rows. Profile the query plan with EXPLAIN ANALYZE in Supabase Studio, add a B-tree index on orders(user_id), and re-verify it drops to 0.42 ms.`,
+        steps: [
+          { lbl: 'Supabase: Run the preloaded EXPLAIN ANALYZE query to observe the 412 ms Seq Scan.', done: S.dbIndex.ranSeqScan || S.verified[16] },
+          { lbl: 'Supabase: Run CREATE INDEX idx_orders_user_id ON orders (user_id);', done: S.dbIndex.hasIndex || S.verified[16] },
+          { lbl: 'Supabase: Re-run EXPLAIN ANALYZE to confirm Index Scan (0.42 ms), then defend & close #117.', done: S.verified[16] }
+        ]
+      },
+      {
+        story: 'Final capstone across 3 files in VS Code: enforce JWT expiry (exp <= now -> 401) in src/auth.py, implement cursor pagination (id > cursor) in src/orders_repo.py, add tests in tests/test_orders_api.py, and run pytest -v.',
+        steps: [
+          { lbl: 'VS Code (src/auth.py): Enforce exp <= now -> return 401 in verify_jwt_claims.', done: evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).authOk },
+          { lbl: 'VS Code (src/orders_repo.py): Filter rows with id > cursor before [:limit] in list_orders_page.', done: evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).repoOk },
+          { lbl: 'VS Code (tests/test_orders_api.py): Add expired-JWT & cursor tests, then run pytest -v in Terminal.', done: S.verified[17] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -574,11 +612,31 @@
         onCta: () => openApp('chat')
       };
     }
-    // Shift #2+ Recall Mode: concise objective without step-by-step hand-holding
-    if (SHIFT_SEED > 0) {
+    // Blind Exam Mode OR Shift #2+ Recall Mode: realistic ambiguous coworker symptom without file/bug spoilers!
+    if (S.blindMode || SHIFT_SEED > 0) {
+      const blindPrompts = [
+        'Clone the OrderFlow repo, enter the folder, create your personal feature branch, and verify status.',
+        'Set up local .env from .env.example, write a working Python API Dockerfile, build local/orderflow-api, and commit/push only Dockerfile.',
+        'Create a new order via POST /orders from scratch and verify the row landed in public.orders.',
+        'orderflow-api is crashing on startup. Investigate why, fix configuration, and bring the container healthy.',
+        'Local POST /orders checkout is failing validation. Inspect server logs, fix the request, and verify 200 OK.',
+        'Support says a paid customer is locked out. Verify their exact account in SQL and safely unlock only their row.',
+        'An AI agent opened PR #184 claiming tests pass, but carts are leaking across users. Audit, strengthen tests, fix, merge, and deploy.',
+        'Staging checkout is failing. Triage network -> auth -> payload before changing anything.',
+        'Security reports a customer can read another user\'s order. Reproduce, enforce ownership, and verify both users.',
+        'Multiple production alerts just fired. Prioritize the customer-blocking outage and safely recover main.',
+        'Checkout works in Postman but fails in Chrome. Reproduce in Browser DevTools and fix the root causes.',
+        'Pre-push audit flagged security/dependency risks in the repo. Investigate in Terminal and clean up before pushing.',
+        'GitHub Actions CI is red on a clean Linux runner. Read the failing job logs and fix the pipeline.',
+        'User email lookup is vulnerable to SQL injection. Reproduce the breach, patch it safely, and re-verify.',
+        'Retries on POST /payments are double-charging customers. Reproduce, make it idempotent, and verify replay.',
+        'GET /reports/latest-orders takes 3.8s. Inspect the slow trace and replace the N+1 pattern with 1 fast query.',
+        'Order history lookups take 412 ms on 120k rows. Profile the SQL query plan, index it, and verify Index Scan.',
+        'Ship the 3-file auth + pagination capstone (JWT expiry, cursor paging, regression tests) and pass pytest -v.'
+      ];
       return {
-        cls: '', tag: `RECALL · ${mis.code}`,
-        text: `${mis.title} — ${mis.desc}`,
+        cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
+        text: blindPrompts[m] || `${mis.title} — ${mis.desc}`,
         cta: 'Playbook',
         onCta: () => showConceptPopup(m)
       };
@@ -702,8 +760,20 @@
       if (S.pay.count < 1) return stepObj('STEP 3/4 · SEND FIRST CHARGE', 'Patch ready! In Postman (left), click Send Payment once to create and cache the initial receipt.');
       return stepObj('STEP 4/4 · VERIFY REPLAY', 'Click Send Payment a 2nd time with the same Idempotency-Key to confirm idempotent replay (0 duplicate charges).');
     }
-    if (!S.seenLogs.perf) return stepObj('STEP 1/2 · INSPECT N+1 TRACE', 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to see why the Python report loop is slow.');
-    return stepObj('STEP 2/2 · WRITE 1 SET-BASED QUERY', 'Supabase Studio (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then click ▶ Run.');
+    if (m === 15) {
+      if (!S.seenLogs.perf) return stepObj('STEP 1/2 · INSPECT N+1 TRACE', 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to see why the Python report loop is slow.');
+      return stepObj('STEP 2/2 · WRITE 1 SET-BASED QUERY', 'Supabase Studio (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then click ▶ Run.');
+    }
+    if (m === 16) {
+      if (!S.dbIndex.ranSeqScan) return stepObj('STEP 1/3 · PROFILE QUERY PLAN', `Supabase Studio: Click ▶ Run on the preloaded \`EXPLAIN ANALYZE\` query to observe the 412 ms full-table Seq Scan.`);
+      if (!S.dbIndex.hasIndex) return stepObj('STEP 2/3 · CREATE B-TREE INDEX', 'Run `CREATE INDEX idx_orders_user_id ON orders (user_id);` in Supabase Studio to index the filtered foreign key.');
+      return stepObj('STEP 3/3 · VERIFY INDEX SCAN', `Click Load EXPLAIN ANALYZE and ▶ Run again to confirm Postgres switches to \`Index Scan\` (0.42 ms).`);
+    }
+    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+    if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
+    if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
+    if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
+    return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
   }
 
   function renderMissionBar() {
@@ -814,11 +884,24 @@
       { lbl: '3. Verify Replay', done: S.verified[14] },
       { lbl: '4. Defend & Close', done: cl }
     ];
-    return [
+    if (m === 15) return [
       { lbl: '1. Inspect N+1', done: S.seenLogs.perf || S.verified[15] },
       { lbl: '2. Write CTE/RN', done: S.verified[15] },
       { lbl: '3. Defend', done: S.verified[15] && def },
       { lbl: '4. Close', done: cl }
+    ];
+    if (m === 16) return [
+      { lbl: '1. EXPLAIN Seq', done: S.dbIndex.ranSeqScan || S.verified[16] },
+      { lbl: '2. CREATE INDEX', done: S.dbIndex.hasIndex || S.verified[16] },
+      { lbl: '3. Index Scan', done: S.verified[16] },
+      { lbl: '4. Defend & Close', done: cl }
+    ];
+    const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
+    return [
+      { lbl: '1. auth.py JWT', done: mf.authOk },
+      { lbl: '2. repo Cursor', done: mf.repoOk },
+      { lbl: '3. Tests & Pytest', done: S.verified[17] },
+      { lbl: '4. Defend & Close', done: cl }
     ];
   }
 
@@ -891,10 +974,35 @@
     const sc = $('stackCard');
     sc.hidden = false;
     renderMissionBar();
+    if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
     const doneBanner = prevClosedIdx !== undefined
       ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${renderStackNodesHtml(prevClosedIdx, mIdx)}`
       : `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${mIdx === 0 ? 'Day 1 at OrderFlow' : `Ticket ${m.code}`}</span><span class="small muted">${esc(V.label)}</span></div>`;
-    sc.innerHTML = `${doneBanner}<div class="row" style="margin-bottom:8px"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b style="font-size:16px;color:#fff">${m.code} · ${esc(m.title)}</b><div class="small muted">From ${esc(m.requester.name)} (${esc(m.requester.role)})</div></div></div><div class="analogy-card" style="margin:6px 0 12px">${esc(pb.story)}</div><div class="small muted" style="margin-bottom:12px">Click below to open the workspace. New apps start with a quick 3-step UI tour, and the top bar will guide you one step at a time.</div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scSyntaxBtn">New to this concept? (Syntax Refresher)</button><button type="button" class="btn primary" id="scLaunchBtn">${esc(m.concept.cta)}</button></div>`;
+    const recall = typeof pickSpacedRecallCard === 'function' ? pickSpacedRecallCard(mIdx) : null;
+    const recallHtml = recall
+      ? `<div class="recall-box" id="recallCard"><div class="row" style="justify-content:space-between;margin-bottom:4px"><span class="badge info">🧠 30s Spaced Recall · ${esc(recall.tag)}</span><span class="small muted" id="recallStreakLbl">Streak: ${S.recallStreak}</span></div><div style="font-size:12.5px;margin-bottom:6px;color:#e2e8f0">${esc(recall.q)}</div><div class="row"><input id="recallIn" class="pm-url" style="font-size:12px;padding:4px 8px" autocomplete="off" spellcheck="false" placeholder="Type from memory (optional)..."><button type="button" class="btn sm primary" id="recallChk">Check</button></div><div class="fb" id="recallFb" style="margin:6px 0 0"></div></div>`
+      : '';
+    sc.innerHTML = `${doneBanner}<div class="row" style="margin-bottom:8px"><span class="avatar" style="background:${m.requester.color}">${m.requester.avatar}</span><div><b style="font-size:16px;color:#fff">${m.code} · ${esc(m.title)}</b><div class="small muted">From ${esc(m.requester.name)} (${esc(m.requester.role)})</div></div></div><div class="analogy-card" style="margin:6px 0 10px">${esc(pb.story)}</div>${recallHtml}<div class="small muted" style="margin-bottom:12px">Click below to open the workspace. New apps start with a quick 3-step UI tour, and the top bar will guide you one step at a time.</div><div class="row" style="justify-content:space-between"><button type="button" class="btn sm ghost" id="scSyntaxBtn">New to this concept? (Syntax Refresher)</button><button type="button" class="btn primary" id="scLaunchBtn">${esc(m.concept.cta)}</button></div>`;
+    if (recall) {
+      const rIn = sc.querySelector('#recallIn'), rFb = sc.querySelector('#recallFb'), rBtn = sc.querySelector('#recallChk'), rSt = sc.querySelector('#recallStreakLbl');
+      const runRecall = () => {
+        const val = (rIn.value || '').trim();
+        if (!val) return;
+        const ok = recall.check(val);
+        if (ok) {
+          S.recallDone[recall.m] = true; S.recallStreak++;
+          if (rSt) rSt.textContent = `Streak: ${S.recallStreak}`;
+          playChime('good'); saveStorage();
+          rFb.className = 'fb fb-good'; rFb.textContent = `✓ Nailed from memory! (${recall.ans}) — Recall streak: ${S.recallStreak}`;
+          rBtn.disabled = true;
+        } else {
+          playChime('bad');
+          rFb.className = 'fb fb-bad'; rFb.textContent = `✗ Close! Answer: ${recall.ans} — type it once to lock it in.`;
+        }
+      };
+      rBtn.onclick = runRecall;
+      rIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runRecall(); } });
+    }
     sc.querySelector('#scSyntaxBtn').onclick = () => { sc.hidden = true; showConceptPopup(mIdx, 'concepts'); };
     sc.querySelector('#scLaunchBtn').onclick = () => {
       sc.hidden = true;

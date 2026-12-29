@@ -688,7 +688,7 @@
         ],
         cta: 'Optimize #116 in Datadog & Supabase →'
       },
-      unlockMsg: 'All 16/16 OrderFlow tickets are complete. Open Shift Debrief to review your full Job-Readiness Score and export your Interview Report.',
+      unlockMsg: 'CTE query verified! Next up: #117 (Database Indexing & EXPLAIN ANALYZE) — diagnose a 412 ms full table scan and speed it up 980x.',
       hints: [
         { ping: '[data-open="datadog"]', text: 'Check Datadog (switch to orderflow-api or inspect the N+1 slow trace warning) and review src/order_report.py.' },
         { ping: '[data-open="supabase"]', text: 'Open Supabase Studio. Use the preloaded WITH ranked_orders CTE template.' },
@@ -698,7 +698,111 @@
         { q: 'Why did replacing the Python loop with a single WITH + ROW_NUMBER() query cut latency from 3,840 ms to ~14 ms?', options: ['Eliminated 100 separate network round-trips (N+1) and let the database rank and filter all rows in one set-based execution.', 'CTE queries disable database security checks.', 'Window functions skip reading the orders table.'], answer: 0, wrong: ['', 'CTEs follow standard permissions; the speedup comes from eliminating N+1 round-trips.', 'The database still reads orders efficiently in one pass rather than N separate round-trips.'], explain: 'Set-based SQL eliminates N+1 round-trip latency and scales cleanly.' },
         { q: 'Why wrap ROW_NUMBER() inside a CTE (WITH ranked_orders AS ...) before filtering WHERE rn = 1?', options: ['Standard SQL evaluates WHERE before window functions, so a CTE lets the outer query filter on the computed rn column.', 'ROW_NUMBER() can only run inside a CTE, never in a plain SELECT.', 'CTEs automatically create permanent database tables.'], answer: 0, wrong: ['', 'ROW_NUMBER() runs in plain SELECTs, but you cannot reference its alias directly in the same query\'s WHERE clause.', 'CTEs exist only for the duration of that single statement.'], explain: 'CTEs make window-function filtering clean, readable, and standard across Postgres/SQL dialects.' }
       ]
+    },
+    {
+      id: 16, code: '#117', short: 'DB Index', title: 'EXPLAIN ANALYZE & B-Tree Indexing',
+      requester: { name: 'Ravi', role: 'Backend Lead', avatar: 'R', color: '#8b5cf6' },
+      desc: `Customer order history queries (WHERE user_id = ${V.user.id}) take 412 ms on 120,000 rows. Inspect the query plan with EXPLAIN ANALYZE in Supabase, create a B-tree index on orders(user_id), and verify it switches from Seq Scan to Index Scan.`,
+      pair: ['supabase', 'chat'],
+      concept: {
+        title: 'EXPLAIN ANALYZE, Seq Scan vs Index Scan & Safe Migrations',
+        analogy: 'Reading a 120,000-row table without an index (Seq Scan) is like flipping every page of a phone book to find one name. A B-tree index is the alphabetical index in the back — Postgres jumps straight to the matching rows in <1 ms.',
+        lead: 'Click each SQL clause to see how Postgres plans and indexes queries:',
+        tokens: [
+          ['EXPLAIN ANALYZE', 'Runs the query and shows the real execution plan, scan type, rows scanned, and milliseconds.'],
+          ['Seq Scan', 'Sequential (full table) scan — reads every row because no matching index exists.'],
+          ['CREATE INDEX', 'Builds a B-tree lookup structure on a filtered/joined column (e.g. orders(user_id)).'],
+          ['Index Scan', 'Uses the B-tree index to jump directly to matching rows (980x faster on large tables).']
+        ],
+        example: `-- Parallel example (invoices table, NOT orders!)\n-- 1. Inspect slow plan:\nEXPLAIN ANALYZE SELECT id, total FROM invoices WHERE account_id = 12;\n\n-- 2. Add B-tree index on the filtered foreign key:\nCREATE INDEX idx_invoices_account_id ON invoices (account_id);\n\n-- 3. Re-run EXPLAIN ANALYZE to confirm Index Scan`,
+        warmup: {
+          q: 'EXPLAIN ANALYZE shows "Seq Scan on orders · Rows Removed by Filter: 119998 · Execution Time: 412 ms" for WHERE user_id = 42. Best first fix?',
+          options: [
+            'Add a B-tree index on orders(user_id) and re-verify with EXPLAIN ANALYZE.',
+            'Delete 100,000 customer orders from production.'
+          ],
+          answer: 0,
+          explain: 'Correct. Indexing the high-selectivity WHERE/JOIN foreign key turns O(N) Seq Scan into O(log N) Index Scan.'
+        },
+        glossary: [
+          ['EXPLAIN ANALYZE', 'Postgres command that executes a query and reports the real query plan, scan operator, and timing.'],
+          ['B-Tree Index', 'Balanced tree data structure enabling O(log N) lookups on equality (=) and range (<, >, BETWEEN) predicates.'],
+          ['Additive Migration', 'Safe schema change (e.g. ADD COLUMN nullable or CREATE INDEX CONCURRENTLY) that does not break running code.']
+        ],
+        cta: 'Profile #117 in Supabase Studio →'
+      },
+      unlockMsg: 'Query plan cut from 412 ms to 0.42 ms! Final capstone next: #118 (Multi-File Feature — JWT Expiry & Cursor Pagination).',
+      hints: [
+        { ping: '[data-open="supabase"]', text: 'Step 1: Run the preloaded EXPLAIN ANALYZE SELECT order_id, user_id, status FROM orders WHERE user_id = ...; to observe the 412 ms Seq Scan.' },
+        { text: 'Step 2: Run CREATE INDEX idx_orders_user_id ON orders (user_id); in Supabase Studio.' },
+        { text: 'Step 3: Re-run EXPLAIN ANALYZE SELECT order_id, user_id, status FROM orders WHERE user_id = ...; and confirm Index Scan (0.42 ms).' }
+      ],
+      defense: [
+        { q: 'Why shouldn\'t you blindly add a B-tree index on every single column of a write-heavy table?', options: ['Every INSERT/UPDATE/DELETE must also maintain each index, increasing write latency and disk usage — index columns used in WHERE, JOIN, and ORDER BY.', 'Postgres allows at most one index per database.', 'Indexes break SELECT queries.'], answer: 0, wrong: ['', 'Postgres supports many indexes per table; the real tradeoff is write amplification and storage overhead.', 'Indexes speed up reads; the tradeoff is slower writes and extra storage.'], explain: 'Good engineers balance read speed against write amplification by indexing real query predicates.' },
+        { q: 'When deploying a database schema change to a live production app with zero downtime, which migration pattern is safest?', options: ['Additive first (e.g. CREATE INDEX CONCURRENTLY / ADD COLUMN nullable), deploy new code, then clean up old columns later.', 'Drop and recreate the live production table during peak traffic.', 'Edit production columns manually without a migration script.'], answer: 0, wrong: ['', 'Dropping live tables causes immediate downtime and data loss.', 'Untracked manual edits cause schema drift across staging/prod and break rollbacks.'], explain: 'Expand-and-contract (additive-first) migrations keep old and new app instances compatible during deploys.' }
+      ]
+    },
+    {
+      id: 17, code: '#118', short: 'Multi-File', title: 'Multi-File Feature: JWT Expiry & Cursor Pagination',
+      requester: { name: 'Sam', role: 'Senior Dev', avatar: 'S', color: '#2563eb' },
+      desc: 'Final capstone across 3 files in VS Code: (1) src/auth.py accepts expired JWTs — enforce exp <= now -> 401; (2) src/orders_repo.py ignores cursor pagination — filter id > cursor before [:limit]; (3) tests/test_orders_api.py needs real regression tests for both. Run pytest -v in Terminal to verify!',
+      pair: ['vscode', 'chat'],
+      concept: {
+        title: 'Multi-File Feature Delivery: JWT Expiry + Cursor Pagination',
+        analogy: 'On Day 1, real work rarely lives in one line. A single feature touches auth (don\'t trust expired wristbands), data access (cursor pagination avoids skipping/duplicating rows when new orders arrive), and automated tests.',
+        lead: 'Click each part of the 3-file feature to inspect how they connect:',
+        tokens: [
+          ['src/auth.py (JWT exp)', 'Reject tokens when not claims.get("exp") or claims["exp"] <= now -> return 401.'],
+          ['src/orders_repo.py (Cursor)', 'Return [r for r in rows if r["id"] > cursor][:limit] instead of fragile OFFSET pagination.'],
+          ['tests/test_orders_api.py', 'Add assertions verifying BOTH expired JWT (401) and cursor page 2!'],
+          ['pytest -v', 'Run the integrated terminal test runner to verify all 3 files pass together.']
+        ],
+        example: `# Parallel example (invoices service — NOT orders!)\n# 1. auth check:\nif not claims.get("exp") or claims["exp"] <= now:\n    return 401, {"error": "token expired"}\n\n# 2. cursor pagination:\ndef list_invoices(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]\n\n# 3. pytest assertion:\ndef test_expired_and_cursor():\n    st, _ = verify_token({"sub": 1, "exp": 500}, 1000)\n    assert st == 401\n    assert [r["id"] for r in list_invoices([{"id":1},{"id":2},{"id":3}], cursor=1, limit=2)] == [2, 3]`,
+        warmup: {
+          q: 'Why do high-traffic APIs prefer cursor pagination (WHERE id > last_seen_id LIMIT 20) over OFFSET 20000?',
+          options: [
+            'OFFSET must scan and discard 20,000 rows and duplicates/skips items when new rows are inserted; cursor jumps straight via index.',
+            'SQL does not support OFFSET.',
+            'Cursor pagination disables authentication.'
+          ],
+          answer: 0,
+          explain: 'Correct. Keyset/cursor pagination stays O(log N) at deep pages and remains stable under live writes.'
+        },
+        glossary: [
+          ['JWT exp claim', 'Unix timestamp marking when a JSON Web Token expires; servers must always reject exp <= now with 401.'],
+          ['Cursor / Keyset Pagination', 'Paginating with WHERE id > cursor LIMIT N instead of OFFSET so deep pages stay fast and consistent.'],
+          ['Multi-File Regression Test', 'Test suite verifying auth, data layer, and edge cases together before opening a PR.']
+        ],
+        cta: 'Open #118 in VS Code →'
+      },
+      unlockMsg: 'All 18/18 OrderFlow tickets are complete! Open Shift Debrief to review your Job-Readiness Score, Blind Solves, Spaced-Recall Streak, and Interview Export.',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'File 1 (src/auth.py): Inside verify_jwt_claims(claims, now), check if not claims.get("exp") or claims["exp"] <= now: return 401, {"error": "token expired"}.' },
+        { text: 'File 2 (src/orders_repo.py): In list_orders_page(rows, cursor=0, limit=2), return [r for r in rows if r["id"] > cursor][:limit].' },
+        { text: 'File 3 (tests/test_orders_api.py): Add a test calling verify_jwt_claims with exp < now asserting 401, and a test calling list_orders_page with cursor=102 asserting the next page, then run pytest -v in Terminal.' }
+      ],
+      defense: [
+        { q: 'Why must JWT expiry (exp) be checked on the backend server even if the frontend logs users out automatically?', options: ['Attackers can replay a stolen token directly via curl/Postman — never trust client-side timers for security boundaries.', 'Browsers cannot read timestamps.', 'Checking exp makes JSON smaller.'], answer: 0, wrong: ['', 'Clients can read timestamps, but any attacker can bypass the browser and replay old tokens directly.', 'Security enforcement belongs on the server, not payload size.'], explain: 'Every security boundary (authentication, expiry, authorization) must be enforced server-side.' },
+        { q: 'What breaks when a fast-moving orders feed uses LIMIT 20 OFFSET 20 instead of cursor pagination?', options: ['New orders inserted at the top shift row positions, causing page 2 to repeat items from page 1, and large offsets scan thousands of discarded rows.', 'OFFSET deletes rows after reading them.', 'OFFSET only works on strings.'], answer: 0, wrong: ['', 'OFFSET is read-only; the issue is row drift and O(offset) scan cost.', 'OFFSET works on any ordered query, but degrades and drifts on live feeds.'], explain: 'Keyset/cursor pagination avoids both O(offset) slowness and duplicate-item drift.' }
+      ]
     }
+  ];
+
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile'];
+  MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
+
+  // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
+  const RECALL_CARDS = [
+    { m: 0, tag: 'Git Branch', q: 'Cold Recall (#101): Command to create and switch to a new branch named fix/cart?', check: s => /^git\s+(?:switch\s+-c|checkout\s+-b)\s+fix\/cart$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'git switch -c fix/cart' },
+    { m: 1, tag: 'Docker Build', q: 'Cold Recall (#102): Command to build a Docker image tagged local/api from the current folder?', check: s => /^docker\s+build\s+-t\s+local\/api\s+\.$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'docker build -t local/api .' },
+    { m: 3, tag: 'Docker Ports', q: 'Cold Recall (#104): Laptop port 8080 is busy; container listens on 8080. Write the HOST:CONTAINER mapping for host 8081:', check: s => /^["']?8081:8080["']?$/.test(s.trim()), ans: '8081:8080' },
+    { m: 4, tag: 'HTTP Status', q: 'Cold Recall (#105): Which 3-digit HTTP status code means valid JSON syntax but failed field validation (e.g. string instead of int)?', check: s => /^422\b/.test(s.trim()), ans: '422' },
+    { m: 5, tag: 'Safe SQL', q: 'Cold Recall (#106): Write a safe UPDATE to set locked = false ONLY for user id 42:', check: s => /^update\s+users\s+set\s+locked\s*=\s*false\s+where\s+id\s*=\s*42\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'UPDATE users SET locked = false WHERE id = 42;' },
+    { m: 6, tag: 'Python Bug', q: 'Cold Recall (#107): What default value should replace items=[] in def add_item(item, items=[]):?', check: s => /^(?:items\s*=\s*)?None$/.test(s.trim()), ans: 'items=None' },
+    { m: 8, tag: 'Authz 403', q: 'Cold Recall (#109): Logged-in user Maya requests Leo\'s private order. Which 3-digit HTTP status code must the server return?', check: s => /^403\b/.test(s.trim()), ans: '403' },
+    { m: 9, tag: 'Prod Revert', q: 'Cold Recall (#110): Safe Git command to undo bad commit c92a1e already pushed to shared main?', check: s => /^git\s+revert\s+c92a1e$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'git revert c92a1e' },
+    { m: 13, tag: 'SQLi Fix', q: 'Cold Recall (#114): What placeholder prevents SQL injection in Python psycopg2 cursor.execute("... WHERE email = ?", (email,))?', check: s => /^(?:%s|\?|\$1)$/.test(s.trim()), ans: '%s (or ? in sqlite3)' },
+    { m: 16, tag: 'DB Index', q: 'Cold Recall (#117): Write SQL to create an index named idx_orders_uid on orders(user_id):', check: s => /^create\s+index\s+idx_orders_uid\s+on\s+orders\s*\(\s*user_id\s*\)\s*;?$/i.test(s.trim().replace(/\s+/g, ' ')), ans: 'CREATE INDEX idx_orders_uid ON orders (user_id);' }
   ];
 
   const CLARIFY = {
@@ -735,7 +839,7 @@
     { id: 'sqli', title: '7. SQLi, Idempotency & 429', tags: 'sqli injection parameterized idempotency double charge 429 retry-after support', body: '<h4>AppSec &amp; API Reliability</h4><ul><li><b>SQL Injection:</b> Never interpolate user input into SQL strings; always use parameterized queries (<code>%s</code> or <code>?</code>).</li><li><b>Idempotency:</b> Require an <code>Idempotency-Key</code> on payment/write endpoints so network retries replay the first receipt instead of charging twice.</li><li><b>429 Rate Limits:</b> Honor <code>Retry-After</code> with exponential backoff; never retry in tight loops.</li></ul>' },
     { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' },
     { id: 'trace', title: '9. Reading Python Tracebacks', tags: 'traceback stack trace exception bottom up error line keyerror typeerror', body: '<h4>How to Read Any Python Traceback (Bottom-Up!)</h4><ul><li><b>1. Read the VERY LAST line first:</b> That names the actual exception type and message (e.g. <code>ValidationError: customer.id must be an integer</code> or <code>KeyError: \'SERVICE_TOKEN\'</code>).</li><li><b>2. Walk UP to your own file:</b> Skip framework frames and find the first <code>File "src/...", line X, in ...</code> line belonging to your repo.</li><li><b>3. Inspect that exact line &amp; its inputs:</b> Check types (<code>int</code> vs <code>str</code>), <code>None</code> values, and missing dict keys before editing.</li></ul>' },
-    { id: 'realpc', title: '10. Try It for Real on Your PC', tags: 'real local practice powershell git python pytest sqlite docker bridge', body: '<h4>Optional Real-Workstation Practice (Safe Local Sandbox)</h4><p class="small muted">Once you finish the simulator, run these exact safe commands in a throwaway folder on your real PC to cement real CLI muscle memory (zero cloud accounts or secrets needed):</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># 1. Real Git branch, commit &amp; safe revert\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit\n\n# 2. Real Python + SQLite parameterized query\npython -c "import sqlite3; db=sqlite3.connect(\':memory:\'); db.execute(\'CREATE TABLE u(id INT, email TEXT)\'); db.execute(\'INSERT INTO u VALUES (42, \\"maya@example.com\\")\'); print(db.execute(\'SELECT * FROM u WHERE email = ?\', (\'maya@example.com\',)).fetchall())"</pre>' }
+    { id: 'realpc', title: '10. Real-PC Companion Lab', tags: 'real local practice powershell git python pytest sqlite docker bridge real-lab', body: '<h4>Runnable Local Companion Lab (<code>real-lab/</code>)</h4><p class="small muted">This repo includes a real, zero-secret local Python + SQLite + Docker + Git companion lab in <code>real-lab/</code> so you can practice on real runtimes with automated grading:</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># Inside your local orderflow-workday-trainer checkout:\ncd real-lab\npython verify_local.py          # Runs real Python, SQLite, JWT &amp; pagination tests\n\n# Real Git branch, commit &amp; safe revert drill (in a throwaway folder):\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit</pre>' }
   ];
 
   const DRILLS = [

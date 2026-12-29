@@ -16,40 +16,46 @@ No installation, backend server, or internet connection is required.
 
 ## What You Practice
 
-The simulator includes **16 connected tickets** organized into **4 chapters** (Setup/Build → Core Debugging → Production/CI → Hiring Bar):
+The simulator includes **18 connected tickets** organized into **4 chapters** (Setup/Build → Core Debugging → Production/CI → Hiring Bar):
 
-- **Chapter 1 · Setup & Build From Scratch (`#101`–`#103`):** Git cloning & feature branching, creating local `.env`, authoring a `Dockerfile`, running `docker build` + real `git add` / `git commit -m` / `git push`, and writing your first nested JSON API request and SQL `SELECT ... WHERE` verification query from a blank editor.
+- **Chapter 1 · Setup & Build From Scratch (`#101`–`#103`):** Git cloning & feature branching, creating local `.env`, authoring a `Dockerfile`, running `docker build` + real `git add` / `git commit -m` / `git push`, and writing your first nested JSON API request (`201 Created`) and SQL `SELECT ... WHERE` verification query from a blank editor.
 - **Chapter 2 · Core Debugging (`#104`–`#107`):** Docker port/environment crashes, reading multi-frame Python tracebacks & HTTP `401`/`422` schema fixes, read-first SQL `JOIN` & primary-key scoped `UPDATE`, and auditing an AI-generated pull request (merge conflicts, weak tests, mutable defaults).
 - **Chapter 3 · Production, Security, Browser & CI (`#108`–`#113`):** Layered staging triage (`nslookup` → TCP → logs → API), `403` IDOR authorization fixes, P1 triage with `git revert`, Browser DevTools (`F12`), CORS & HTML-vs-JSON `404` debugging, `.gitignore` secret hygiene & typosquatted dependency traps, and repairing a failing GitHub Actions CI pipeline.
-- **Chapter 4 · Hiring Bar (`#114`–`#116`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + HTTP `429` (`Retry-After`) + customer escalation updates, and eliminating an `N+1` query bottleneck using SQL CTEs (`WITH`), subqueries, `ROW_NUMBER()`, or Postgres `DISTINCT ON`.
+- **Chapter 4 · Hiring Bar (`#114`–`#118`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + HTTP `429` (`Retry-After`) + customer escalation updates, eliminating an `N+1` query bottleneck with CTEs (`WITH`) + `ROW_NUMBER()`, profiling `EXPLAIN ANALYZE` (`Seq Scan` → `CREATE INDEX` → `Index Scan`), and shipping a **3-file capstone** (`src/auth.py` JWT expiry, `src/orders_repo.py` cursor pagination, `tests/test_orders_api.py` + `pytest -v`).
 
 ### Workstation & Practice Modes
-- **9 Desktop Apps:** TeamChat, Sprint Board (Kanban), VS Code (with repo search and terminal), Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal.
-- **Interview & Practice Suite:** Procedural Endless On-Call queue, blind side-by-side AI code evaluation drills (mixed Model A/B winners with rubric grading), line-level Bug Hunts, operational step ordering, and an exportable Markdown readiness report.
-- **Per-Shift Randomization:** Starting a randomized variant shift (`Shift #2`, `Shift #3`, ...) generates fresh ports, environment variables, customer IDs/emails, leading-zero ZIPs, commit SHAs, and payment keys that persist across reloads until the next reset — and automatically disables `#101` & Windows Terminal ghost-typing training wheels for true recall.
-- **Ergonomics & Modular Audio:** Edge/corner resizable windows with per-window `@container` responsive layouts, independent UI/code font scaling and wide line spacing (`⚙`), `Ctrl+K` quick command palette, and modular Web Audio feedback (chimes, soft keystroke taps, and an optional quiet focus hum).
+- **9 Desktop Apps + Real-Feel Shared Shell:** TeamChat, Sprint Board, VS Code, Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal — with a shared shell engine supporting `ls -la`, `cat`, `grep`, `git diff`, `git branch`, `docker ps`, `docker images`, `curl -i`, `lsof`, `chmod`, `pytest -v`, and `| grep` pipes.
+- **Guided vs `⚡ Blind Exam` Mode & Spaced Repetition:** Toggle **Blind Exam** anytime in the top bar to replace step-by-step instructions with realistic vague coworker tickets and disable terminal autocomplete. Built-in 30-second **Spaced Recall** checks resurface earlier commands and missed defense topics before new tickets.
+- **Half-Screen Responsive Tab Mode:** On narrow/half-screen viewports (`<1060px`), OrderFlow automatically switches from side-by-side windows to full-width tabbed apps (`Alt+1` / `Alt+2`) so editors and tables stay spacious.
+- **Interview & Active-Recall Suite:** Procedural Endless On-Call queue, 2-step Blind AI Eval Arena (with causal anti-gaming checks), unassisted **Postmortem** writing drills, Bug Hunts, operational step ordering, and an exportable Markdown readiness report.
+- **Runnable Local Companion Lab (`real-lab/`):** Real Python 3 + SQLite3 (`EXPLAIN QUERY PLAN`, parameterized SQL, JWT expiry, cursor pagination) + optional Docker lab you can run directly on your PC (`python real-lab/verify_local.py`).
 
 ## Project Structure
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~520 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~585 KB, 0 external deps)
 ├── src/
-│   ├── styles.css              # Desktop, app themes, container queries, typography scaling
+│   ├── styles.css              # Desktop, app themes, half-screen tabs, container queries
 │   ├── shell.html              # Semantic desktop shell & modal markup
 │   └── js/
 │       ├── variants.js         # Seeded per-shift variant generator, repo files & defaults
-│       ├── missions.js         # 14 ticket definitions, primers, hints, defenses & runbook
-│       ├── state.js            # Persistence, migrations, preferences & Web Audio synthesizer
-│       ├── evaluators.js       # In-memory SQL engine, Python sandboxes & config checkers
-│       ├── wm.js               # Window manager, resize/snap, onboarding & coachmarks
-│       ├── apps.js             # 9 simulated developer workstation applications
-│       ├── drills.js           # Blind AI Eval Arena, Bug Hunt, Parsons & Endless On-Call
-│       └── main.js             # Ctrl+K command palette, settings popover & app boot
+│       ├── missions.js         # 18 ticket definitions, slugs, spaced recall cards & runbook
+│       ├── state.js            # Persistence (v1-v4 migration), preferences & Web Audio synth
+│       ├── evaluators.js       # In-memory SQL/EXPLAIN engine, Python sandboxes & checkers
+│       ├── shell_engine.js     # Real-feel shared shell (ls, grep, git diff, docker, curl, pipes)
+│       ├── wm.js               # Window manager, narrow-viewport tabs, Blind Mode & tours
+│       ├── app_shell_ui.js     # Ribbon, Helper/Syntax drawer, Start Menu, Kanban & TeamChat
+│       ├── app_vscode.js       # VS Code editor, search & integrated Git/Pytest terminals
+│       ├── app_tools.js        # Docker, Postman, Datadog, Supabase, Browser & Terminal
+│       ├── drills.js           # Blind AI Eval, Active-Recall Postmortems, Bug Hunt & On-Call
+│       └── main.js             # Ctrl+K palette, Blind Mode toggle, Alt+1/2 tabs & boot
+├── real-lab/                   # Runnable local Python + SQLite3 + Docker companion lab
 ├── scripts/
 │   └── build.py                # Bundles src/ into standalone offline index.html (LF newlines)
 ├── tests/
 │   ├── test_build.py           # Build reproducibility & zero-external-asset checks
+│   ├── test_ui_e2e.py          # Automated bundled JS syntax, DOM contract & real-lab tests
 │   └── test_engines.mjs        # Native ES-module positive & adversarial evaluator tests (Node.js)
 ├── .github/workflows/ci.yml    # Automated Python + Node.js CI on every push & PR
 └── LICENSE                     # MIT License

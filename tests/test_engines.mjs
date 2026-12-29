@@ -18,6 +18,8 @@ import {
   evalCIYaml,
   evalSqli,
   evalIdempotency,
+  evalIndexAndExplain,
+  evalMultiFileFeature,
   rubricOf
 } from '../src/js/evaluators.js';
 
@@ -239,11 +241,43 @@ test('evalSqli and evalIdempotency enforce real Python semantics and reject doub
   assert.equal(evalIdempotency('def charge_order(headers, body):\n    key = headers.get("Idempotency-Key", "").strip()\n    if not key:\n        return 400, {"error": "req"}\n    if key in PROCESSED_KEYS:\n        return 200, PROCESSED_KEYS[key]\n    receipt = { charge_id: key }\n    PROCESSED_KEYS[key] = receipt\n    return 200, receipt', c0).ok, false);
 });
 
-test('AI Eval Arena is 2-step blind (no inline spoilers, mixed A/B winners, hidden step-2 flaws)', () => {
+test('AI Eval Arena is 2-step blind (no inline spoilers, mixed A/B winners, causal anti-gaming & Postmortem drill)', () => {
   const aWins = (drillsSrc.match(/winner:\s*'A'/g) || []).length;
   const bWins = (drillsSrc.match(/winner:\s*'B'/g) || []).length;
   assert.ok(aWins >= 2 && bWins >= 2, `Expected mixed A/B winners, got A=${aWins}, B=${bWins}`);
   assert.equal(/# Crashes if|# Hallucinated|# IDOR:|-- Invalid in Postgres|Clear verdict \(Model B\)/.test(drillsSrc), false);
   assert.ok(drillsSrc.includes('Lock Blind Verdict'), 'Expected 2-step blind verdict lock in AI Eval Arena');
+  assert.ok(drillsSrc.includes('hasCausal'), 'Expected causal rationale check to block keyword-stuffing');
+  assert.ok(drillsSrc.includes('POSTMORTEMS'), 'Expected active-recall Postmortem drill');
   assert.ok(!drillsSrc.includes('let deskReady'), 'Dead 3D desk state variables should be removed');
+});
+
+test('evalIndexAndExplain (#117) and evalMultiFileFeature (#118) enforce real indexing and 3-file behavior', () => {
+  const c0 = makeCtx(0);
+  // #117: EXPLAIN ANALYZE before & after CREATE INDEX
+  const seq = evalIndexAndExplain('EXPLAIN ANALYZE SELECT order_id, user_id, status FROM orders WHERE user_id = 42;', false, c0);
+  assert.equal(seq.ok, true);
+  assert.equal(seq.plan, 'seq');
+  assert.ok(seq.text.includes('Seq Scan'));
+
+  assert.equal(evalIndexAndExplain('CREATE INDEX idx_bad ON users (email);', false, c0).ok, false);
+  assert.equal(evalIndexAndExplain('CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_user_id ON orders (user_id);', false, c0).ok, true);
+
+  const idx = evalIndexAndExplain('EXPLAIN ANALYZE SELECT order_id, user_id, status FROM orders WHERE user_id = 42;', true, c0);
+  assert.equal(idx.ok, true);
+  assert.equal(idx.plan, 'index');
+  assert.ok(idx.text.includes('Index Scan'));
+
+  // #118: Multi-file JWT expiry + cursor pagination + regression tests
+  const badAuth = 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub"): return 401, {"error": "invalid"}\n    return 200, claims';
+  const goodAuth = 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub"): return 401, {"error": "invalid"}\n    if not claims.get("exp") or claims["exp"] <= now:\n        return 401, {"error": "expired"}\n    return 200, claims';
+  const badRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return rows[:limit]';
+  const goodRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]';
+  const badTests = 'def test_valid():\n    assert verify_jwt_claims({"sub": 42, "exp": 2000}, 1000)[0] == 200';
+  const goodTests = 'def test_expired():\n    st, _ = verify_jwt_claims({"sub": 42, "exp": 900}, 1000)\n    assert st == 401\ndef test_cursor():\n    out = list_orders_page([{"id":1},{"id":2},{"id":3}], cursor=1, limit=2)\n    assert len(out) == 2';
+
+  assert.equal(evalMultiFileFeature(badAuth, goodRepo, goodTests).ok, false);
+  assert.equal(evalMultiFileFeature(goodAuth, badRepo, goodTests).ok, false);
+  assert.equal(evalMultiFileFeature(goodAuth, goodRepo, badTests).ok, false);
+  assert.equal(evalMultiFileFeature(goodAuth, goodRepo, goodTests).ok, true);
 });
