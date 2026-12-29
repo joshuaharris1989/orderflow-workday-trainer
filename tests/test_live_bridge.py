@@ -60,6 +60,11 @@ class TestLiveBridge(unittest.TestCase):
         self.assertTrue(p1["exists"])
         self.assertEqual(p1["data"]["recallStreak"], 3)
 
+        # Reset with clearProgress=True deletes disk progress file (prevents zombie restore on New Shift!)
+        self.assertTrue(self._post("/api/reset", {"clearProgress": True})["ok"])
+        p2 = self._get("/api/progress")
+        self.assertFalse(p2["exists"])
+
         # Real SQLite3 EXPLAIN QUERY PLAN before & after CREATE INDEX
         before = self._post("/api/sql", {"sql": "EXPLAIN ANALYZE SELECT order_id FROM orders WHERE user_id = 42;"})
         self.assertTrue(before["ok"])

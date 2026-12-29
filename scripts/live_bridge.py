@@ -774,6 +774,11 @@ def make_handler(sandbox: Path, progress_file: Path):
                 self._send_json(200, handle_docker(sandbox, payload))
             elif self.path == "/api/reset":
                 init_sandbox(sandbox, force=True)
+                if payload.get("clearProgress") and progress_file.exists():
+                    try:
+                        progress_file.unlink()
+                    except OSError:
+                        pass
                 self._send_json(200, {"ok": True, "out": f"Sandbox cleanly reset at {sandbox}"})
             else:
                 self._send_json(404, {"ok": False, "out": "Unknown endpoint"})

@@ -140,9 +140,13 @@
   $('debriefBtn').onclick = () => { renderDebrief(); $('debriefModal').classList.add('open'); };
   $('closeDbBtn').onclick = () => $('debriefModal').classList.remove('open');
   $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
-  function resetToShift(nextSeed) {
+  async function resetToShift(nextSeed) {
     try {
-      if (LIVE.active) fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      if (LIVE.active) {
+        try {
+          await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearProgress: true }) });
+        } catch (_) {}
+      }
       [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
       localStorage.setItem(SEED_KEY, String(nextSeed));
       location.reload();

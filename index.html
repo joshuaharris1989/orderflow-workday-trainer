@@ -5968,8 +5968,13 @@ function getCtx(ctx) {
       const inp = main.querySelector('#pmSqliIn');
       inp.oninput = () => { sq.input = inp.value; main.querySelector('#pmSqliUrl').value = `http://localhost:${V.docker.freePort}/users/search?email=` + sq.input; };
       main.querySelectorAll('[data-sqp]').forEach(b => { b.onclick = () => { sq.input = b.dataset.sqp; renderPostman(); }; });
-      main.querySelector('#pmSqliSend').onclick = () => {
-        const val = (sq.input || '').trim(), safe = evalSqli(S.drafts.sqliCode).ok;
+      main.querySelector('#pmSqliSend').onclick = async () => {
+        const val = (sq.input || '').trim();
+        let safe = evalSqli(S.drafts.sqliCode).ok;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('sqli', { 'src/user_search.py': S.drafts.sqliCode }, { userId: V.user.id, ownerId: V.owner.id, userEmail: V.user.email });
+          if (lr) safe = lr.ok;
+        }
         const isAttack = /'|or\s+['"]?1['"]?\s*=\s*['"]?1/i.test(val);
         if (!safe && isAttack) {
           sq.reproSeen = true; sq.attackSafe = false;
@@ -6023,8 +6028,12 @@ function getCtx(ctx) {
         S.api.selectedLog = S.api.logs.length - 1;
         playChime('bad'); saveStorage(); showToast('HTTP 429 logged · Honor Retry-After: 5'); renderAll();
       };
-      main.querySelector('#pmPaySend').onclick = () => {
-        const safe = evalIdempotency(S.drafts.payCode).ok;
+      main.querySelector('#pmPaySend').onclick = async () => {
+        let safe = evalIdempotency(S.drafts.payCode).ok;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('idempotency', { 'src/payments.py': S.drafts.payCode });
+          if (lr) safe = lr.ok;
+        }
         py.count++;
         if (!safe) {
           if (py.count === 1) {
@@ -6057,8 +6066,12 @@ function getCtx(ctx) {
       const sz = new Blob([az.lastResp || '']).size;
       main.innerHTML = `<div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method get">GET</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders/${V.authz.orderId}" readonly><button type="button" class="btn orange" id="pmSecSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Authorization</button><button type="button" class="subtab" disabled>Headers (1)</button></div><div class="row"><span class="small muted">Caller:</span><button type="button" class="btn sm" data-act="maya" aria-pressed="${az.actor === 'maya'}">${V.user.name} (user ${V.user.id})</button><button type="button" class="btn sm" data-act="leo" aria-pressed="${az.actor === 'leo'}">${V.owner.name} (owner ${V.owner.id})</button><button type="button" class="btn sm" data-act="none" aria-pressed="${az.actor === 'none'}">No Token</button></div><div class="small muted">Authorization: <code>${toks[az.actor]}</code> · <span class="badge ${az.reproSeen ? 'good' : ''}">${az.reproSeen ? '✓' : '○'} Leak seen</span> <span class="badge ${az.mayaBlocked ? 'good' : ''}">${az.mayaBlocked ? '✓' : '○'} ${V.user.name} 403</span> <span class="badge ${az.leoAllowed ? 'good' : ''}">${az.leoAllowed ? '✓' : '○'} ${V.owner.name} 200</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Body (Pretty JSON)</span><div class="pm-resp-meta"><span class="badge ${az.lastStatus.includes('403') || az.lastStatus.includes('Owner') ? 'good' : az.lastStatus.includes('LEAK') ? 'bad' : ''}">${esc(az.lastStatus)}</span><span>28 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:130px;border:1px solid #333;border-radius:6px">${esc(az.lastResp)}</pre>`;
       main.querySelectorAll('[data-act]').forEach(b => { b.onclick = () => { az.actor = b.dataset.act; renderPostman(); }; });
-      main.querySelector('#pmSecSend').onclick = () => {
-        const ok = evalAuthz(S.drafts.authzCode).ok;
+      main.querySelector('#pmSecSend').onclick = async () => {
+        let ok = evalAuthz(S.drafts.authzCode).ok;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('authz', { 'src/auth.py': REPO_FILES['src/auth.py'], 'src/orders_repo.py': REPO_FILES['src/orders_repo.py'], 'src/orders_get.py': S.drafts.authzCode }, { userId: V.user.id, ownerId: V.owner.id, userEmail: V.user.email, userToken: V.user.token, ownerToken: V.owner.token, orderId: V.authz.orderId, ownOrderId: V.authz.ownOrderId });
+          if (lr) ok = lr.ok;
+        }
         if (az.actor === 'none') { az.lastStatus = '401 Unauthorized'; az.lastResp = '{"error":"unauthorized"}'; }
         else if (az.actor === 'maya') {
           if (!ok) { az.reproSeen = true; az.mayaBlocked = false; az.lastStatus = '200 OK · SECURITY LEAK (IDOR)!'; az.lastResp = `{"id":${V.authz.orderId},"user_id":${V.owner.id},"item":"Pro Keyboard","total":149}\n# BUG: ${V.user.name} (${V.user.id}) read ${V.owner.name}'s (${V.owner.id}) private order!`; showToast('Leak reproduced! Patch src/orders_get.py in VS Code.'); }
@@ -7562,9 +7575,13 @@ function getCtx(ctx) {
   $('debriefBtn').onclick = () => { renderDebrief(); $('debriefModal').classList.add('open'); };
   $('closeDbBtn').onclick = () => $('debriefModal').classList.remove('open');
   $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
-  function resetToShift(nextSeed) {
+  async function resetToShift(nextSeed) {
     try {
-      if (LIVE.active) fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      if (LIVE.active) {
+        try {
+          await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearProgress: true }) });
+        } catch (_) {}
+      }
       [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
       localStorage.setItem(SEED_KEY, String(nextSeed));
       location.reload();
