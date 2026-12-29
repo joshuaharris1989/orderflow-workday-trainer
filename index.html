@@ -3611,7 +3611,7 @@ function getCtx(ctx) {
         if (/^(?:python3?\s+-m\s+)?pip3?\s+install\b.*(?:-r\s+(?:\.\/)?requirements\.txt|\bpytest\b)/i.test(stripped)) {
           if (instOrder === -1) instOrder = cmdSeq;
         } else if (/^(?:python3?\s+-m\s+)?pytest\b/i.test(stripped)) {
-          pytestOrder = cmdSeq;
+          if (pytestOrder === -1) pytestOrder = cmdSeq;
           stepObj.runsPytest = true;
         }
       }
@@ -3952,6 +3952,7 @@ function getCtx(ctx) {
 
     // 1. Evaluate verify_jwt_claims(claims, now) behaviorally
     let authOk = false, authDetail = 'verify_jwt_claims must return 401 when claims["exp"] <= now (or missing exp)';
+    let compiledAuthFn = null;
     try {
       const m = aClean.match(/def\s+verify_jwt_claims\s*\(\s*([a-z_]\w*)\s*,\s*([a-z_]\w*)\s*\)\s*:([\s\S]*)$/);
       if (m) {
@@ -3996,7 +3997,8 @@ function getCtx(ctx) {
           if (r) js.push(r);
           else { const am = t.match(/^([a-z_]\w*)\s*=\s*(.+)$/); if (am) js.push(`var ${am[1]} = ${trExpr(am[2])};`); }
         }
-        const fn = new Function(pClaims, pNow, js.join('\n'));
+        compiledAuthFn = new Function(pClaims, pNow, js.join('\n'));
+        const fn = compiledAuthFn;
         const [sNull] = fn(null, 1000) || [];
         const [sExp] = fn({ sub: 42, exp: 900 }, 1000) || [];
         const [sEq] = fn({ sub: 42, exp: 1000 }, 1000) || [];
@@ -4105,38 +4107,132 @@ function getCtx(ctx) {
       repoDetail = 'Could not evaluate list_orders_page — check Python syntax';
     }
 
-    // 3. Verify tests/test_orders_api.py covers BOTH expired JWT (401) and cursor pagination AND rejects failing assertions
-    const hasExpTest = /(?:verify_jwt_claims\s*\([\s\S]{0,120}\bassert\b[\s\S]{0,60}==\s*401\b|\bassert\b[^\n]*verify_jwt_claims\s*\([^\n]*==\s*401\b)/.test(tClean);
-    const hasCursorTest = /(?:list_orders_page\s*\([\s\S]{0,160}\bassert\b|\bassert\b[^\n]*list_orders_page\s*\()/.test(tClean);
-    let badAssert = /\bassert\s+(?:False|0\s*==\s*1|1\s*==\s*2)\b/i.test(tClean)
-      || /\bassert\b[^\n]*==\s*(?:999|500|404|403)\b/.test(tClean)
-      || /\bassert\b[^\n]*==\s*\[\s*999\b/.test(tClean);
-    // Behaviorally verify literal list_orders_page([...], cursor, limit) == [...] assertions when compiledRepoFn is available!
-    if (!badAssert && compiledRepoFn) {
-      for (const am of tClean.matchAll(/assert\s+\[\s*[a-z_]\w*\s*\[\s*["']id["']\s*\]\s+for\s+[a-z_]\w*\s+in\s+list_orders_page\s*\(\s*(\[[^\n]*?\])\s*,\s*(?:cursor\s*=\s*)?(\d+)\s*,\s*(?:limit\s*=\s*)?(\d+)\s*\)\s*\]\s*==\s*(\[[^\n]*?\])/g)) {
-        try {
-          const inpRows = JSON.parse(am[1].replace(/'/g, '"'));
-          const expIds = JSON.parse(am[4].replace(/'/g, '"'));
-          const gotIds = (compiledRepoFn(inpRows, Number(am[2]), Number(am[3])) || []).map(x => x.id);
-          if (JSON.stringify(gotIds) !== JSON.stringify(expIds)) { badAssert = true; break; }
-        } catch (_) {}
+    // 3. Behaviorally execute tests/test_orders_api.py (zero hardcoded expected-value blacklists!)
+    //    Clearly label unsupported offline Python syntax when real Python execution (Live PC) is needed.
+    const buggyAuthFn = (claims, now) => (!claims || !claims.sub ? [401, { error: 'invalid token' }] : [200, claims]);
+    const buggyRepoFn = (rows, cursor = 0, limit = 20) => (rows || []).slice(0, limit);
+    const pyEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const trTestExpr = ex => {
+      let s = ex.trim();
+      // Balanced list comprehension: [r["id"] for r in <expr with nested [...] >]
+      const lcHead = /^\[\s*([a-z_]\w*)\s*\[\s*["']([^"']+)["']\s*\]\s+for\s+\1\s+in\s+/;
+      const hm = s.match(lcHead);
+      if (hm && s.endsWith(']')) {
+        const innerExpr = s.slice(hm[0].length, -1).trim();
+        s = `(${trTestExpr(innerExpr)}).map(${hm[1]} => ${hm[1]}["${hm[2]}"])`;
       }
+      // Keyword args cursor= / limit= inside list_orders_page calls
+      s = s.replace(/\blist_orders_page\s*\(([\s\S]*?)\)/g, (_, inner) => {
+        const cleaned = inner.replace(/\b(?:rows|cursor|limit)\s*=\s*/g, '');
+        return `list_orders_page(${cleaned})`;
+      });
+      // Keyword args claims= / now= inside verify_jwt_claims calls
+      s = s.replace(/\bverify_jwt_claims\s*\(([\s\S]*?)\)/g, (_, inner) => {
+        const cleaned = inner.replace(/\b(?:claims|now)\s*=\s*/g, '');
+        return `verify_jwt_claims(${cleaned})`;
+      });
+      s = s.replace(/\blen\s*\(([^)]+)\)/g, '($1).length');
+      s = s.replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
+      s = s.replace(/\bnot\s+/g, '!').replace(/\band\b/g, '&&').replace(/\bor\b/g, '||');
+      return s;
+    };
+    const compileOfflineTestSuite = srcText => {
+      const lines = srcText.split('\n');
+      const jsBody = [];
+      let assertCount = 0, unsupported = false;
+      for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i], t = raw.trim();
+        if (!t || /^(?:from\s+\S+\s+import|import\s+|def\s+test_|@|pass\b)/.test(t)) continue;
+        if (/^(?:class\s+|with\s+|try:|except|for\s+|while\s+|if\s+|raise\s+|yield\b)/.test(t)) { unsupported = true; continue; }
+        // Tuple unpack assignment: st, body = expr
+        const tupM = t.match(/^([a-z_]\w*)\s*,\s*([a-z_]\w*)\s*=\s*(.+)$/);
+        if (tupM) {
+          jsBody.push(`var [${tupM[1]}, ${tupM[2]}] = ${trTestExpr(tupM[3])};`);
+          continue;
+        }
+        // Simple variable assignment: x = expr
+        const asgM = t.match(/^([a-z_]\w*)\s*=\s*(.+)$/);
+        if (asgM && !t.startsWith('assert ')) {
+          jsBody.push(`var ${asgM[1]} = ${trTestExpr(asgM[2])};`);
+          continue;
+        }
+        if (t.startsWith('assert ')) {
+          assertCount++;
+          const expr = t.slice(7).trim();
+          const eqM = expr.match(/^([\s\S]+?)\s*(==|!=)\s*([\s\S]+)$/);
+          if (eqM) {
+            const op = eqM[2] === '==' ? '' : '!';
+            jsBody.push(`if (${op}!__eq(${trTestExpr(eqM[1])}, ${trTestExpr(eqM[3])})) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+          } else {
+            const inM = expr.match(/^([\s\S]+?)\s+(not\s+in|in)\s*\(([^)]+)\)$/);
+            if (inM) {
+              const neg = inM[2].startsWith('not');
+              jsBody.push(`if (${neg ? '' : '!'}[${trTestExpr(inM[3])}].some(v => __eq(v, ${trTestExpr(inM[1])}))) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+            } else {
+              jsBody.push(`if (!(${trTestExpr(expr)})) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+            }
+          }
+          continue;
+        }
+        unsupported = true;
+      }
+      if (!assertCount) return { runnable: false, unsupported, assertCount };
+      try {
+        const runner = new Function('verify_jwt_claims', 'list_orders_page', '__eq', jsBody.join('\n'));
+        return { runnable: true, unsupported, assertCount, runner };
+      } catch (_) {
+        return { runnable: false, unsupported: true, assertCount };
+      }
+    };
+
+    const hasExpCall = /\bverify_jwt_claims\s*\(/.test(tClean);
+    const hasCursorCall = /\blist_orders_page\s*\(/.test(tClean);
+    const hasAssert = /\bassert\b/.test(tClean);
+    let testsOk = false, testDetail = '', offlineUnsupported = false;
+
+    if (!hasExpCall || !hasCursorCall || !hasAssert) {
+      testDetail = !hasExpCall
+        ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting == 401'
+        : !hasCursorCall
+          ? 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page'
+          : 'Add assert statements in tests/test_orders_api.py verifying both expired JWT and cursor pagination';
+    } else if (compiledAuthFn && compiledRepoFn) {
+      const suite = compileOfflineTestSuite(tClean);
+      if (suite.runnable && !suite.unsupported) {
+        let fixedErr = null, caughtJwt = false, caughtCursor = false;
+        try { suite.runner(compiledAuthFn, compiledRepoFn, pyEq); } catch (e) { fixedErr = e.message; }
+        if (fixedErr) {
+          testsOk = false;
+          testDetail = `AssertionError: ${fixedErr}`;
+        } else {
+          try { suite.runner(buggyAuthFn, compiledRepoFn, pyEq); } catch (_) { caughtJwt = true; }
+          try { suite.runner(compiledAuthFn, buggyRepoFn, pyEq); } catch (_) { caughtCursor = true; }
+          if (!caughtJwt) {
+            testsOk = false;
+            testDetail = 'tests/test_orders_api.py passed even when JWT expiry was broken — assert an expired token returns 401!';
+          } else if (!caughtCursor) {
+            testsOk = false;
+            testDetail = 'tests/test_orders_api.py passed even when cursor pagination was broken — assert list_orders_page advances past cursor!';
+          } else {
+            testsOk = true;
+            testDetail = `Executed ${suite.assertCount} assertion(s) + mutation checks (expired JWT & cursor regressions both caught ✓)`;
+          }
+        }
+      } else {
+        offlineUnsupported = true;
+        testsOk = false;
+        testDetail = 'Offline verification unsupported for this Python test syntax — launch OrderFlow Live PC for real Python execution (or use direct assert statements offline).';
+      }
+    } else {
+      testDetail = 'Fix src/auth.py and src/orders_repo.py first so regression tests can execute against them.';
     }
-    const testsOk = hasExpTest && hasCursorTest && !badAssert;
-    const testDetail = badAssert
-      ? 'AssertionError: tests/test_orders_api.py contains a deliberately failing assertion!'
-      : testsOk
-        ? 'tests/test_orders_api.py covers both expired JWT (401) and cursor pagination'
-        : !hasExpTest
-          ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting == 401'
-          : 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page';
 
     const results = [
       { name: 'test_jwt_expiry_enforcement (src/auth.py)', pass: authOk, detail: authDetail },
       { name: 'test_cursor_pagination (src/orders_repo.py)', pass: repoOk, detail: repoDetail },
-      { name: 'test_regression_suite_coverage (tests/test_orders_api.py)', pass: testsOk, detail: testDetail }
+      { name: offlineUnsupported ? 'test_regression_suite (Offline Unsupported — Use Live PC)' : 'test_regression_suite_coverage (tests/test_orders_api.py)', pass: testsOk, detail: testDetail }
     ];
-    return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, results };
+    return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, offlineUnsupported, results };
   }
 
   // Behavioral Async/Await Evaluator (#119 Node.js) — dynamic inputs + asserts fetchOrderAsync is called!
@@ -4222,7 +4318,7 @@ function getCtx(ctx) {
   }
 
   // Structural + Least-Privilege AWS IAM S3 Policy Evaluator (#121)
-  function evalCloudIam(src) {
+  function evalCloudIam(src, ctx) {
     let doc;
     try { doc = JSON.parse(src || ''); } catch (e) { return { ok: false, reasons: ['Invalid JSON: ' + e.message] }; }
     const rawStmt = doc?.Statement;
@@ -4230,6 +4326,7 @@ function getCtx(ctx) {
     if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array or object.'] };
     const toArr = v => Array.isArray(v) ? v : (typeof v === 'string' ? [v] : []);
     const targetRes = 'arn:aws:s3:::orderflow-invoices/receipts/*';
+    const requestedObj = (ctx && ctx.resource) || 'arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf';
     const iamMatch = (pattern, target) => {
       const rx = new RegExp('^' + String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i');
       return rx.test(target);
@@ -4241,20 +4338,20 @@ function getCtx(ctx) {
       const acts = toArr(st?.Action).map(a => a.trim());
       const ress = toArr(st?.Resource).map(r => r.trim());
       const matchesGet = acts.some(a => iamMatch(a, 's3:GetObject'));
-      const matchesRes = ress.some(r => iamMatch(r, targetRes) || iamMatch(r, 'arn:aws:s3:::orderflow-invoices/receipts/sample.pdf'));
-      if (eff === 'Deny' && matchesGet && matchesRes) deniesGet = true;
+      const matchesRequested = ress.some(r => iamMatch(r, requestedObj));
+      if (eff === 'Deny' && matchesGet && matchesRequested) deniesGet = true;
       if (eff === 'Allow') {
-        // Least privilege: reject wildcards, destructive/write actions, or access outside target receipts prefix
+        // Least privilege: reject wildcards, destructive/write actions, or access outside target receipts prefix / exact object
         const badAct = acts.some(a => a === '*' || a.includes('*') || a.toLowerCase() !== 's3:getobject');
-        const badRes = ress.some(r => r === '*' || r !== targetRes);
+        const badRes = ress.some(r => r === '*' || (r !== targetRes && r !== requestedObj));
         if (badAct || badRes) overbroad = true;
-        if (acts.some(a => a.toLowerCase() === 's3:getobject') && ress.includes(targetRes)) allowsGet = true;
+        if (acts.some(a => a.toLowerCase() === 's3:getobject') && matchesRequested) allowsGet = true;
       }
     }
-    if (deniesGet) reasons.push('Explicit Deny overrides Allow in AWS IAM — remove the Deny statement blocking s3:GetObject.');
-    if (overbroad) reasons.push('Least-privilege violation: grant ONLY "s3:GetObject" on Resource "arn:aws:s3:::orderflow-invoices/receipts/*" (no wildcards, DeleteObject, PutObject, or extra buckets).');
-    if (!allowsGet) reasons.push(`Allow "s3:GetObject" specifically on Resource "${targetRes}".`);
-    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
+    if (deniesGet) reasons.push(`Explicit Deny overrides Allow in AWS IAM — access to ${requestedObj} is explicitly denied.`);
+    if (overbroad) reasons.push(`Least-privilege violation: grant ONLY "s3:GetObject" on Resource "${targetRes}" (or exact "${requestedObj}") with no wildcards or destructive actions.`);
+    if (!allowsGet) reasons.push(`Allow "s3:GetObject" for Resource "${targetRes}" (covering ${requestedObj}).`);
+    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, requestedObj, reasons };
   }
 
   // Behavioral React Hooks Evaluator (#122: multi-useState hook array + Object.freeze immutability + useEffect deps)
@@ -4788,7 +4885,7 @@ function getCtx(ctx) {
     if (typeof S === 'undefined' || !S.sql) return null;
     return {
       users: (S.sql.users || []).map(u => ({ id: u.id, email: u.email, locked: !!u.locked })),
-      subscriptions: (S.sql.subscriptions || []).map(s => ({ user_id: s.user_id, plan: s.plan, status: s.status })),
+      subscriptions: (S.sql.subs || []).map(s => ({ user_id: s.user_id, plan: s.plan, status: s.status })),
       orders: (S.sql.orders || []).map(o => ({ order_id: o.order_id, user_id: o.user_id, status: o.status }))
     };
   }
@@ -5058,6 +5155,10 @@ function getCtx(ctx) {
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (!$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
+    if (key !== 'board' && !S.blindMode && SHIFT_SEED === 0 && !S.assisted[S.mission]) {
+      S.assisted[S.mission] = true;
+      saveStorage();
+    }
     syncProgressiveDesktop(false);
     renderApp(key);
     renderRibbon();
@@ -5707,6 +5808,10 @@ function getCtx(ctx) {
     // Keep desktop 100% calm while centered Ticket Intro Card is displayed
     if (!$('stackCard').hidden) { el.hidden = true; return; }
     el.hidden = false;
+    if (!S.blindMode && SHIFT_SEED === 0 && !S.assisted[S.mission]) {
+      S.assisted[S.mission] = true;
+      saveStorage();
+    }
     const act = getNextAction();
     el.className = 'mission-bar' + (act.cls ? ' ' + act.cls : '');
     const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
@@ -5881,7 +5986,7 @@ function getCtx(ctx) {
   function showConceptPopup(mIdx, initialTab) {
     clearSpotlight();
     endAppTour(false);
-    if (S.blindMode || SHIFT_SEED > 0) { S.assisted[mIdx] = true; saveStorage(); }
+    S.assisted[mIdx] = true; saveStorage();
     const m = MISSIONS[mIdx], c = m.concept, pb = getPlaybook(mIdx);
     const primaryTool = m.pair.find(k => TOURABLE_APPS.has(k)) || '';
     $('conceptTitle').textContent = `${m.code} Guide · ${m.title}`;
@@ -6154,7 +6259,7 @@ function getCtx(ctx) {
             const want = b.dataset.vmode;
             const nextM = (want === 'closed' || mode === want) ? 'closed' : want;
             vizState.mode[mIdx] = nextM;
-            if (nextM !== 'closed' && (S.blindMode || SHIFT_SEED > 0)) { S.assisted[mIdx] = true; saveStorage(); }
+            if (nextM !== 'closed') { S.assisted[mIdx] = true; saveStorage(); }
             render();
           };
         });
@@ -7107,12 +7212,12 @@ function getCtx(ctx) {
         inp.value = '';
         if (/^pytest\b/i.test(raw) && LIVE.active && LIVE.enabled) {
           const liveR = await runLivePython('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests });
-          const jsTestsOk = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).testsOk;
           if (liveR) {
-            const allOk = liveR.ok && jsTestsOk;
+            // Real Python execution + mutation checks are the sole grading authority in Live PC Mode
+            const allOk = !!liveR.ok;
             S.mf.pytestPassed = allOk;
             playChime(allOk ? 'good' : 'bad');
-            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add valid expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files + regression tests verified by real Python!' : ''));
+            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (allOk ? '\n✓ All 3 files + regression tests verified by real Python!' : ''));
             if (allOk) { S.verified[17] = true; showToast('✓ All 3 files passed on real Python!'); openApp('chat'); }
             saveStorage(); renderAll(); return;
           }
@@ -7390,11 +7495,11 @@ function getCtx(ctx) {
         const res = evalBlankJsonOrder(S.drafts.freshApiBody);
         let liveMs = 36, viaLive = false;
         if (LIVE.active && LIVE.enabled) {
-          const lr = await runLiveHttp({ mode: 'orders', body: S.drafts.freshApiBody, expectedOrderId: V.api.freshOrderId, expectedUserId: V.user.id, expectedEmail: V.user.email });
+          const lr = await runLiveHttp({ mode: 'orders', body: S.drafts.freshApiBody, expectedOrderId: V.api.freshOrderId, expectedUserId: V.user.id, expectedEmail: V.user.email, orderStatus: 'created' });
           if (lr && lr.status) {
             viaLive = true; liveMs = lr.ms || 12;
             if (!lr.ok) {
-              au.postOk = false; au.status = `${lr.status} Unprocessable Entity (⚡ Live HTTP)`;
+              au.postOk = false; au.status = `${lr.status} ${lr.status === 500 ? 'SQLite Persistence Error' : 'Unprocessable Entity'} (⚡ Live HTTP)`;
               au.resp = lr.body;
               playChime('bad'); saveStorage(); renderAll(); return;
             }
@@ -7577,17 +7682,17 @@ function getCtx(ctx) {
       }
       const rid = 'req-' + (101 + S.api.logs.length);
       if (LIVE.active && LIVE.enabled) {
-        const lr = await runLiveHttp({ mode: 'orders', expectedToken: V.api.token, authHeader: auth, body: S.drafts.apiBody });
+        const lr = await runLiveHttp({ mode: 'orders', expectedToken: V.api.token, authHeader: auth, body: S.drafts.apiBody, orderStatus: 'queued' });
         if (lr && lr.status) {
           if (!lr.ok) {
-            st.status = `${lr.status} ${lr.status === 401 ? 'Unauthorized' : 'Unprocessable Entity'} (⚡ Live HTTP · ${lr.ms}ms)`;
+            st.status = `${lr.status} ${lr.status === 401 ? 'Unauthorized' : lr.status === 500 ? 'SQLite Persistence Error' : 'Unprocessable Entity'} (⚡ Live HTTP · ${lr.ms}ms)`;
             st.ok = false; st.response = lr.body;
             S.api.logs.push({ id: rid, time: now, level: lr.status === 401 ? 'WARN' : 'ERROR', status: String(lr.status), service: 'orderflow-api', msg: `POST /orders -> ${lr.status} (Live PC HTTP)`, detail: `request_id: ${rid}\n${lr.body}` });
             S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = false; playChime('bad'); saveStorage(); renderAll(); return;
           }
-          let oid = 'A-102', cid = V.user.id;
-          try { const pj = JSON.parse(lr.body); oid = pj.order_id || oid; cid = pj.customer_id || cid; } catch (_) {}
-          if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: cid, status: 'queued' });
+          let oid = 'A-102', cid = V.user.id, oStatus = 'queued';
+          try { const pj = JSON.parse(lr.body); oid = pj.order_id || oid; cid = pj.customer_id || cid; oStatus = pj.status || oStatus; } catch (_) {}
+          if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: cid, status: oStatus });
           st.status = `200 OK · ⚡ Live Loopback HTTP (${lr.ms} ms)`; st.ok = true; st.response = lr.body;
           S.api.logs.push({ id: rid, time: now, level: 'INFO', status: '200', service: 'orderflow-api', msg: `POST /orders -> 200 order ${oid} (Live PC HTTP)`, detail: `request_id: ${rid}\n✓ Real Python HTTPServer validated auth & schema in ${lr.ms}ms · Inserted ${oid} into public.orders.` });
           S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = true; playChime('good'); saveStorage(); showToast(`✓ 200 OK via Live PC HTTP · ${oid} added!`); openApp('chat'); renderAll(); return;
@@ -7721,13 +7826,15 @@ function getCtx(ctx) {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
       let liveNote = '';
+      let liveR = null;
+      const isPgOnly = /^\s*(?:begin|select\s+distinct\s+on)\b/i.test(activeSql);
       if (LIVE.active && LIVE.enabled) {
-        const liveR = await runLiveSql(activeSql);
+        liveR = await runLiveSql(activeSql);
         if (liveR) {
           const summary = liveR.ok
-            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
+            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.committed ? ' · committed' : ''}${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
             : liveR.out;
-          if (!liveR.ok && !/^\s*(?:begin|select\s+distinct\s+on)\b/i.test(activeSql)) {
+          if (!liveR.ok && !isPgOnly) {
             sq.lastResult = { type: 'bad', text: `✗ Real SQLite3 Engine rejected query: ${summary}` };
             playChime('bad'); saveStorage(); renderSupabase(); return;
           }
@@ -7735,6 +7842,7 @@ function getCtx(ctx) {
         }
       }
       const withLive = txt => txt + liveNote;
+      const hasLiveRows = !!(liveR && liveR.ok && liveR.kind === 'rows' && !isPgOnly);
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {
@@ -7765,34 +7873,43 @@ function getCtx(ctx) {
       if (res.kind === 'err') { sq.lastResult = { type: 'bad', text: withLive(res.msg) }; renderSupabase(); return; }
       if (res.kind === 'tx') { sq.lastResult = { type: 'good', text: withLive(res.msg) }; renderSupabase(); return; }
       if (res.kind === 'select') {
+        // When Live SQLite3 ran cleanly, treat its returned cols/rows as authoritative — never let sim override conflicting live results!
+        const authCols = hasLiveRows ? liveR.cols : res.cols;
+        const authRows = hasLiveRows ? liveR.rows : res.rows;
         if (isAuthor) {
           if (!S.author.postOk) {
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(`Returned ${authRows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'`) };
             saveStorage(); renderAll(); return;
           }
           const oid = S.author.createdOrderId;
-          const hit = res.rows.length === 1 && Object.values(res.rows[0]).includes(oid);
+          const hit = authRows.length === 1 && Object.values(authRows[0]).includes(oid);
           if (hit) {
             S.author.sqlVerified = true; S.verified[2] = true; playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: true, text: withLive(`✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).`) };
             saveStorage(); showToast(`✓ Blank-slate JSON + SQL verified (${oid})!`); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';`) };
+          sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(`Returned ${authRows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';`) };
           saveStorage(); renderAll(); return;
         }
         if (isPerf) {
-          const perf = evalPerfSql(activeSql, res, S.sql.orders);
+          const perf = evalPerfSql(activeSql, { cols: authCols, rows: authRows }, S.sql.orders);
           if (perf.ok) {
             S.verified[15] = true;
             playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${res.rows.length} latest order(s) (1 per user).`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: true, text: withLive(`✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${authRows.length} latest order(s) (1 per user).`) };
             saveStorage(); showToast('✓ N+1 eliminated — 14 ms query verified!'); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(perf.usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;`) };
+          sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(perf.usesSetBased ? `Returned ${authRows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${authRows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;`) };
           saveStorage(); renderAll(); return;
         }
-        if (res.verifiedMaya) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
-        sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: res.verifiedMaya, text: withLive(res.verifiedMaya ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : `Returned ${res.rows.length} row(s).`) };
+        // Authoritative live check for #106 preview: if Live SQLite3 ran, require live row match too!
+        const liveMatchesTarget = !hasLiveRows || (
+          authRows.length === 1 &&
+          Object.values(authRows[0]).some(v => String(v).toLowerCase() === V.user.email.toLowerCase() || Number(v) === V.user.id)
+        );
+        const verifiedPreview = res.verifiedMaya && liveMatchesTarget;
+        if (verifiedPreview) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
+        sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: verifiedPreview, text: withLive(verifiedPreview ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : (res.verifiedMaya && !liveMatchesTarget ? `✗ Live SQLite3 returned ${authRows.length} row(s) — check database state or query filter.` : `Returned ${authRows.length} row(s).`)) };
         saveStorage(); renderAll(); return;
       }
       if (res.kind === 'incident') {
@@ -7801,6 +7918,14 @@ function getCtx(ctx) {
         triggerIncident(res.msg); return;
       }
       if (res.kind === 'update_ok') {
+        // When Live SQLite3 executed the UPDATE (or UPDATE ... RETURNING), verify exact 1-row change!
+        if (liveR && liveR.ok && !isPgOnly) {
+          const liveAffected = liveR.kind === 'rows' ? (liveR.rows ? liveR.rows.length : 0) : (typeof liveR.rowcount === 'number' ? liveR.rowcount : -1);
+          if (liveAffected !== 1) {
+            sq.lastResult = { type: 'bad', text: withLive(`✗ Live SQLite3 affected ${liveAffected} row(s) instead of 1 — verification blocked to match real DB state.`) };
+            playChime('bad'); saveStorage(); renderAll(); return;
+          }
+        }
         const u = sq.users.find(x => x.id === V.user.id); if (u) u.locked = false;
         sq.unlocked = true; sq.lastResult = { type: 'good', text: withLive(res.msg) }; S.verified[5] = true;
         saveStorage(); showToast(`✓ ${V.user.name} unlocked cleanly!`); openApp('chat'); renderAll();
@@ -9064,8 +9189,20 @@ function getCtx(ctx) {
     }, 1000);
   }
 
+  function getDsaStats() {
+    const vals = Object.values(S.dsaSolved || {});
+    let executed = 0, mastered = 0, offline = 0;
+    for (const v of vals) {
+      if (v === 'mastered') { mastered++; executed++; }
+      else if (v === 'live' || v === true) { executed++; }
+      else if (v === 'offline') { offline++; }
+    }
+    return { executed, mastered, offline };
+  }
+
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'dsa' ? 'active' : ''}" data-dm="dsa">🧠 DSA (${Object.keys(S.dsaSolved || {}).length}/${DSA_PROBLEMS.length})</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+    const dsaStats = getDsaStats();
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'dsa' ? 'active' : ''}" data-dm="dsa">🧠 DSA (${dsaStats.executed}/${DSA_PROBLEMS.length})</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
 
     if (drMode === 'dsa') {
       dsaPos = ((dsaPos % DSA_PROBLEMS.length) + DSA_PROBLEMS.length) % DSA_PROBLEMS.length;
@@ -9081,10 +9218,18 @@ function getCtx(ctx) {
       const expectedPat = DSA_PATTERN_NAMES[realIdx];
       const spotPicked = dsaSpotPick[p.id];
       const spotOk = spotPicked === expectedPat;
+      const dsaStatus = S.dsaSolved[p.id];
+      const dsaBadgeHtml = dsaStatus === 'mastered'
+        ? '<span class="badge good">⚡ Executed Mastery (Independent)</span>'
+        : (dsaStatus === 'live' || dsaStatus === true)
+          ? '<span class="badge info">✓ Live Python Passed (Guided — pass in Cold Mode for Mastery)</span>'
+          : dsaStatus === 'offline'
+            ? '<span class="badge warn">○ Structure Practice (Offline · Not Executed)</span>'
+            : '';
       const coldPickerHtml = cold
         ? `<div class="chat-msg" style="margin-bottom:8px;border-color:${spotOk ? '#166534' : '#f59e0b'}"><div class="small" style="color:#fde68a;font-weight:700;margin-bottom:5px">🎲 STEP 0 · SPOT THE PATTERN COLD (BEFORE CODING!)</div><div class="row" style="gap:5px">${DSA_PATTERN_NAMES.map(nm => `<button type="button" class="btn sm ${spotPicked === nm ? (nm === expectedPat ? 'good' : 'bad') : ''}" data-dsaspot="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>${spotPicked ? `<div class="fb ${spotOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${spotOk ? `✓ Spot-on! This is a ${esc(expectedPat)} problem (${esc(p.pattern)}). Now code it from scratch!` : `✗ Re-read the constraints carefully (sorted? contiguous window? nested pairs? cycles? top-K?) — try another pattern!`}</div>` : ''}</div>`
         : '';
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Offline Structure Check (Live PC executes real Python)'}</span>${dsaBadgeHtml}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><span class="small muted">Mastery: ${dsaStats.mastered}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
         + `<b style="display:block;margin-bottom:4px">${cold ? `Interview Problem #${dsaPos + 1}: ${esc(p.title.replace(/^\d+\.\s*/, ''))}` : esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
         + coldPickerHtml
         + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>${cold ? 'Interview Reference (Blueprint Locked in Cold Mode)' : `Pattern Blueprint · ${esc(p.pattern)}`}</span>${cold ? '' : `<button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button>`}<button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
@@ -9135,16 +9280,35 @@ function getCtx(ctx) {
           if (r) {
             dsaFb[p.id] = { ok: r.ok, mono: true, msg: (r.ok ? '✓ REAL PYTHON UNITTEST PASSED (edge cases + Big-O speed verified!)\n' : '✗ REAL PYTHON UNITTEST FAILED:\n') + (r.out || '') };
             playChime(r.ok ? 'good' : 'bad');
-            if (r.ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = true; saveStorage(); showToast(`✓ DSA Pattern passed (${Object.keys(S.dsaSolved).length}/${DSA_PROBLEMS.length})!`); }
+            if (r.ok) {
+              // Upgrade offline -> live (Guided) or mastered (Independent Cold/Blind transfer)
+              const prev = S.dsaSolved[p.id];
+              const nextStatus = cold ? 'mastered' : (prev === 'mastered' ? 'mastered' : 'live');
+              S.dsaSolved[p.id] = nextStatus;
+              saveStorage();
+              const st = getDsaStats();
+              showToast(nextStatus === 'mastered'
+                ? `⚡ Independent DSA Mastery earned (${st.mastered}/${DSA_PROBLEMS.length})!`
+                : `✓ Real Python passed (${st.executed}/${DSA_PROBLEMS.length}) — pass in Cold Mode for independent Mastery!`);
+            } else if (S.dsaSolved[p.id]) {
+              // Failed live execution must immediately clear any misleading prior success/offline badge
+              delete S.dsaSolved[p.id];
+              saveStorage();
+            }
             renderDrills();
             return;
           }
         }
         const strippedCode = code.replace(/#[^\n]*/g, '').replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '');
         const ok = !/^\s*return\s+None\b/m.test(strippedCode) && p.offlineCheck(strippedCode);
-        dsaFb[p.id] = { ok, mono: false, msg: ok ? '✓ Browser structure check passed (not executed — launch OrderFlow Live PC to run real Python unittest + Big-O speed tests).' : '✗ Incomplete or missing core pattern (comments are stripped) — check the Worked Pattern above.' };
+        dsaFb[p.id] = { ok, mono: false, msg: ok ? '○ Offline structural practice matched (NOT executed — launch OrderFlow Live PC to run real Python tests & earn Executed Mastery).' : '✗ Incomplete or missing core pattern (comments are stripped) — check the Worked Pattern above.' };
         playChime(ok ? 'good' : 'bad');
-        if (ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = 'offline'; saveStorage(); }
+        if (ok) {
+          if (!S.dsaSolved[p.id]) { S.dsaSolved[p.id] = 'offline'; saveStorage(); }
+        } else if (S.dsaSolved[p.id] === 'offline') {
+          delete S.dsaSolved[p.id];
+          saveStorage();
+        }
         renderDrills();
       };
       $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
@@ -9445,9 +9609,9 @@ function getCtx(ctx) {
     const blindCnt = S.blindSolves.filter(Boolean).length;
     const ftTotal = S.defenseFirstTry.reduce((sum, obj) => sum + Object.values(obj || {}).filter(Boolean).length, 0);
     const ftMax = MISSIONS.length * 2;
-    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaCnt = Object.keys(S.dsaSolved || {}).length, lxCnt = Object.keys(S.linuxSolved || {}).length;
+    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaStats = getDsaStats(), dsaCnt = dsaStats.executed, lxCnt = Object.keys(S.linuxSolved || {}).length;
     const skills = computeSkillMastery();
-    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/6 · 🧠 DSA: ${dsaCnt}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + DSA</span><b>${lxCnt + dsaCnt}/${6 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/6 · 🧠 DSA: ${dsaStats.mastered}/${DSA_PROBLEMS.length} mastered (${dsaCnt} live)</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + Live DSA</span><b>${lxCnt + dsaCnt}/${6 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
     $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
     $('dbDsaBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
@@ -9456,7 +9620,7 @@ function getCtx(ctx) {
         if (!S.closed[i]) return '';
         return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
       }).filter(Boolean).join('\n');
-      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/6 | DSA Patterns: ${dsaCnt}/${DSA_PROBLEMS.length} | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/6 | DSA Live Executed: ${dsaCnt}/${DSA_PROBLEMS.length} (${dsaStats.mastered} Independent Mastery) | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
       const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');
@@ -9601,10 +9765,21 @@ function getCtx(ctx) {
     if (!pop.hidden) { $('prefsPopover').hidden = true; $('startMenu').hidden = true; renderLivePopover(); }
   };
   $('modeToggleBtn').onclick = () => {
+    const wasGuided = !S.blindMode;
     S.blindMode = !S.blindMode;
+    // Lifetime assistance tracking: if user already opened/verified the current ticket in Guided Mode,
+    // toggling to Blind Mode mid-attempt must never grant independent Blind credit on this ticket.
+    const workOpen = APPS.some(a => a.key !== 'board' && WM.wins[a.key] && !WM.wins[a.key].hidden);
+    if (wasGuided && S.blindMode && (S.verified[S.mission] || workOpen)) {
+      S.assisted[S.mission] = true;
+    }
     saveStorage();
     renderAll();
-    showToast(S.blindMode ? '⚡ Blind Exam Mode ON: vague tickets, no file spoilers, no Tab autocomplete!' : 'Guided Mode ON: step-by-step micro-guidance & Tab autocomplete restored.');
+    showToast(S.blindMode
+      ? (S.assisted[S.mission]
+        ? '⚡ Blind Exam Mode ON (this ticket already used Guided mode — independent Blind credit starts on your next fresh ticket).'
+        : '⚡ Blind Exam Mode ON: vague tickets, no file spoilers, no Tab autocomplete!')
+      : 'Guided Mode ON: step-by-step micro-guidance & Tab autocomplete restored.');
   };
   $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
   $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); renderMissionBar(); };

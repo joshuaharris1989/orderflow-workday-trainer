@@ -1152,7 +1152,7 @@ import { getShiftVariant } from './variants.js';
         if (/^(?:python3?\s+-m\s+)?pip3?\s+install\b.*(?:-r\s+(?:\.\/)?requirements\.txt|\bpytest\b)/i.test(stripped)) {
           if (instOrder === -1) instOrder = cmdSeq;
         } else if (/^(?:python3?\s+-m\s+)?pytest\b/i.test(stripped)) {
-          pytestOrder = cmdSeq;
+          if (pytestOrder === -1) pytestOrder = cmdSeq;
           stepObj.runsPytest = true;
         }
       }
@@ -1493,6 +1493,7 @@ import { getShiftVariant } from './variants.js';
 
     // 1. Evaluate verify_jwt_claims(claims, now) behaviorally
     let authOk = false, authDetail = 'verify_jwt_claims must return 401 when claims["exp"] <= now (or missing exp)';
+    let compiledAuthFn = null;
     try {
       const m = aClean.match(/def\s+verify_jwt_claims\s*\(\s*([a-z_]\w*)\s*,\s*([a-z_]\w*)\s*\)\s*:([\s\S]*)$/);
       if (m) {
@@ -1537,7 +1538,8 @@ import { getShiftVariant } from './variants.js';
           if (r) js.push(r);
           else { const am = t.match(/^([a-z_]\w*)\s*=\s*(.+)$/); if (am) js.push(`var ${am[1]} = ${trExpr(am[2])};`); }
         }
-        const fn = new Function(pClaims, pNow, js.join('\n'));
+        compiledAuthFn = new Function(pClaims, pNow, js.join('\n'));
+        const fn = compiledAuthFn;
         const [sNull] = fn(null, 1000) || [];
         const [sExp] = fn({ sub: 42, exp: 900 }, 1000) || [];
         const [sEq] = fn({ sub: 42, exp: 1000 }, 1000) || [];
@@ -1646,38 +1648,132 @@ import { getShiftVariant } from './variants.js';
       repoDetail = 'Could not evaluate list_orders_page — check Python syntax';
     }
 
-    // 3. Verify tests/test_orders_api.py covers BOTH expired JWT (401) and cursor pagination AND rejects failing assertions
-    const hasExpTest = /(?:verify_jwt_claims\s*\([\s\S]{0,120}\bassert\b[\s\S]{0,60}==\s*401\b|\bassert\b[^\n]*verify_jwt_claims\s*\([^\n]*==\s*401\b)/.test(tClean);
-    const hasCursorTest = /(?:list_orders_page\s*\([\s\S]{0,160}\bassert\b|\bassert\b[^\n]*list_orders_page\s*\()/.test(tClean);
-    let badAssert = /\bassert\s+(?:False|0\s*==\s*1|1\s*==\s*2)\b/i.test(tClean)
-      || /\bassert\b[^\n]*==\s*(?:999|500|404|403)\b/.test(tClean)
-      || /\bassert\b[^\n]*==\s*\[\s*999\b/.test(tClean);
-    // Behaviorally verify literal list_orders_page([...], cursor, limit) == [...] assertions when compiledRepoFn is available!
-    if (!badAssert && compiledRepoFn) {
-      for (const am of tClean.matchAll(/assert\s+\[\s*[a-z_]\w*\s*\[\s*["']id["']\s*\]\s+for\s+[a-z_]\w*\s+in\s+list_orders_page\s*\(\s*(\[[^\n]*?\])\s*,\s*(?:cursor\s*=\s*)?(\d+)\s*,\s*(?:limit\s*=\s*)?(\d+)\s*\)\s*\]\s*==\s*(\[[^\n]*?\])/g)) {
-        try {
-          const inpRows = JSON.parse(am[1].replace(/'/g, '"'));
-          const expIds = JSON.parse(am[4].replace(/'/g, '"'));
-          const gotIds = (compiledRepoFn(inpRows, Number(am[2]), Number(am[3])) || []).map(x => x.id);
-          if (JSON.stringify(gotIds) !== JSON.stringify(expIds)) { badAssert = true; break; }
-        } catch (_) {}
+    // 3. Behaviorally execute tests/test_orders_api.py (zero hardcoded expected-value blacklists!)
+    //    Clearly label unsupported offline Python syntax when real Python execution (Live PC) is needed.
+    const buggyAuthFn = (claims, now) => (!claims || !claims.sub ? [401, { error: 'invalid token' }] : [200, claims]);
+    const buggyRepoFn = (rows, cursor = 0, limit = 20) => (rows || []).slice(0, limit);
+    const pyEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const trTestExpr = ex => {
+      let s = ex.trim();
+      // Balanced list comprehension: [r["id"] for r in <expr with nested [...] >]
+      const lcHead = /^\[\s*([a-z_]\w*)\s*\[\s*["']([^"']+)["']\s*\]\s+for\s+\1\s+in\s+/;
+      const hm = s.match(lcHead);
+      if (hm && s.endsWith(']')) {
+        const innerExpr = s.slice(hm[0].length, -1).trim();
+        s = `(${trTestExpr(innerExpr)}).map(${hm[1]} => ${hm[1]}["${hm[2]}"])`;
       }
+      // Keyword args cursor= / limit= inside list_orders_page calls
+      s = s.replace(/\blist_orders_page\s*\(([\s\S]*?)\)/g, (_, inner) => {
+        const cleaned = inner.replace(/\b(?:rows|cursor|limit)\s*=\s*/g, '');
+        return `list_orders_page(${cleaned})`;
+      });
+      // Keyword args claims= / now= inside verify_jwt_claims calls
+      s = s.replace(/\bverify_jwt_claims\s*\(([\s\S]*?)\)/g, (_, inner) => {
+        const cleaned = inner.replace(/\b(?:claims|now)\s*=\s*/g, '');
+        return `verify_jwt_claims(${cleaned})`;
+      });
+      s = s.replace(/\blen\s*\(([^)]+)\)/g, '($1).length');
+      s = s.replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false');
+      s = s.replace(/\bnot\s+/g, '!').replace(/\band\b/g, '&&').replace(/\bor\b/g, '||');
+      return s;
+    };
+    const compileOfflineTestSuite = srcText => {
+      const lines = srcText.split('\n');
+      const jsBody = [];
+      let assertCount = 0, unsupported = false;
+      for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i], t = raw.trim();
+        if (!t || /^(?:from\s+\S+\s+import|import\s+|def\s+test_|@|pass\b)/.test(t)) continue;
+        if (/^(?:class\s+|with\s+|try:|except|for\s+|while\s+|if\s+|raise\s+|yield\b)/.test(t)) { unsupported = true; continue; }
+        // Tuple unpack assignment: st, body = expr
+        const tupM = t.match(/^([a-z_]\w*)\s*,\s*([a-z_]\w*)\s*=\s*(.+)$/);
+        if (tupM) {
+          jsBody.push(`var [${tupM[1]}, ${tupM[2]}] = ${trTestExpr(tupM[3])};`);
+          continue;
+        }
+        // Simple variable assignment: x = expr
+        const asgM = t.match(/^([a-z_]\w*)\s*=\s*(.+)$/);
+        if (asgM && !t.startsWith('assert ')) {
+          jsBody.push(`var ${asgM[1]} = ${trTestExpr(asgM[2])};`);
+          continue;
+        }
+        if (t.startsWith('assert ')) {
+          assertCount++;
+          const expr = t.slice(7).trim();
+          const eqM = expr.match(/^([\s\S]+?)\s*(==|!=)\s*([\s\S]+)$/);
+          if (eqM) {
+            const op = eqM[2] === '==' ? '' : '!';
+            jsBody.push(`if (${op}!__eq(${trTestExpr(eqM[1])}, ${trTestExpr(eqM[3])})) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+          } else {
+            const inM = expr.match(/^([\s\S]+?)\s+(not\s+in|in)\s*\(([^)]+)\)$/);
+            if (inM) {
+              const neg = inM[2].startsWith('not');
+              jsBody.push(`if (${neg ? '' : '!'}[${trTestExpr(inM[3])}].some(v => __eq(v, ${trTestExpr(inM[1])}))) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+            } else {
+              jsBody.push(`if (!(${trTestExpr(expr)})) throw new Error("Assertion failed: " + ${JSON.stringify(t)});`);
+            }
+          }
+          continue;
+        }
+        unsupported = true;
+      }
+      if (!assertCount) return { runnable: false, unsupported, assertCount };
+      try {
+        const runner = new Function('verify_jwt_claims', 'list_orders_page', '__eq', jsBody.join('\n'));
+        return { runnable: true, unsupported, assertCount, runner };
+      } catch (_) {
+        return { runnable: false, unsupported: true, assertCount };
+      }
+    };
+
+    const hasExpCall = /\bverify_jwt_claims\s*\(/.test(tClean);
+    const hasCursorCall = /\blist_orders_page\s*\(/.test(tClean);
+    const hasAssert = /\bassert\b/.test(tClean);
+    let testsOk = false, testDetail = '', offlineUnsupported = false;
+
+    if (!hasExpCall || !hasCursorCall || !hasAssert) {
+      testDetail = !hasExpCall
+        ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting == 401'
+        : !hasCursorCall
+          ? 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page'
+          : 'Add assert statements in tests/test_orders_api.py verifying both expired JWT and cursor pagination';
+    } else if (compiledAuthFn && compiledRepoFn) {
+      const suite = compileOfflineTestSuite(tClean);
+      if (suite.runnable && !suite.unsupported) {
+        let fixedErr = null, caughtJwt = false, caughtCursor = false;
+        try { suite.runner(compiledAuthFn, compiledRepoFn, pyEq); } catch (e) { fixedErr = e.message; }
+        if (fixedErr) {
+          testsOk = false;
+          testDetail = `AssertionError: ${fixedErr}`;
+        } else {
+          try { suite.runner(buggyAuthFn, compiledRepoFn, pyEq); } catch (_) { caughtJwt = true; }
+          try { suite.runner(compiledAuthFn, buggyRepoFn, pyEq); } catch (_) { caughtCursor = true; }
+          if (!caughtJwt) {
+            testsOk = false;
+            testDetail = 'tests/test_orders_api.py passed even when JWT expiry was broken — assert an expired token returns 401!';
+          } else if (!caughtCursor) {
+            testsOk = false;
+            testDetail = 'tests/test_orders_api.py passed even when cursor pagination was broken — assert list_orders_page advances past cursor!';
+          } else {
+            testsOk = true;
+            testDetail = `Executed ${suite.assertCount} assertion(s) + mutation checks (expired JWT & cursor regressions both caught ✓)`;
+          }
+        }
+      } else {
+        offlineUnsupported = true;
+        testsOk = false;
+        testDetail = 'Offline verification unsupported for this Python test syntax — launch OrderFlow Live PC for real Python execution (or use direct assert statements offline).';
+      }
+    } else {
+      testDetail = 'Fix src/auth.py and src/orders_repo.py first so regression tests can execute against them.';
     }
-    const testsOk = hasExpTest && hasCursorTest && !badAssert;
-    const testDetail = badAssert
-      ? 'AssertionError: tests/test_orders_api.py contains a deliberately failing assertion!'
-      : testsOk
-        ? 'tests/test_orders_api.py covers both expired JWT (401) and cursor pagination'
-        : !hasExpTest
-          ? 'Add a test in tests/test_orders_api.py calling verify_jwt_claims with an expired exp and asserting == 401'
-          : 'Add a test in tests/test_orders_api.py calling list_orders_page with a cursor and asserting the next page';
 
     const results = [
       { name: 'test_jwt_expiry_enforcement (src/auth.py)', pass: authOk, detail: authDetail },
       { name: 'test_cursor_pagination (src/orders_repo.py)', pass: repoOk, detail: repoDetail },
-      { name: 'test_regression_suite_coverage (tests/test_orders_api.py)', pass: testsOk, detail: testDetail }
+      { name: offlineUnsupported ? 'test_regression_suite (Offline Unsupported — Use Live PC)' : 'test_regression_suite_coverage (tests/test_orders_api.py)', pass: testsOk, detail: testDetail }
     ];
-    return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, results };
+    return { ok: authOk && repoOk && testsOk, authOk, repoOk, testsOk, offlineUnsupported, results };
   }
 
   // Behavioral Async/Await Evaluator (#119 Node.js) — dynamic inputs + asserts fetchOrderAsync is called!
@@ -1763,7 +1859,7 @@ import { getShiftVariant } from './variants.js';
   }
 
   // Structural + Least-Privilege AWS IAM S3 Policy Evaluator (#121)
-  export function evalCloudIam(src) {
+  export function evalCloudIam(src, ctx) {
     let doc;
     try { doc = JSON.parse(src || ''); } catch (e) { return { ok: false, reasons: ['Invalid JSON: ' + e.message] }; }
     const rawStmt = doc?.Statement;
@@ -1771,6 +1867,7 @@ import { getShiftVariant } from './variants.js';
     if (!stmts.length) return { ok: false, reasons: ['Policy must contain a non-empty "Statement" array or object.'] };
     const toArr = v => Array.isArray(v) ? v : (typeof v === 'string' ? [v] : []);
     const targetRes = 'arn:aws:s3:::orderflow-invoices/receipts/*';
+    const requestedObj = (ctx && ctx.resource) || 'arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf';
     const iamMatch = (pattern, target) => {
       const rx = new RegExp('^' + String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i');
       return rx.test(target);
@@ -1782,20 +1879,20 @@ import { getShiftVariant } from './variants.js';
       const acts = toArr(st?.Action).map(a => a.trim());
       const ress = toArr(st?.Resource).map(r => r.trim());
       const matchesGet = acts.some(a => iamMatch(a, 's3:GetObject'));
-      const matchesRes = ress.some(r => iamMatch(r, targetRes) || iamMatch(r, 'arn:aws:s3:::orderflow-invoices/receipts/sample.pdf'));
-      if (eff === 'Deny' && matchesGet && matchesRes) deniesGet = true;
+      const matchesRequested = ress.some(r => iamMatch(r, requestedObj));
+      if (eff === 'Deny' && matchesGet && matchesRequested) deniesGet = true;
       if (eff === 'Allow') {
-        // Least privilege: reject wildcards, destructive/write actions, or access outside target receipts prefix
+        // Least privilege: reject wildcards, destructive/write actions, or access outside target receipts prefix / exact object
         const badAct = acts.some(a => a === '*' || a.includes('*') || a.toLowerCase() !== 's3:getobject');
-        const badRes = ress.some(r => r === '*' || r !== targetRes);
+        const badRes = ress.some(r => r === '*' || (r !== targetRes && r !== requestedObj));
         if (badAct || badRes) overbroad = true;
-        if (acts.some(a => a.toLowerCase() === 's3:getobject') && ress.includes(targetRes)) allowsGet = true;
+        if (acts.some(a => a.toLowerCase() === 's3:getobject') && matchesRequested) allowsGet = true;
       }
     }
-    if (deniesGet) reasons.push('Explicit Deny overrides Allow in AWS IAM — remove the Deny statement blocking s3:GetObject.');
-    if (overbroad) reasons.push('Least-privilege violation: grant ONLY "s3:GetObject" on Resource "arn:aws:s3:::orderflow-invoices/receipts/*" (no wildcards, DeleteObject, PutObject, or extra buckets).');
-    if (!allowsGet) reasons.push(`Allow "s3:GetObject" specifically on Resource "${targetRes}".`);
-    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, reasons };
+    if (deniesGet) reasons.push(`Explicit Deny overrides Allow in AWS IAM — access to ${requestedObj} is explicitly denied.`);
+    if (overbroad) reasons.push(`Least-privilege violation: grant ONLY "s3:GetObject" on Resource "${targetRes}" (or exact "${requestedObj}") with no wildcards or destructive actions.`);
+    if (!allowsGet) reasons.push(`Allow "s3:GetObject" for Resource "${targetRes}" (covering ${requestedObj}).`);
+    return { ok: allowsGet && !deniesGet && !overbroad, allowsGet, deniesGet, overbroad, requestedObj, reasons };
   }
 
   // Behavioral React Hooks Evaluator (#122: multi-useState hook array + Object.freeze immutability + useEffect deps)

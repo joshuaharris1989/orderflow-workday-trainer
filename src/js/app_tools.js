@@ -131,11 +131,11 @@
         const res = evalBlankJsonOrder(S.drafts.freshApiBody);
         let liveMs = 36, viaLive = false;
         if (LIVE.active && LIVE.enabled) {
-          const lr = await runLiveHttp({ mode: 'orders', body: S.drafts.freshApiBody, expectedOrderId: V.api.freshOrderId, expectedUserId: V.user.id, expectedEmail: V.user.email });
+          const lr = await runLiveHttp({ mode: 'orders', body: S.drafts.freshApiBody, expectedOrderId: V.api.freshOrderId, expectedUserId: V.user.id, expectedEmail: V.user.email, orderStatus: 'created' });
           if (lr && lr.status) {
             viaLive = true; liveMs = lr.ms || 12;
             if (!lr.ok) {
-              au.postOk = false; au.status = `${lr.status} Unprocessable Entity (⚡ Live HTTP)`;
+              au.postOk = false; au.status = `${lr.status} ${lr.status === 500 ? 'SQLite Persistence Error' : 'Unprocessable Entity'} (⚡ Live HTTP)`;
               au.resp = lr.body;
               playChime('bad'); saveStorage(); renderAll(); return;
             }
@@ -318,17 +318,17 @@
       }
       const rid = 'req-' + (101 + S.api.logs.length);
       if (LIVE.active && LIVE.enabled) {
-        const lr = await runLiveHttp({ mode: 'orders', expectedToken: V.api.token, authHeader: auth, body: S.drafts.apiBody });
+        const lr = await runLiveHttp({ mode: 'orders', expectedToken: V.api.token, authHeader: auth, body: S.drafts.apiBody, orderStatus: 'queued' });
         if (lr && lr.status) {
           if (!lr.ok) {
-            st.status = `${lr.status} ${lr.status === 401 ? 'Unauthorized' : 'Unprocessable Entity'} (⚡ Live HTTP · ${lr.ms}ms)`;
+            st.status = `${lr.status} ${lr.status === 401 ? 'Unauthorized' : lr.status === 500 ? 'SQLite Persistence Error' : 'Unprocessable Entity'} (⚡ Live HTTP · ${lr.ms}ms)`;
             st.ok = false; st.response = lr.body;
             S.api.logs.push({ id: rid, time: now, level: lr.status === 401 ? 'WARN' : 'ERROR', status: String(lr.status), service: 'orderflow-api', msg: `POST /orders -> ${lr.status} (Live PC HTTP)`, detail: `request_id: ${rid}\n${lr.body}` });
             S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = false; playChime('bad'); saveStorage(); renderAll(); return;
           }
-          let oid = 'A-102', cid = V.user.id;
-          try { const pj = JSON.parse(lr.body); oid = pj.order_id || oid; cid = pj.customer_id || cid; } catch (_) {}
-          if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: cid, status: 'queued' });
+          let oid = 'A-102', cid = V.user.id, oStatus = 'queued';
+          try { const pj = JSON.parse(lr.body); oid = pj.order_id || oid; cid = pj.customer_id || cid; oStatus = pj.status || oStatus; } catch (_) {}
+          if (!S.sql.orders.some(o => o.order_id === oid)) S.sql.orders.push({ order_id: oid, user_id: cid, status: oStatus });
           st.status = `200 OK · ⚡ Live Loopback HTTP (${lr.ms} ms)`; st.ok = true; st.response = lr.body;
           S.api.logs.push({ id: rid, time: now, level: 'INFO', status: '200', service: 'orderflow-api', msg: `POST /orders -> 200 order ${oid} (Live PC HTTP)`, detail: `request_id: ${rid}\n✓ Real Python HTTPServer validated auth & schema in ${lr.ms}ms · Inserted ${oid} into public.orders.` });
           S.api.selectedLog = S.api.logs.length - 1; S.verified[4] = true; playChime('good'); saveStorage(); showToast(`✓ 200 OK via Live PC HTTP · ${oid} added!`); openApp('chat'); renderAll(); return;
@@ -462,13 +462,15 @@
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
       let liveNote = '';
+      let liveR = null;
+      const isPgOnly = /^\s*(?:begin|select\s+distinct\s+on)\b/i.test(activeSql);
       if (LIVE.active && LIVE.enabled) {
-        const liveR = await runLiveSql(activeSql);
+        liveR = await runLiveSql(activeSql);
         if (liveR) {
           const summary = liveR.ok
-            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
+            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.committed ? ' · committed' : ''}${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
             : liveR.out;
-          if (!liveR.ok && !/^\s*(?:begin|select\s+distinct\s+on)\b/i.test(activeSql)) {
+          if (!liveR.ok && !isPgOnly) {
             sq.lastResult = { type: 'bad', text: `✗ Real SQLite3 Engine rejected query: ${summary}` };
             playChime('bad'); saveStorage(); renderSupabase(); return;
           }
@@ -476,6 +478,7 @@
         }
       }
       const withLive = txt => txt + liveNote;
+      const hasLiveRows = !!(liveR && liveR.ok && liveR.kind === 'rows' && !isPgOnly);
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {
@@ -506,34 +509,43 @@
       if (res.kind === 'err') { sq.lastResult = { type: 'bad', text: withLive(res.msg) }; renderSupabase(); return; }
       if (res.kind === 'tx') { sq.lastResult = { type: 'good', text: withLive(res.msg) }; renderSupabase(); return; }
       if (res.kind === 'select') {
+        // When Live SQLite3 ran cleanly, treat its returned cols/rows as authoritative — never let sim override conflicting live results!
+        const authCols = hasLiveRows ? liveR.cols : res.cols;
+        const authRows = hasLiveRows ? liveR.rows : res.rows;
         if (isAuthor) {
           if (!S.author.postOk) {
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(`Returned ${authRows.length} row(s). First create your new order in Postman (left), then filter orders with WHERE order_id = '...'`) };
             saveStorage(); renderAll(); return;
           }
           const oid = S.author.createdOrderId;
-          const hit = res.rows.length === 1 && Object.values(res.rows[0]).includes(oid);
+          const hit = authRows.length === 1 && Object.values(authRows[0]).includes(oid);
           if (hit) {
             S.author.sqlVerified = true; S.verified[2] = true; playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: true, text: withLive(`✓ Verified! Found your newly created order '${oid}' in public.orders (1 row).`) };
             saveStorage(); showToast(`✓ Blank-slate JSON + SQL verified (${oid})!`); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(`Returned ${res.rows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';`) };
+          sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(`Returned ${authRows.length} row(s). Filter specifically for your new order: SELECT order_id, user_id, status FROM orders WHERE order_id = '${oid}';`) };
           saveStorage(); renderAll(); return;
         }
         if (isPerf) {
-          const perf = evalPerfSql(activeSql, res, S.sql.orders);
+          const perf = evalPerfSql(activeSql, { cols: authCols, rows: authRows }, S.sql.orders);
           if (perf.ok) {
             S.verified[15] = true;
             playChime('good');
-            sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: true, text: withLive(`✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${res.rows.length} latest order(s) (1 per user).`) };
+            sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: true, text: withLive(`✓ Query ran in 14 ms (down from 3,840 ms N+1)! Returned ${authRows.length} latest order(s) (1 per user).`) };
             saveStorage(); showToast('✓ N+1 eliminated — 14 ms query verified!'); openApp('chat'); renderAll(); return;
           }
-          sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: false, text: withLive(perf.usesSetBased ? `Returned ${res.rows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${res.rows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;`) };
+          sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: false, text: withLive(perf.usesSetBased ? `Returned ${authRows.length} row(s). Filter the outer SELECT with WHERE rn = 1 to return exactly 1 latest order per user (${perf.expectedCount} rows).` : `Returned ${authRows.length} row(s). Use WITH ... AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT ... WHERE rn = 1;`) };
           saveStorage(); renderAll(); return;
         }
-        if (res.verifiedMaya) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
-        sq.lastResult = { type: 'table', cols: res.cols, rows: res.rows, verifiedMaya: res.verifiedMaya, text: withLive(res.verifiedMaya ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : `Returned ${res.rows.length} row(s).`) };
+        // Authoritative live check for #106 preview: if Live SQLite3 ran, require live row match too!
+        const liveMatchesTarget = !hasLiveRows || (
+          authRows.length === 1 &&
+          Object.values(authRows[0]).some(v => String(v).toLowerCase() === V.user.email.toLowerCase() || Number(v) === V.user.id)
+        );
+        const verifiedPreview = res.verifiedMaya && liveMatchesTarget;
+        if (verifiedPreview) { sq.foundMaya = true; showToast(`✓ ${V.user.name} verified (id = ${V.user.id})!`); }
+        sq.lastResult = { type: 'table', cols: authCols, rows: authRows, verifiedMaya: verifiedPreview, text: withLive(verifiedPreview ? `✓ Verified: 1 row (user_id=${V.user.id}, ${V.user.email}, active). Now run scoped UPDATE.` : (res.verifiedMaya && !liveMatchesTarget ? `✗ Live SQLite3 returned ${authRows.length} row(s) — check database state or query filter.` : `Returned ${authRows.length} row(s).`)) };
         saveStorage(); renderAll(); return;
       }
       if (res.kind === 'incident') {
@@ -542,6 +554,14 @@
         triggerIncident(res.msg); return;
       }
       if (res.kind === 'update_ok') {
+        // When Live SQLite3 executed the UPDATE (or UPDATE ... RETURNING), verify exact 1-row change!
+        if (liveR && liveR.ok && !isPgOnly) {
+          const liveAffected = liveR.kind === 'rows' ? (liveR.rows ? liveR.rows.length : 0) : (typeof liveR.rowcount === 'number' ? liveR.rowcount : -1);
+          if (liveAffected !== 1) {
+            sq.lastResult = { type: 'bad', text: withLive(`✗ Live SQLite3 affected ${liveAffected} row(s) instead of 1 — verification blocked to match real DB state.`) };
+            playChime('bad'); saveStorage(); renderAll(); return;
+          }
+        }
         const u = sq.users.find(x => x.id === V.user.id); if (u) u.locked = false;
         sq.unlocked = true; sq.lastResult = { type: 'good', text: withLive(res.msg) }; S.verified[5] = true;
         saveStorage(); showToast(`✓ ${V.user.name} unlocked cleanly!`); openApp('chat'); renderAll();

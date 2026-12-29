@@ -633,12 +633,12 @@
         inp.value = '';
         if (/^pytest\b/i.test(raw) && LIVE.active && LIVE.enabled) {
           const liveR = await runLivePython('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests });
-          const jsTestsOk = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).testsOk;
           if (liveR) {
-            const allOk = liveR.ok && jsTestsOk;
+            // Real Python execution + mutation checks are the sole grading authority in Live PC Mode
+            const allOk = !!liveR.ok;
             S.mf.pytestPassed = allOk;
             playChime(allOk ? 'good' : 'bad');
-            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add valid expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files + regression tests verified by real Python!' : ''));
+            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (allOk ? '\n✓ All 3 files + regression tests verified by real Python!' : ''));
             if (allOk) { S.verified[17] = true; showToast('✓ All 3 files passed on real Python!'); openApp('chat'); }
             saveStorage(); renderAll(); return;
           }

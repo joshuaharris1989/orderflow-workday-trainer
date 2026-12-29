@@ -285,7 +285,7 @@ test('evalIndexAndExplain (#117) and evalMultiFileFeature (#118) enforce real in
   const badRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return rows[:limit]';
   const goodRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]';
   const badTests = 'def test_valid():\n    assert verify_jwt_claims({"sub": 42, "exp": 2000}, 1000)[0] == 200';
-  const goodTests = 'def test_expired():\n    st, _ = verify_jwt_claims({"sub": 42, "exp": 900}, 1000)\n    assert st == 401\ndef test_cursor():\n    out = list_orders_page([{"id":1},{"id":2},{"id":3}], cursor=1, limit=2)\n    assert len(out) == 2';
+  const goodTests = 'def test_expired():\n    st, _ = verify_jwt_claims({"sub": 42, "exp": 900}, 1000)\n    assert st == 401\ndef test_cursor():\n    out = list_orders_page([{"id":1},{"id":2},{"id":3}], cursor=1, limit=2)\n    assert [r["id"] for r in out] == [2, 3]';
 
   assert.equal(evalMultiFileFeature(badAuth, goodRepo, goodTests).ok, false);
   assert.equal(evalMultiFileFeature(goodAuth, badRepo, goodTests).ok, false);
@@ -388,4 +388,70 @@ test('Adversarial audit hardening: catches every Neon & Astra false pass and fal
   // #125 TypeScript: reject wrong return annotation (: string) & literal mismatch; accept arrow function
   assert.equal(evalTypeScript('export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:{percent:number}}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export function netPaidCents(order: OrderInput): string { if (order.status !== "paid") return 0; return Math.round(order.subtotalCents * (1 - (order.discount?.percent ?? 0) / 100)); }').ok, false);
   assert.equal(evalTypeScript('export type OrderInput={id:string;status:"paid";subtotalCents:number;discount?:{percent:number}}|{id:string;status:"refunded";refundedAt:string}|{id:string;status:"pending"}; export const netPaidCents = (order: OrderInput): number => { if (order.status !== "paid") return 0; const pct: number | undefined = order.discount?.percent; return Math.round(order.subtotalCents * (1 - (pct ?? 0) / 100)); };').ok, true);
+});
+
+test('R2 Evaluator Integrity: IAM exact object deny, CI multiline order, Multifile zero-blacklist, SQLite subs, Blind lifetime & DSA separation', () => {
+  const c0 = makeCtx(0);
+
+  // 3. IAM: explicit Deny on exact requested object inv-402.pdf MUST fail despite receipts/* Allow!
+  const exactDeny = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"},{"Effect":"Deny","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf"}]}';
+  assert.equal(evalCloudIam(exactDeny).ok, false);
+  assert.equal(evalCloudIam(exactDeny).deniesGet, true);
+  // Positive idiomatic alternative: exact least-privilege Allow on inv-402.pdf (or unrelated Deny on another file) passes!
+  const exactAllow = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/inv-402.pdf"}]}';
+  assert.equal(evalCloudIam(exactAllow).ok, true);
+  const otherFileDeny = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/*"},{"Effect":"Deny","Action":"s3:GetObject","Resource":"arn:aws:s3:::orderflow-invoices/receipts/other-999.pdf"}]}';
+  assert.equal(evalCloudIam(otherFileDeny).ok, true);
+
+  // 6. CI: reject pytest BEFORE pip install inside the SAME multiline run: | block (even if pytest runs again after!)
+  const ciMultilineBad = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - env:\n          SERVICE_TOKEN: ci-test\n        run: |\n          pytest -q\n          pip install -r requirements.txt';
+  assert.equal(evalCIYaml(ciMultilineBad, c0).ok, false);
+  const ciDoublePytestBad = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - env:\n          SERVICE_TOKEN: ci-test\n        run: |\n          pytest -q\n          pip install -r requirements.txt\n          pytest -q';
+  assert.equal(evalCIYaml(ciDoublePytestBad, c0).ok, false);
+  const ciMultilineGood = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n      - env:\n          SERVICE_TOKEN: ci-test\n        run: |\n          pip install -r requirements.txt\n          pytest -q';
+  assert.equal(evalCIYaml(ciMultilineGood, c0).ok, true);
+
+  // 7. Multifile: zero hardcoded 999/403/404 blacklist — legitimate tests with ID 999 and 403/404 MUST PASS!
+  const goodAuth = 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub") or not claims.get("exp") or claims["exp"] <= now:\n        return 401, {"error": "expired"}\n    return 200, claims';
+  const goodRepo = 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]';
+  const legit999And403 = [
+    'def test_legit_ids_and_codes():',
+    '    st, _ = verify_jwt_claims({"sub": 999, "exp": 500}, 1000)',
+    '    assert st == 401',
+    '    assert st != 403',
+    '    assert st != 404',
+    '    rows = [{"id": 998}, {"id": 999}, {"id": 1000}]',
+    '    assert [r["id"] for r in list_orders_page(rows, 998, 2)] == [999, 1000]'
+  ].join('\n');
+  assert.equal(evalMultiFileFeature(goodAuth, goodRepo, legit999And403).ok, true);
+
+  // Multifile: unsupported offline Python test syntax is clearly labeled instead of falsely passing!
+  const unsupportedPy = [
+    'def test_advanced():',
+    '    st, _ = verify_jwt_claims({"sub": 1, "exp": 50}, 100)',
+    '    for expected in [401]:',
+    '        assert st == expected',
+    '    assert [r["id"] for r in list_orders_page([{"id":1},{"id":2}], 1, 1)] == [2]'
+  ].join('\n');
+  const unsupRes = evalMultiFileFeature(goodAuth, goodRepo, unsupportedPy);
+  assert.equal(unsupRes.ok, false);
+  assert.equal(unsupRes.offlineUnsupported, true);
+  assert.ok(unsupRes.results[2].name.includes('Offline Unsupported'));
+
+  // 2. Live bridge client reads S.sql.subs (not broken S.sql.subscriptions)
+  const bridgeClientSrc = fs.readFileSync(path.join(root, 'src', 'js', 'live_bridge_client.js'), 'utf8');
+  assert.ok(bridgeClientSrc.includes('S.sql.subs'), 'live_bridge_client.js must read S.sql.subs');
+  assert.ok(!bridgeClientSrc.includes('S.sql.subscriptions'), 'stale S.sql.subscriptions typo must not exist');
+
+  // 4. Blind credit tracks lifetime assistance even in Guided Mode (not only when already in Blind Mode)
+  const wmSrc = fs.readFileSync(path.join(root, 'src', 'js', 'wm.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(root, 'src', 'js', 'main.js'), 'utf8');
+  assert.ok(wmSrc.includes('!S.blindMode && SHIFT_SEED === 0 && !S.assisted[S.mission]'), 'wm.js must record Guided assistance across attempt lifetime');
+  assert.ok(mainSrc.includes('wasGuided && S.blindMode'), 'main.js must preserve assistance flag when toggling Guided -> Blind');
+
+  // 5. DSA completion separates offline structural practice from executed live pass & independent mastery
+  assert.ok(!drillsSrc.includes("S.dsaSolved[p.id] ? '<span class=\"badge good\">✓ Code Passed</span>'"), 'Offline DSA must never show Code Passed');
+  assert.ok(drillsSrc.includes('Structure Practice (Offline'), 'Offline DSA must display structural practice badge');
+  assert.ok(drillsSrc.includes("delete S.dsaSolved[p.id]"), 'Failed live DSA run must remove prior misleading success badge');
+  assert.ok(drillsSrc.includes("nextStatus = cold ? 'mastered'"), 'Independent Cold/Blind transfer required for DSA Mastery');
 });

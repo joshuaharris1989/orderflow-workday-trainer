@@ -135,7 +135,7 @@
             const want = b.dataset.vmode;
             const nextM = (want === 'closed' || mode === want) ? 'closed' : want;
             vizState.mode[mIdx] = nextM;
-            if (nextM !== 'closed' && (S.blindMode || SHIFT_SEED > 0)) { S.assisted[mIdx] = true; saveStorage(); }
+            if (nextM !== 'closed') { S.assisted[mIdx] = true; saveStorage(); }
             render();
           };
         });

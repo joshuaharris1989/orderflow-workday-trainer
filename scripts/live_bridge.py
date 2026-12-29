@@ -134,12 +134,21 @@ def seed_sqlite(db_path: Path, seed: dict | None = None) -> None:
         """
     )
     if seed and isinstance(seed, dict) and seed.get("users"):
-        for u in seed.get("users", []):
+        users = seed.get("users", [])
+        for u in users:
             conn.execute(
                 "INSERT OR REPLACE INTO users (id, email, locked) VALUES (?, ?, ?)",
                 (int(u["id"]), str(u["email"]), 1 if u.get("locked") else 0),
             )
-        for s in seed.get("subscriptions", []):
+        subs_list = seed.get("subscriptions") or seed.get("subs") or []
+        if not subs_list and users:
+            # Never wipe subscriptions empty if caller omitted subs when reseeding users
+            default_plans = [("pro", "active"), ("free", "active"), ("pro", "active")]
+            subs_list = [
+                {"user_id": int(users[i]["id"]), "plan": default_plans[i][0], "status": default_plans[i][1]}
+                for i in range(min(len(users), len(default_plans)))
+            ]
+        for s in subs_list:
             conn.execute(
                 "INSERT INTO subscriptions (user_id, plan, status) VALUES (?, ?, ?)",
                 (int(s["user_id"]), str(s["plan"]), str(s["status"])),
@@ -406,7 +415,7 @@ def handle_sql(sandbox: Path, payload: dict) -> dict:
         record_log("INFO", "200", "orderflow-api", "Real SQLite3 database synced/rolled back", "Tables synced with active shift")
         return {"ok": True, "kind": "sync", "out": "SQLite3 database synced with active shift."}
 
-    # Auto-sync shift variant users if DB belongs to a different shift (e.g. Shift #2+)
+    # Auto-sync shift variant users/subscriptions if DB belongs to a different shift or lost subs
     if isinstance(seed, dict) and seed.get("users"):
         needs_reseed = not db_path.exists()
         if not needs_reseed:
@@ -414,8 +423,10 @@ def handle_sql(sandbox: Path, payload: dict) -> dict:
                 chk = sqlite3.connect(str(db_path))
                 first_u = seed["users"][0]
                 row = chk.execute("SELECT email FROM users WHERE id = ?", (int(first_u["id"]),)).fetchone()
+                sub_cnt = chk.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0]
                 chk.close()
-                if not row or str(row[0]).lower() != str(first_u["email"]).lower():
+                want_subs = bool(seed.get("subscriptions") or seed.get("subs"))
+                if not row or str(row[0]).lower() != str(first_u["email"]).lower() or (want_subs and sub_cnt == 0):
                     needs_reseed = True
             except sqlite3.Error:
                 needs_reseed = True
@@ -429,17 +440,20 @@ def handle_sql(sandbox: Path, payload: dict) -> dict:
     try:
         exec_sql = re.sub(r"(?i)^\s*EXPLAIN\s+(?:ANALYZE\s+)?", "EXPLAIN QUERY PLAN ", raw_sql)
         exec_sql = re.sub(r"(?i)\bCREATE\s+INDEX\s+CONCURRENTLY\b", "CREATE INDEX", exec_sql)
+        is_dml = bool(re.match(r"(?i)^\s*(?:insert|update|delete|replace)\b", exec_sql))
         cur = conn.cursor()
         cur.execute(exec_sql)
         if cur.description:
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+            if conn.in_transaction or is_dml:
+                conn.commit()
             plan_txt = " · ".join(str(r.get("detail", "")) for r in rows if "detail" in r)
             record_log("INFO", "200", "orderflow-api", f"SQLite3 query returned {len(rows)} row(s)", raw_sql[:180] + (f"\nPlan: {plan_txt}" if plan_txt else ""))
-            return {"ok": True, "kind": "rows", "cols": cols, "rows": rows, "count": len(rows), "plan": plan_txt}
+            return {"ok": True, "kind": "rows", "cols": cols, "rows": rows, "count": len(rows), "rowcount": cur.rowcount, "committed": bool(is_dml), "plan": plan_txt}
         conn.commit()
         record_log("INFO", "200", "orderflow-api", f"SQLite3 statement OK (rowcount={cur.rowcount})", raw_sql[:180])
-        return {"ok": True, "kind": "exec", "rowcount": cur.rowcount, "out": f"SQLite3 OK (rowcount={cur.rowcount})"}
+        return {"ok": True, "kind": "exec", "rowcount": cur.rowcount, "committed": True, "out": f"SQLite3 OK (rowcount={cur.rowcount})"}
     except sqlite3.Error as exc:
         record_log("ERROR", "500", "orderflow-api", f"SQLite3 error: {exc}", raw_sql[:180])
         return {"ok": False, "kind": "error", "out": f"SQLite3 error: {exc}"}
@@ -483,16 +497,54 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
                         self.assertEqual([r["id"] for r in orders_repo.list_orders_page(rows, 103, 2)], [104])
                     def test_user_regression_file(self):
                         if not os.path.exists("tests/test_orders_api.py"):
-                            return
-                        spec = importlib.util.spec_from_file_location("user_orders_tests", "tests/test_orders_api.py")
-                        mod = importlib.util.module_from_spec(spec)
-                        spec.loader.exec_module(mod)
-                        ran = 0
-                        for name in dir(mod):
-                            if name.startswith("test_") and callable(getattr(mod, name)):
-                                getattr(mod, name)()
-                                ran += 1
+                            self.fail("tests/test_orders_api.py is missing")
+
+                        def _run_user_tests(tag):
+                            spec = importlib.util.spec_from_file_location(f"user_orders_tests_{tag}", "tests/test_orders_api.py")
+                            mod = importlib.util.module_from_spec(spec)
+                            spec.loader.exec_module(mod)
+                            ran = 0
+                            for name in sorted(dir(mod)):
+                                if name.startswith("test_") and callable(getattr(mod, name)):
+                                    getattr(mod, name)()
+                                    ran += 1
+                            return ran
+
+                        # 1. User's regression tests MUST pass against their fixed code
+                        ran = _run_user_tests("fixed")
                         self.assertGreaterEqual(ran, 1, "tests/test_orders_api.py must define and pass at least one test_* function")
+
+                        # 2. Mutation check A: user tests MUST catch broken JWT expiry (ignoring exp)
+                        orig_auth = auth.verify_jwt_claims
+                        orig_repo = orders_repo.list_orders_page
+                        caught_jwt_bug = False
+                        try:
+                            def _buggy_jwt(claims, now):
+                                if not claims or not claims.get("sub"):
+                                    return 401, {"error": "invalid token"}
+                                return 200, claims
+                            auth.verify_jwt_claims = _buggy_jwt
+                            try:
+                                _run_user_tests("mut_jwt")
+                            except Exception:
+                                caught_jwt_bug = True
+                        finally:
+                            auth.verify_jwt_claims = orig_auth
+                        self.assertTrue(caught_jwt_bug, "tests/test_orders_api.py did not catch an expired JWT regression! Assert verify_jwt_claims returns 401 on expired tokens.")
+
+                        # 3. Mutation check B: user tests MUST catch broken cursor pagination (ignoring cursor)
+                        caught_cursor_bug = False
+                        try:
+                            def _buggy_cursor(rows, cursor=0, limit=20):
+                                return rows[:limit]
+                            orders_repo.list_orders_page = _buggy_cursor
+                            try:
+                                _run_user_tests("mut_cursor")
+                            except Exception:
+                                caught_cursor_bug = True
+                        finally:
+                            orders_repo.list_orders_page = orig_repo
+                        self.assertTrue(caught_cursor_bug, "tests/test_orders_api.py did not catch a cursor pagination regression! Assert list_orders_page advances past cursor.")
 
                 if __name__ == "__main__":
                     unittest.main(verbosity=2)
@@ -1207,7 +1259,6 @@ def handle_burst(sandbox: Path, payload: dict) -> dict:
             import ast, json, sys, threading
             from concurrent.futures import ThreadPoolExecutor
             sys.path.insert(0, "src")
-            import payments
 
             class TrackedDict(dict):
                 def __init__(self):
@@ -1223,8 +1274,13 @@ def handle_burst(sandbox: Path, payload: dict) -> dict:
                         if k not in self:
                             self.writes += 1
                         return super().setdefault(k, default)
+                def update(self, *args, **kwargs):
+                    with self.lock:
+                        items = dict(*args, **kwargs)
+                        self.writes += len(items)
+                        return super().update(items)
 
-            # Static order check: prevent charging/creating receipt BEFORE checking PROCESSED_KEYS
+            # Instrument charge-receipt construction via AST so simulated debits are measured directly
             src_txt = open("src/payments.py", encoding="utf-8").read()
             tree = ast.parse(src_txt)
             early_receipt_before_check = False
@@ -1235,9 +1291,16 @@ def handle_burst(sandbox: Path, payload: dict) -> dict:
                     first_cache_check_line = None
                     for sub in ast.walk(node):
                         ln = getattr(sub, "lineno", None)
-                        if isinstance(sub, ast.Dict) and any(
+                        is_rec_dict = isinstance(sub, ast.Dict) and any(
                             isinstance(k, ast.Constant) and k.value == "charge_id" for k in sub.keys
-                        ):
+                        )
+                        is_rec_call = (
+                            isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Name)
+                            and sub.func.id == "dict"
+                            and any(kw.arg == "charge_id" for kw in sub.keywords)
+                        )
+                        if is_rec_dict or is_rec_call:
                             if first_receipt_line is None or (ln and ln < first_receipt_line):
                                 first_receipt_line = ln
                         if isinstance(sub, (ast.If, ast.Compare, ast.Subscript, ast.Call)):
@@ -1248,59 +1311,115 @@ def handle_burst(sandbox: Path, payload: dict) -> dict:
                     if first_receipt_line is not None and (first_cache_check_line is None or first_receipt_line < first_cache_check_line):
                         early_receipt_before_check = True
 
-            # 1. Sentinel test: if key is ALREADY cached, charge_order MUST return cached receipt without overwriting!
+            charge_lock = threading.Lock()
+            charge_counter = [0]
+            def _record_charge(val):
+                with charge_lock:
+                    charge_counter[0] += 1
+                return val
+
+            class _ChargeInstrumenter(ast.NodeTransformer):
+                def visit_Dict(self, node):
+                    self.generic_visit(node)
+                    if any(isinstance(k, ast.Constant) and k.value == "charge_id" for k in node.keys):
+                        return ast.copy_location(
+                            ast.Call(func=ast.Name(id="__record_charge", ctx=ast.Load()), args=[node], keywords=[]),
+                            node,
+                        )
+                    return node
+                def visit_Call(self, node):
+                    self.generic_visit(node)
+                    if isinstance(node.func, ast.Name) and node.func.id == "dict" and any(kw.arg == "charge_id" for kw in node.keywords):
+                        return ast.copy_location(
+                            ast.Call(func=ast.Name(id="__record_charge", ctx=ast.Load()), args=[node], keywords=[]),
+                            node,
+                        )
+                    return node
+
+            inst_tree = ast.fix_missing_locations(_ChargeInstrumenter().visit(ast.parse(src_txt)))
+            pay_ns = {{"__name__": "payments", "__record_charge": _record_charge}}
+            exec(compile(inst_tree, "src/payments.py", "exec"), pay_ns)
+            charge_fn = pay_ns["charge_order"]
+
+            # 1. Sentinel test: if key is ALREADY cached, charge_order MUST return cached receipt without overwriting or charging!
             td_map = TrackedDict()
             td_map["__sentinel__"] = {{"ok": True, "charge_id": "chg-sentinel-keep", "amount_cents": {amount}}}
             td_map.writes = 0
-            payments.PROCESSED_KEYS = td_map
-            st_s, rec_s = payments.charge_order({{"Idempotency-Key": "__sentinel__"}}, {{"amount_cents": {amount}}})
-            sentinel_ok = (st_s == 200 and isinstance(rec_s, dict) and rec_s.get("charge_id") == "chg-sentinel-keep" and td_map.writes == 0)
+            charge_counter[0] = 0
+            pay_ns["PROCESSED_KEYS"] = td_map
+            st_s, rec_s = charge_fn({{"Idempotency-Key": "__sentinel__"}}, {{"amount_cents": {amount}}})
+            sentinel_ok = (st_s == 200 and isinstance(rec_s, dict) and rec_s.get("charge_id") == "chg-sentinel-keep" and td_map.writes == 0 and charge_counter[0] == 0)
 
-            # 2. Sequential replay check (2 calls with same key -> exactly 1 write, identical receipt)
+            # 2. Sequential replay check (2 calls with same key -> exactly 1 write, <=1 charge, identical receipt)
             td_seq = TrackedDict()
-            payments.PROCESSED_KEYS = td_seq
-            s1, r1 = payments.charge_order({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
-            s2, r2 = payments.charge_order({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
-            seq_ok = (s1 == 200 and s2 == 200 and r1 == r2 and td_seq.writes == 1 and len(td_seq) == 1)
+            charge_counter[0] = 0
+            pay_ns["PROCESSED_KEYS"] = td_seq
+            s1, r1 = charge_fn({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
+            s2, r2 = charge_fn({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
+            seq_charges = charge_counter[0]
+            seq_ok = (s1 == 200 and s2 == 200 and isinstance(r1, dict) and r1 == r2 and td_seq.writes == 1 and seq_charges <= 1 and len(td_seq) == 1)
 
             # 3. 10-thread concurrent burst with Barrier
             td_burst = TrackedDict()
-            payments.PROCESSED_KEYS = td_burst
+            charge_counter[0] = 0
+            pay_ns["PROCESSED_KEYS"] = td_burst
             barrier = threading.Barrier(10)
             def one_call(i):
                 barrier.wait(timeout=3)
-                return payments.charge_order({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
+                return charge_fn({{"Idempotency-Key": {key!r}}}, {{"amount_cents": {amount}}})
             with ThreadPoolExecutor(max_workers=10) as ex:
                 res = list(ex.map(one_call, range(10)))
 
             statuses = [s for s, _ in res]
+            receipts = [r for _, r in res]
             cache_size = len(td_burst)
-            # Note: without a lock in pure Python, concurrent threads can race once on first write,
-            # so we enforce sentinel_ok + seq_ok + no early receipt creation before cache check!
+            burst_writes = td_burst.writes
+            burst_charges = charge_counter[0]
+            serialized = [json.dumps(r, sort_keys=True, default=str) for r in receipts if isinstance(r, dict)]
+            distinct_receipts = len(set(serialized))
+            identical_receipts = (
+                len(receipts) == 10
+                and len(serialized) == 10
+                and distinct_receipts == 1
+                and all(r.get("ok") is True for r in receipts if isinstance(r, dict))
+            )
+            # Never infer charge count from cache_size: measure actual concurrent writes, side effects, and distinct receipts
+            actual_charges = max(burst_writes, burst_charges, distinct_receipts)
             ok = (
                 sentinel_ok
                 and seq_ok
                 and not early_receipt_before_check
                 and not uses_setdefault_eager
                 and all(s == 200 for s in statuses)
+                and identical_receipts
                 and cache_size == 1
+                and burst_writes == 1
+                and actual_charges == 1
             )
-            charges_reported = 1 if ok else max(2, td_seq.writes if td_seq.writes > 1 else 10)
+            replays_reported = max(0, 10 - actual_charges) if (all(s == 200 for s in statuses) and identical_receipts and actual_charges >= 1) else 0
             err_msg = ""
             if not sentinel_ok or early_receipt_before_check or uses_setdefault_eager:
                 err_msg = "Double-charge bug: check `if key in PROCESSED_KEYS: return 200, PROCESSED_KEYS[key]` BEFORE creating/charging a receipt!"
             elif not seq_ok:
-                err_msg = f"Replay created {{td_seq.writes}} writes instead of 1 cached receipt!"
+                err_msg = f"Sequential replay created {{td_seq.writes}} cache writes / {{seq_charges}} charges instead of 1!"
+            elif not identical_receipts:
+                err_msg = f"Concurrent burst returned {{distinct_receipts}} distinct receipts instead of 1 identical cached receipt!"
+            elif burst_writes != 1 or actual_charges != 1:
+                err_msg = f"Concurrency race detected: 10 threads performed {{burst_writes}} cache write(s) and {{actual_charges}} charge(s) instead of 1! Protect check-and-charge with a threading.Lock()."
             print(json.dumps({{
                 "ok": ok,
                 "requests": 10,
                 "cacheSize": cache_size,
-                "chargesCreated": charges_reported,
-                "replays": 9 if ok else 0,
+                "burstWrites": burst_writes,
+                "burstCharges": burst_charges,
+                "distinctReceipts": distinct_receipts,
+                "identicalReceipts": identical_receipts,
+                "chargesCreated": actual_charges,
+                "replays": replays_reported,
                 "sentinelOk": sentinel_ok,
                 "seqWrites": td_seq.writes,
                 "out": err_msg,
-                "sample": res[0][1] if res else {{}},
+                "sample": receipts[0] if receipts else {{}},
             }}))
             """
         )
@@ -1607,20 +1726,31 @@ def handle_http_live(sandbox: Path, payload: dict) -> dict:
                 return
             final_oid = oid.strip() if isinstance(oid, str) and oid.strip() else "A-102"
             code = 201 if strict_order_id else 200
-            # Persist created order into real local SQLite3 sandbox so #103 Step 3 SELECT sees it!
+            order_status = str(payload.get("orderStatus") or ("created" if strict_order_id else "queued"))
+            # Persist created order into real local SQLite3 sandbox so #103/#105 SELECT sees matching status!
+            db_path = sandbox / "orderflow.sqlite3"
+            if not db_path.exists():
+                seed_sqlite(db_path)
             try:
-                db_path = sandbox / "orderflow.sqlite3"
-                if db_path.exists():
-                    sconn = sqlite3.connect(str(db_path))
+                sconn = sqlite3.connect(str(db_path))
+                try:
                     sconn.execute(
                         "INSERT OR REPLACE INTO orders (order_id, user_id, status) VALUES (?, ?, ?)",
-                        (final_oid, int(c["id"]), "paid"),
+                        (final_oid, int(c["id"]), order_status),
                     )
                     sconn.commit()
+                finally:
                     sconn.close()
-            except sqlite3.Error:
-                pass
-            b = json.dumps({"ok": True, "order_id": final_oid, "customer_id": c["id"], "engine": "Live PC Loopback HTTP"}).encode()
+            except sqlite3.Error as exc:
+                record_log("ERROR", "500", "orderflow-api", f"SQLite3 order persistence failed: {exc}", f"order_id={final_oid}")
+                err_b = json.dumps({"error": "sqlite_persistence_failed", "detail": str(exc)}).encode()
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err_b)))
+                self.end_headers()
+                self.wfile.write(err_b)
+                return
+            b = json.dumps({"ok": True, "order_id": final_oid, "customer_id": c["id"], "status": order_status, "engine": "Live PC Loopback HTTP"}).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
@@ -1709,7 +1839,9 @@ def handle_ci_live(sandbox: Path, payload: dict) -> dict:
                         env_target[em.group(1)] = val
                 continue
             in_env = False
-        if re.match(r"^-\s+", st):
+        dash_m = re.match(r"^(-\s+)", st)
+        key_ind = ind + (len(dash_m.group(1)) if dash_m else 0)
+        if dash_m:
             cur_step = {"uses": "", "runs": [], "env": {}, "inline_env": {}}
             steps.append(cur_step)
         if cur_step is not None:
@@ -1721,37 +1853,42 @@ def handle_ci_live(sandbox: Path, payload: dict) -> dict:
                 rhs = rm.group(1).strip()
                 if rhs in ("|", ">", "|-", ">-"):
                     in_run_block = True
-                    run_indent = ind
+                    run_indent = key_ind
                 elif rhs:
                     cur_step["runs"].append(rhs)
         if re.match(r"^(?:-\s*)?env\s*:\s*$", st):
             in_env = True
-            env_indent = ind
+            env_indent = key_ind
             env_target = cur_step["env"] if (cur_step is not None and ind >= 6) else global_env
 
     has_checkout = any("actions/checkout@" in s["uses"] for s in steps)
     has_py = any("actions/setup-python@" in s["uses"] for s in steps)
-    install_idx = -1
-    test_idx = -1
+    install_order = -1
+    first_test_order = -1
+    cmd_seq = 0
     env_vars: dict[str, str] = dict(global_env)
 
-    for idx, step in enumerate(steps):
+    for step in steps:
         step_is_test = False
         for rline in step["runs"]:
+            rline_has_test = False
             for cmd in _split_cmds(rline):
-                if _is_pip_install(cmd) and install_idx < 0:
-                    install_idx = idx
+                cmd_seq += 1
+                if _is_pip_install(cmd) and install_order < 0:
+                    install_order = cmd_seq
                 if _is_pytest(cmd):
-                    test_idx = idx
+                    if first_test_order < 0:
+                        first_test_order = cmd_seq
                     step_is_test = True
-            if step_is_test:
+                    rline_has_test = True
+            if rline_has_test:
                 im = re.search(rf"\b{re.escape(env_key)}=([^\s;]+)", rline)
                 if im:
                     env_vars[env_key] = im.group(1).strip('"').strip("'")
         if step_is_test:
             env_vars.update(step["env"])
 
-    install_before_test = install_idx >= 0 and test_idx >= 0 and install_idx <= test_idx
+    install_before_test = install_order >= 0 and first_test_order >= 0 and install_order < first_test_order
     if not (has_checkout and has_py and install_before_test):
         return {
             "ok": False,

@@ -296,6 +296,125 @@ class TestLiveBridge(unittest.TestCase):
         self.assertFalse(self._post("/api/node", {"suite": "react", "code": "export function createCartPanel(R,f){const{useState,useEffect}=R;return function(){const[a,s]=useState([]);useEffect(()=>{f().then(s);},[]);return{items:a,addItem:x=>{a.push(x);s([...a]);}};};}\n"})["ok"])
         self.assertTrue(self._post("/api/node", {"suite": "express", "code": "export function requireAuth(q,s,n){if(!q.headers.authorization)return s.status(401).json({});q.user={id:42};n();} export function buildOrdersApp(a,j){a.post('/api/orders',j,requireAuth,(q,s)=>s.status(201).json({item:q.body.item,user:q.user.id}));return a;}\n"})["ok"])
 
+    def test_r2_evaluator_integrity_regressions(self):
+        # 1. PAYMENT CONCURRENCY: race-producing time.sleep(0.05) MUST FAIL (10 debits/writes, never falsely 1 charge + 9 replays!)
+        racy_pay = (
+            "import time\n"
+            "PROCESSED_KEYS = {}\n"
+            "def charge_order(headers, body):\n"
+            "    key = headers.get('Idempotency-Key', '').strip()\n"
+            "    if not key: return 400, {'error': 'missing'}\n"
+            "    if key in PROCESSED_KEYS:\n"
+            "        return 200, PROCESSED_KEYS[key]\n"
+            "    time.sleep(0.05)\n"
+            "    receipt = {'ok': True, 'charge_id': 'chg-' + key[:6], 'amount_cents': body.get('amount_cents', 14900)}\n"
+            "    PROCESSED_KEYS[key] = receipt\n"
+            "    return 200, receipt\n"
+        )
+        racy_res = self._post("/api/burst", {"payCode": racy_pay, "key": "pay-race", "amount": 14900})
+        self.assertFalse(racy_res["ok"], f"Racy sleep payment must fail: {racy_res}")
+        self.assertGreater(racy_res["burstWrites"], 1)
+        self.assertGreater(racy_res["chargesCreated"], 1)
+
+        # Positive idiomatic concurrent fix: threading.Lock protects check + sleep + charge -> 1 write, 1 charge, 9 replays!
+        locked_pay = (
+            "import threading, time\n"
+            "PROCESSED_KEYS = {}\n"
+            "LOCK = threading.Lock()\n"
+            "def charge_order(headers, body):\n"
+            "    key = headers.get('Idempotency-Key', '').strip()\n"
+            "    if not key: return 400, {'error': 'missing'}\n"
+            "    with LOCK:\n"
+            "        if key in PROCESSED_KEYS:\n"
+            "            return 200, PROCESSED_KEYS[key]\n"
+            "        time.sleep(0.02)\n"
+            "        receipt = {'ok': True, 'charge_id': 'chg-' + key[:6], 'amount_cents': body.get('amount_cents', 14900)}\n"
+            "        PROCESSED_KEYS[key] = receipt\n"
+            "        return 200, receipt\n"
+        )
+        locked_res = self._post("/api/burst", {"payCode": locked_pay, "key": "pay-locked", "amount": 14900})
+        self.assertTrue(locked_res["ok"], locked_res)
+        self.assertEqual(locked_res["burstWrites"], 1)
+        self.assertEqual(locked_res["chargesCreated"], 1)
+        self.assertEqual(locked_res["replays"], 9)
+        self.assertTrue(locked_res["identicalReceipts"])
+
+        # 2. SQLITE AUTHORITY: UPDATE ... RETURNING * commits persistently; subscriptions preserved on rollback/reseed; HTTP status agrees
+        shift1_seed = {
+            "users": [{"id": 42, "email": "maya@example.com", "locked": True}, {"id": 87, "email": "leo@example.com", "locked": False}],
+            "subscriptions": [{"user_id": 42, "plan": "pro", "status": "active"}],
+            "orders": [{"order_id": "A-099", "user_id": 42, "status": "paid"}],
+        }
+        self.assertTrue(self._post("/api/sql", {"resetOnly": True, "seed": shift1_seed})["ok"])
+        # Verify subscriptions survived rollback/reseed!
+        sub_check = self._post("/api/sql", {"sql": "SELECT u.id, s.plan FROM users u JOIN subscriptions s ON s.user_id = u.id WHERE u.id = 42;"})
+        self.assertTrue(sub_check["ok"] and sub_check["count"] == 1, sub_check)
+        # UPDATE ... RETURNING * must commit so subsequent SELECT sees locked = 0!
+        upd_ret = self._post("/api/sql", {"sql": "UPDATE users SET locked = 0 WHERE id = 42 RETURNING id, locked;"})
+        self.assertTrue(upd_ret["ok"] and upd_ret["count"] == 1 and upd_ret["committed"], upd_ret)
+        after_ret = self._post("/api/sql", {"sql": "SELECT locked FROM users WHERE id = 42;"})
+        self.assertEqual(after_ret["rows"][0]["locked"], 0, "UPDATE ... RETURNING must persist after connection close!")
+        # HTTP-created #103 order stores status='created' (matching browser engine) and #105 stores status='queued'
+        h103 = self._post("/api/http", {
+            "mode": "orders", "body": '{"order_id":"ORD-103","customer":{"id":42,"email":"maya@example.com"}}',
+            "expectedOrderId": "ORD-103", "expectedUserId": 42, "expectedEmail": "maya@example.com", "orderStatus": "created",
+        })
+        self.assertTrue(h103["ok"] and h103["status"] == 201, h103)
+        q103 = self._post("/api/sql", {"sql": "SELECT status FROM orders WHERE order_id = 'ORD-103';"})
+        self.assertEqual(q103["rows"][0]["status"], "created")
+        h105 = self._post("/api/http", {
+            "mode": "orders", "expectedToken": "tok-105", "authHeader": "Bearer tok-105",
+            "body": '{"order_id":"ORD-105","customer":{"id":42,"email":"maya@example.com"}}',
+            "orderStatus": "queued",
+        })
+        self.assertTrue(h105["ok"] and h105["status"] == 200, h105)
+        q105 = self._post("/api/sql", {"sql": "SELECT status FROM orders WHERE order_id = 'ORD-105';"})
+        self.assertEqual(q105["rows"][0]["status"], "queued")
+
+        # 6. CI: reject pytest BEFORE pip install within a SINGLE multiline run: | step (and pass when ordered properly)
+        ci_rev_multiline = (
+            "jobs:\n  test:\n    steps:\n"
+            "      - uses: actions/checkout@v4\n"
+            "      - uses: actions/setup-python@v5\n"
+            "      - env:\n          SERVICE_TOKEN: ci-test\n"
+            "        run: |\n"
+            "          pytest -q\n"
+            "          pip install -r requirements.txt\n"
+        )
+        self.assertFalse(self._post("/api/ci", {"envKey": "SERVICE_TOKEN", "ciYaml": ci_rev_multiline})["ok"])
+        ci_ok_multiline = (
+            "jobs:\n  test:\n    steps:\n"
+            "      - uses: actions/checkout@v4\n"
+            "      - uses: actions/setup-python@v5\n"
+            "      - env:\n          SERVICE_TOKEN: ci-test\n"
+            "        run: |\n"
+            "          pip install -r requirements.txt\n"
+            "          pytest -q\n"
+        )
+        self.assertTrue(self._post("/api/ci", {"envKey": "SERVICE_TOKEN", "ciYaml": ci_ok_multiline})["ok"])
+
+        # 7. MULTIFILE TESTS: legitimate ID 999 + 403/404 assertions PASS; weak tests that don't catch regressions FAIL!
+        good_auth = "def verify_jwt_claims(c, now):\n    if not c or not c.get('sub') or not c.get('exp') or c['exp'] <= now:\n        return 401, {'error': 'expired'}\n    return 200, c\n"
+        good_repo = "def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r['id'] > cursor][:limit]\n"
+        legit_999_tests = (
+            "from auth import verify_jwt_claims\n"
+            "from orders_repo import list_orders_page\n"
+            "def test_jwt_and_cursor_with_999():\n"
+            "    st, _ = verify_jwt_claims({'sub': 999, 'exp': 500}, 1000)\n"
+            "    assert st == 401 and st not in (403, 404)\n"
+            "    rows = [{'id': 998}, {'id': 999}, {'id': 1000}]\n"
+            "    assert [r['id'] for r in list_orders_page(rows, 998, 2)] == [999, 1000]\n"
+        )
+        mf_ok = self._post("/api/python", {"suite": "multifile", "files": {"src/auth.py": good_auth, "src/orders_repo.py": good_repo, "tests/test_orders_api.py": legit_999_tests}})
+        self.assertTrue(mf_ok["ok"], mf_ok)
+        weak_tests = (
+            "from auth import verify_jwt_claims\n"
+            "def test_weak():\n"
+            "    assert verify_jwt_claims({'sub': 42, 'exp': 2000}, 1000)[0] == 200\n"
+        )
+        mf_weak = self._post("/api/python", {"suite": "multifile", "files": {"src/auth.py": good_auth, "src/orders_repo.py": good_repo, "tests/test_orders_api.py": weak_tests}})
+        self.assertFalse(mf_weak["ok"], "Weak multifile tests must be rejected by mutation check")
+
 
 if __name__ == "__main__":
     unittest.main()

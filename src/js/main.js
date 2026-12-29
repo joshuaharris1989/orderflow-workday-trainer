@@ -135,10 +135,21 @@
     if (!pop.hidden) { $('prefsPopover').hidden = true; $('startMenu').hidden = true; renderLivePopover(); }
   };
   $('modeToggleBtn').onclick = () => {
+    const wasGuided = !S.blindMode;
     S.blindMode = !S.blindMode;
+    // Lifetime assistance tracking: if user already opened/verified the current ticket in Guided Mode,
+    // toggling to Blind Mode mid-attempt must never grant independent Blind credit on this ticket.
+    const workOpen = APPS.some(a => a.key !== 'board' && WM.wins[a.key] && !WM.wins[a.key].hidden);
+    if (wasGuided && S.blindMode && (S.verified[S.mission] || workOpen)) {
+      S.assisted[S.mission] = true;
+    }
     saveStorage();
     renderAll();
-    showToast(S.blindMode ? '⚡ Blind Exam Mode ON: vague tickets, no file spoilers, no Tab autocomplete!' : 'Guided Mode ON: step-by-step micro-guidance & Tab autocomplete restored.');
+    showToast(S.blindMode
+      ? (S.assisted[S.mission]
+        ? '⚡ Blind Exam Mode ON (this ticket already used Guided mode — independent Blind credit starts on your next fresh ticket).'
+        : '⚡ Blind Exam Mode ON: vague tickets, no file spoilers, no Tab autocomplete!')
+      : 'Guided Mode ON: step-by-step micro-guidance & Tab autocomplete restored.');
   };
   $('snapPairBtn').onclick = () => { playWindowSfx('snap'); snapMissionPair(); };
   $('closeConceptBtn').onclick = () => { S.seenConcepts[S.mission] = true; saveStorage(); $('conceptModal').classList.remove('open'); renderMissionBar(); };

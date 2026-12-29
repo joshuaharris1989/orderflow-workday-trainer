@@ -214,6 +214,10 @@
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
     if (!$('stackCard').hidden) $('stackCard').hidden = true;
     if (wasHidden && key !== 'chat') playWindowSfx(snap ? 'snap' : 'open');
+    if (key !== 'board' && !S.blindMode && SHIFT_SEED === 0 && !S.assisted[S.mission]) {
+      S.assisted[S.mission] = true;
+      saveStorage();
+    }
     syncProgressiveDesktop(false);
     renderApp(key);
     renderRibbon();
@@ -863,6 +867,10 @@
     // Keep desktop 100% calm while centered Ticket Intro Card is displayed
     if (!$('stackCard').hidden) { el.hidden = true; return; }
     el.hidden = false;
+    if (!S.blindMode && SHIFT_SEED === 0 && !S.assisted[S.mission]) {
+      S.assisted[S.mission] = true;
+      saveStorage();
+    }
     const act = getNextAction();
     el.className = 'mission-bar' + (act.cls ? ' ' + act.cls : '');
     const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
@@ -1037,7 +1045,7 @@
   function showConceptPopup(mIdx, initialTab) {
     clearSpotlight();
     endAppTour(false);
-    if (S.blindMode || SHIFT_SEED > 0) { S.assisted[mIdx] = true; saveStorage(); }
+    S.assisted[mIdx] = true; saveStorage();
     const m = MISSIONS[mIdx], c = m.concept, pb = getPlaybook(mIdx);
     const primaryTool = m.pair.find(k => TOURABLE_APPS.has(k)) || '';
     $('conceptTitle').textContent = `${m.code} Guide · ${m.title}`;

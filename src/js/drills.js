@@ -841,8 +841,20 @@
     }, 1000);
   }
 
+  function getDsaStats() {
+    const vals = Object.values(S.dsaSolved || {});
+    let executed = 0, mastered = 0, offline = 0;
+    for (const v of vals) {
+      if (v === 'mastered') { mastered++; executed++; }
+      else if (v === 'live' || v === true) { executed++; }
+      else if (v === 'offline') { offline++; }
+    }
+    return { executed, mastered, offline };
+  }
+
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'dsa' ? 'active' : ''}" data-dm="dsa">🧠 DSA (${Object.keys(S.dsaSolved || {}).length}/${DSA_PROBLEMS.length})</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+    const dsaStats = getDsaStats();
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'dsa' ? 'active' : ''}" data-dm="dsa">🧠 DSA (${dsaStats.executed}/${DSA_PROBLEMS.length})</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
 
     if (drMode === 'dsa') {
       dsaPos = ((dsaPos % DSA_PROBLEMS.length) + DSA_PROBLEMS.length) % DSA_PROBLEMS.length;
@@ -858,10 +870,18 @@
       const expectedPat = DSA_PATTERN_NAMES[realIdx];
       const spotPicked = dsaSpotPick[p.id];
       const spotOk = spotPicked === expectedPat;
+      const dsaStatus = S.dsaSolved[p.id];
+      const dsaBadgeHtml = dsaStatus === 'mastered'
+        ? '<span class="badge good">⚡ Executed Mastery (Independent)</span>'
+        : (dsaStatus === 'live' || dsaStatus === true)
+          ? '<span class="badge info">✓ Live Python Passed (Guided — pass in Cold Mode for Mastery)</span>'
+          : dsaStatus === 'offline'
+            ? '<span class="badge warn">○ Structure Practice (Offline · Not Executed)</span>'
+            : '';
       const coldPickerHtml = cold
         ? `<div class="chat-msg" style="margin-bottom:8px;border-color:${spotOk ? '#166534' : '#f59e0b'}"><div class="small" style="color:#fde68a;font-weight:700;margin-bottom:5px">🎲 STEP 0 · SPOT THE PATTERN COLD (BEFORE CODING!)</div><div class="row" style="gap:5px">${DSA_PATTERN_NAMES.map(nm => `<button type="button" class="btn sm ${spotPicked === nm ? (nm === expectedPat ? 'good' : 'bad') : ''}" data-dsaspot="${esc(nm)}">${esc(nm)}</button>`).join('')}</div>${spotPicked ? `<div class="fb ${spotOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${spotOk ? `✓ Spot-on! This is a ${esc(expectedPat)} problem (${esc(p.pattern)}). Now code it from scratch!` : `✗ Re-read the constraints carefully (sorted? contiguous window? nested pairs? cycles? top-K?) — try another pattern!`}</div>` : ''}</div>`
         : '';
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge ${cold ? 'warn' : 'purple'}">${cold ? (spotOk ? `✓ ${esc(p.pattern)}` : '🔒 Pattern Hidden (Cold Mode)') : esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Offline Structure Check (Live PC executes real Python)'}</span>${dsaBadgeHtml}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><span class="small muted">Mastery: ${dsaStats.mastered}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm ${dsaColdMode ? 'blind-on' : ''}" id="dsaColdBtn" title="Hide pattern names & shuffle all 10 problems like a real coding screen">${dsaColdMode ? '🎲 Cold Mode: ON' : '🎲 Cold Interview Mode'}</button><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
         + `<b style="display:block;margin-bottom:4px">${cold ? `Interview Problem #${dsaPos + 1}: ${esc(p.title.replace(/^\d+\.\s*/, ''))}` : esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
         + coldPickerHtml
         + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>${cold ? 'Interview Reference (Blueprint Locked in Cold Mode)' : `Pattern Blueprint · ${esc(p.pattern)}`}</span>${cold ? '' : `<button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button>`}<button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
@@ -912,16 +932,35 @@
           if (r) {
             dsaFb[p.id] = { ok: r.ok, mono: true, msg: (r.ok ? '✓ REAL PYTHON UNITTEST PASSED (edge cases + Big-O speed verified!)\n' : '✗ REAL PYTHON UNITTEST FAILED:\n') + (r.out || '') };
             playChime(r.ok ? 'good' : 'bad');
-            if (r.ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = true; saveStorage(); showToast(`✓ DSA Pattern passed (${Object.keys(S.dsaSolved).length}/${DSA_PROBLEMS.length})!`); }
+            if (r.ok) {
+              // Upgrade offline -> live (Guided) or mastered (Independent Cold/Blind transfer)
+              const prev = S.dsaSolved[p.id];
+              const nextStatus = cold ? 'mastered' : (prev === 'mastered' ? 'mastered' : 'live');
+              S.dsaSolved[p.id] = nextStatus;
+              saveStorage();
+              const st = getDsaStats();
+              showToast(nextStatus === 'mastered'
+                ? `⚡ Independent DSA Mastery earned (${st.mastered}/${DSA_PROBLEMS.length})!`
+                : `✓ Real Python passed (${st.executed}/${DSA_PROBLEMS.length}) — pass in Cold Mode for independent Mastery!`);
+            } else if (S.dsaSolved[p.id]) {
+              // Failed live execution must immediately clear any misleading prior success/offline badge
+              delete S.dsaSolved[p.id];
+              saveStorage();
+            }
             renderDrills();
             return;
           }
         }
         const strippedCode = code.replace(/#[^\n]*/g, '').replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '');
         const ok = !/^\s*return\s+None\b/m.test(strippedCode) && p.offlineCheck(strippedCode);
-        dsaFb[p.id] = { ok, mono: false, msg: ok ? '✓ Browser structure check passed (not executed — launch OrderFlow Live PC to run real Python unittest + Big-O speed tests).' : '✗ Incomplete or missing core pattern (comments are stripped) — check the Worked Pattern above.' };
+        dsaFb[p.id] = { ok, mono: false, msg: ok ? '○ Offline structural practice matched (NOT executed — launch OrderFlow Live PC to run real Python tests & earn Executed Mastery).' : '✗ Incomplete or missing core pattern (comments are stripped) — check the Worked Pattern above.' };
         playChime(ok ? 'good' : 'bad');
-        if (ok && !S.dsaSolved[p.id]) { S.dsaSolved[p.id] = 'offline'; saveStorage(); }
+        if (ok) {
+          if (!S.dsaSolved[p.id]) { S.dsaSolved[p.id] = 'offline'; saveStorage(); }
+        } else if (S.dsaSolved[p.id] === 'offline') {
+          delete S.dsaSolved[p.id];
+          saveStorage();
+        }
         renderDrills();
       };
       $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
@@ -1222,9 +1261,9 @@
     const blindCnt = S.blindSolves.filter(Boolean).length;
     const ftTotal = S.defenseFirstTry.reduce((sum, obj) => sum + Object.values(obj || {}).filter(Boolean).length, 0);
     const ftMax = MISSIONS.length * 2;
-    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaCnt = Object.keys(S.dsaSolved || {}).length, lxCnt = Object.keys(S.linuxSolved || {}).length;
+    const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaStats = getDsaStats(), dsaCnt = dsaStats.executed, lxCnt = Object.keys(S.linuxSolved || {}).length;
     const skills = computeSkillMastery();
-    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/6 · 🧠 DSA: ${dsaCnt}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + DSA</span><b>${lxCnt + dsaCnt}/${6 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/6 · 🧠 DSA: ${dsaStats.mastered}/${DSA_PROBLEMS.length} mastered (${dsaCnt} live)</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + Live DSA</span><b>${lxCnt + dsaCnt}/${6 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
     $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
     $('dbDsaBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
@@ -1233,7 +1272,7 @@
         if (!S.closed[i]) return '';
         return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
       }).filter(Boolean).join('\n');
-      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/6 | DSA Patterns: ${dsaCnt}/${DSA_PROBLEMS.length} | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/6 | DSA Live Executed: ${dsaCnt}/${DSA_PROBLEMS.length} (${dsaStats.mastered} Independent Mastery) | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
       const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');

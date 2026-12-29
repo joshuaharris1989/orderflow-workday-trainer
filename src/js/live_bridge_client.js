@@ -131,7 +131,7 @@
     if (typeof S === 'undefined' || !S.sql) return null;
     return {
       users: (S.sql.users || []).map(u => ({ id: u.id, email: u.email, locked: !!u.locked })),
-      subscriptions: (S.sql.subscriptions || []).map(s => ({ user_id: s.user_id, plan: s.plan, status: s.status })),
+      subscriptions: (S.sql.subs || []).map(s => ({ user_id: s.user_id, plan: s.plan, status: s.status })),
       orders: (S.sql.orders || []).map(o => ({ order_id: o.order_id, user_id: o.user_id, status: o.status }))
     };
   }
