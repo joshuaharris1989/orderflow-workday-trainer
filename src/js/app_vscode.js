@@ -106,12 +106,27 @@
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
       bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'Mapping (KEY: val) or list (- KEY=val) syntax supported'}</span>`;
       edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); renderRibbon(); renderTeamChat(); }, 180));
-      bar.querySelector('#rebuildBtn').onclick = () => {
+      bar.querySelector('#rebuildBtn').onclick = async () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const res = evalCompose(S.drafts.compose);
         if (!res.ok) {
           S.docker.status = 'Exited (1)'; S.docker.health = 'unhealthy'; S.docker.logs = '✗ Startup failed:\n- ' + res.reasons.join('\n- ');
           triggerIncident('Rebuild left orderflow-api down: ' + res.reasons.join('; ')); return;
+        }
+        if (LIVE.active && LIVE.enabled && LIVE.caps?.docker) {
+          showToast('🐳 Building & booting real Docker container (docker compose up -d)...');
+          const dkLive = await runLiveDocker('compose_up', { compose: S.drafts.compose, envKey: V.docker.env, hostPort: res.hp, containerPort: V.docker.port });
+          if (dkLive && dkLive.dockerRunning) {
+            if (!dkLive.ok) {
+              S.docker.status = 'Exited (1)'; S.docker.health = 'unhealthy';
+              S.docker.logs = `[LIVE PC · Docker ${dkLive.version}]\n` + (dkLive.logs || dkLive.healthBody || 'Container failed healthcheck');
+              triggerIncident('Real Docker container failed startup/healthcheck — inspect Docker Desktop logs.'); return;
+            }
+            S.docker.status = 'Running'; S.docker.health = 'healthy'; S.docker.port = `${res.hp}:${V.docker.port}`;
+            S.docker.logs = `[LIVE PC · Real Docker ${dkLive.version}]\n${dkLive.logs}\n✓ Real GET http://127.0.0.1:${res.hp}/health -> 200 OK ${dkLive.healthBody}`;
+            S.verified[3] = true; playChime('good'); saveStorage(); showToast(`✓ Real Docker container healthy on :${res.hp}!`); openApp('chat'); renderAll();
+            return;
+          }
         }
         S.docker.status = 'Running'; S.docker.health = 'healthy'; S.docker.port = `${res.hp}:${V.docker.port}`;
         S.docker.logs = `INFO config loaded (${V.docker.env} verified)\nINFO binding 0.0.0.0:${V.docker.port} -> host :${res.hp}\n✓ HEALTHCHECK GET /health -> 200 OK (19ms)`;
@@ -279,7 +294,20 @@
           else resp = `✗ Unrecognized command: "${cmd}". Try: help, ls -la, cat <file>, grep <term>, git status, docker ps, curl -i, or Quick insert.`;
         }
         r.log.push(resp); inp.value = ''; saveStorage(); renderAll();
-        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, r.log);
+        if (LIVE.active && LIVE.enabled) {
+          if (/^git\s+/i.test(cmd)) {
+            runLiveGit(cmd).then(lr => {
+              if (!lr) return;
+              const line = String(lr.out || '').split('\n').slice(0, 2).join(' | ');
+              r.log[r.log.length - 1] = resp + `\n  ↳ Real Git: ${lr.ok ? '✓' : '✗'} ${line}`;
+              renderOpenApps();
+            });
+          } else if (resp.startsWith('✗ Unrecognized')) {
+            runLiveShell(cmd, getLiveRepoMap()).then(sr => {
+              if (sr && sr.ok) { r.log[r.log.length - 1] = sr.out; renderOpenApps(); }
+            });
+          }
+        }
         setTimeout(() => { const ni = $('vscTermIn'); if (ni && !S.verified[0]) ni.focus(); }, 15);
       };
       botHost.querySelector('#vscTermRun').onclick = run;
@@ -359,8 +387,27 @@
           else resp = `✗ Unrecognized command. Try: cp .env.example .env | docker build -t local/orderflow-api . | git add Dockerfile | git commit -m "Add API Dockerfile" | git push -u origin ${brName} | ls -la | git diff | docker images`;
         }
         b.log.push(resp); inp.value = ''; saveStorage(); renderAll();
-        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, b.log, { 'Dockerfile': S.drafts.dockerfile });
-        else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok) mirrorDockerToLive('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }, b.log);
+        if (LIVE.active && LIVE.enabled) {
+          if (/^git\s+/i.test(cmd)) {
+            runLiveGit(cmd, { 'Dockerfile': S.drafts.dockerfile }).then(lr => {
+              if (!lr) return;
+              const line = String(lr.out || '').split('\n').slice(0, 2).join(' | ');
+              b.log[b.log.length - 1] = resp + `\n  ↳ Real Git: ${lr.ok ? '✓' : '✗'} ${line}`;
+              renderOpenApps();
+            });
+          } else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok && LIVE.caps?.docker) {
+            runLiveDocker('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }).then(dr => {
+              if (!dr) return;
+              const tail = String(dr.out || '').trim().split('\n').slice(-2).join(' | ');
+              b.log[b.log.length - 1] = resp + `\n  ↳ Real Docker ${dr.version || ''}: ${dr.ok ? '✓' : '✗'} ${tail}`;
+              renderOpenApps();
+            });
+          } else if (resp.startsWith('✗ Unrecognized')) {
+            runLiveShell(cmd, getLiveRepoMap()).then(sr => {
+              if (sr && sr.ok) { b.log[b.log.length - 1] = sr.out; renderOpenApps(); }
+            });
+          }
+        }
         setTimeout(() => { const ni = $('bTermIn'); if (ni && !S.verified[1]) ni.focus(); }, 15);
       };
       botHost.querySelector('#bTermRun').onclick = runB;
@@ -372,21 +419,46 @@
       botHost.querySelectorAll('[data-bcmd]').forEach(btn => { btn.onclick = () => { inp.value = btn.dataset.bcmd; syncGhost(); inp.focus(); }; });
     } else if (m === 6) {
       const pr = S.pr;
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Pytest</span></div><div class="row"><button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
+      const liveConflictBtn = LIVE.active && LIVE.enabled ? '<button type="button" class="btn sm" id="liveConflictBtn" title="Run real git merge origin/feature/cart-ai in local sandbox">⎇ Real Git Conflict</button>' : '';
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Python Pytest' : 'Pytest'}</span></div><div class="row">${liveConflictBtn}<button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
       botHost.querySelector('#pyTermOut').textContent = pr.terminal;
-      botHost.querySelector('#pytestBtn').onclick = () => {
-        const res = evalPython(S.drafts.python, S.drafts.testCart);
-        pr.pytestPassed = res.allPass; pr.testedCode = res.allPass ? S.drafts.python : ''; pr.testedTestCode = res.allPass ? S.drafts.testCart : '';
-        pr.terminal = '$ pytest -v tests/test_cart.py\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + '\n' + (res.allPass ? `${res.results.length} passed! Push, approve & merge PR #184 in GitHub.` : 'Tests failed.');
-        S.verified[6] = false; S.defenseAns[6] = {};
-        playChime(res.allPass ? 'good' : 'bad');
-        if (res.allPass) showToast(`✓ ${res.results.length}/${res.results.length} Pytest passed!`);
-        saveStorage(); renderAll();
-        mirrorPythonToLive('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart }, liveR => {
-          const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
-          pr.terminal += `\n[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`;
+      const cbtn = botHost.querySelector('#liveConflictBtn');
+      if (cbtn) cbtn.onclick = async () => {
+        await runLiveGit('git fetch origin');
+        const mr = await runLiveGit('git merge origin/feature/cart-ai');
+        if (mr && mr.conflictFile) {
+          S.drafts.python = mr.conflictFile;
+          S.vscFile = 'src/cart.py';
+          pr.terminal = '$ git fetch origin && git merge origin/feature/cart-ai\n' + mr.out + '\nResolve the real Git conflict markers in src/cart.py above and re-run Pytest!';
+          showToast('⎇ Real 2-branch Git merge conflict loaded into src/cart.py!');
+          saveStorage(); renderAll();
+        } else {
+          pr.terminal = '$ git merge origin/feature/cart-ai\n' + (mr ? mr.out : 'Already merged (Reset Sandbox in ⚡ LIVE PC to replay).');
           renderOpenApps();
-        });
+        }
+      };
+      botHost.querySelector('#pytestBtn').onclick = async () => {
+        const jsRes = evalPython(S.drafts.python, S.drafts.testCart);
+        if (LIVE.active && LIVE.enabled) {
+          // Primary Real Python grader: accepts ANY valid idiomatic Python while enforcing real 2nd-call test coverage!
+          const liveR = await runLivePython('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart });
+          if (liveR) {
+            const allPass = liveR.ok && jsRes.has2;
+            pr.pytestPassed = allPass; pr.testedCode = allPass ? S.drafts.python : ''; pr.testedTestCode = allPass ? S.drafts.testCart : '';
+            pr.terminal = `$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsRes.has2 ? '\n✗ FAIL Weak test coverage: add a 2nd independent add_item(...) check in tests/test_cart.py.' : allPass ? '\n✓ Real Python suite passed! Push, approve & merge PR #184 in GitHub.' : '');
+            S.verified[6] = false; S.defenseAns[6] = {};
+            playChime(allPass ? 'good' : 'bad');
+            if (allPass) showToast('✓ Real Python tests passed!');
+            saveStorage(); renderAll();
+            return;
+          }
+        }
+        pr.pytestPassed = jsRes.allPass; pr.testedCode = jsRes.allPass ? S.drafts.python : ''; pr.testedTestCode = jsRes.allPass ? S.drafts.testCart : '';
+        pr.terminal = '$ pytest -v tests/test_cart.py\n' + jsRes.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + '\n' + (jsRes.allPass ? `${jsRes.results.length} passed! Push, approve & merge PR #184 in GitHub.` : 'Tests failed.');
+        S.verified[6] = false; S.defenseAns[6] = {};
+        playChime(jsRes.allPass ? 'good' : 'bad');
+        if (jsRes.allPass) showToast(`✓ ${jsRes.results.length}/${jsRes.results.length} Pytest passed!`);
+        saveStorage(); renderAll();
       };
       botHost.querySelector('#deployBtn').onclick = () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
@@ -400,20 +472,31 @@
       botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Multi-File Pytest &amp; Shell</span></div><div class="row"><button type="button" class="btn primary sm" id="mfPytestBtn">▶ Run pytest -v</button></div></div><pre class="term-out" id="mfTermOut" style="height:108px"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><input id="mfTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="Run pytest -v, git diff, grep -rn cursor, ls -la..."><button type="button" class="btn primary sm" id="mfTermRun">Run</button></div></div>`;
       const out = botHost.querySelector('#mfTermOut'); out.textContent = S.mf.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#mfTermIn');
-      const runMfCmd = cmdStr => {
+      const runMfCmd = async cmdStr => {
         const raw = (cmdStr || inp.value || '').trim(); if (!raw) return;
         S.mf.log.push(`${prompt} ${raw}`);
+        inp.value = '';
+        if (/^pytest\b/i.test(raw) && LIVE.active && LIVE.enabled) {
+          const liveR = await runLivePython('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests });
+          const jsTestsOk = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).testsOk;
+          if (liveR) {
+            const allOk = liveR.ok && jsTestsOk;
+            S.mf.pytestPassed = allOk;
+            playChime(allOk ? 'good' : 'bad');
+            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files verified by real Python!' : ''));
+            if (allOk) { S.verified[17] = true; showToast('✓ All 3 files passed on real Python!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
         const sh = runRealShell(raw, { cwd: 'C:\\work\\orderflow', emptyRepo: false });
         if (sh.handled) { if (sh.clear) S.mf.log = []; else S.mf.log.push(sh.out); }
-        else S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
-        inp.value = ''; saveStorage(); renderAll();
-        if (/^pytest\b/i.test(raw)) {
-          mirrorPythonToLive('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests }, liveR => {
-            const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
-            S.mf.log.push(`[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`);
-            renderOpenApps();
-          });
+        else if (LIVE.active && LIVE.enabled) {
+          const sr = await runLiveShell(raw, getLiveRepoMap());
+          S.mf.log.push(sr ? sr.out : 'Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la');
+        } else {
+          S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
         }
+        saveStorage(); renderAll();
       };
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();

@@ -108,6 +108,11 @@ pre,textarea,input,.selectable{user-select:text}
 .ntab.active{background:#1d4ed8;border-color:#60a5fa;color:#fff}
 .win.narrow-full{left:8px!important;top:8px!important;width:calc(100% - 16px)!important;height:calc(100% - 16px)!important;border-radius:8px}
 .recall-box{margin:8px 0 10px;padding:10px 12px;border-radius:8px;background:#102238;border:1px solid #38bdf866}
+.live-pop{position:fixed;top:44px;right:14px;width:min(340px,calc(100vw - 24px));background:#101c2ef8;border:1px solid #22c55e;border-radius:10px;box-shadow:0 18px 48px #000c;padding:12px 14px;z-index:670}
+.live-pop[hidden]{display:none!important}
+.mock-timer{font:700 15px var(--mono);padding:3px 9px;border-radius:6px;background:#102a46;border:1px solid #38bdf8;color:#7dd3fc}
+.mock-timer.warn{background:#3d111e;border-color:#f43f5e;color:#fda4af}
+.milestone-banner{padding:10px 12px;border-radius:8px;background:linear-gradient(90deg,#0c2e1d,#143d2a);border:1px solid #22c55e;color:#dcfce7;margin-bottom:10px}
 .tour-pop{position:fixed;z-index:680;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:10px;background:#0e2440fa;border:1px solid #38bdf8;box-shadow:0 20px 52px #000d;color:#e6f2ff;font-size:13px;line-height:1.45}
 .tour-pop[hidden]{display:none!important}
 .tour-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:11px;font-weight:800;letter-spacing:.05em;color:#7dd3fc;text-transform:uppercase}
@@ -556,6 +561,9 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
 
   <!-- Display & Audio Preferences Popover -->
   <section id="prefsPopover" hidden aria-label="Display, font size, and audio settings"></section>
+
+  <!-- Live PC Engine Control Popover -->
+  <section id="livePopover" hidden class="live-pop" aria-label="Live PC Engine status and sandbox controls"></section>
 
   <!-- Ctrl+K Quick Command Palette -->
   <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
@@ -1831,7 +1839,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
 
   function saveStorage() {
     try {
-      localStorage.setItem(STORAGE_V2, JSON.stringify({
+      const payload = JSON.stringify({
         version: 4, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode, blindMode: S.blindMode,
         closed: S.closed, verified: S.verified, blindSolves: S.blindSolves, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
         build: { envCopied: S.build.envCopied, imageBuilt: S.build.imageBuilt, staged: S.build.staged, committed: S.build.committed, pushed: S.build.pushed },
@@ -1853,7 +1861,9 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
         pr: { pushed: S.pr.pushed, seenDiff: S.pr.seenDiff, review: S.pr.review, merged: S.pr.merged },
         seenConcepts: S.seenConcepts, defenseFirstTry: S.defenseFirstTry, oncallSolved: S.oncallSolved,
         oncallSkills: S.oncallSkills, bugHuntSolved: S.bugHuntSolved, parsonsSolved: S.parsonsSolved, aiEvalSolved: S.aiEvalSolved
-      }));
+      });
+      localStorage.setItem(STORAGE_V2, payload);
+      if (typeof queueDiskProgressSave === 'function') queueDiskProgressSave(payload);
     } catch (_) {}
   }
 
@@ -3804,7 +3814,8 @@ function getCtx(ctx) {
   /* =========================================================================
    * 3C. OPTIONAL LIVE PC BRIDGE CLIENT (127.0.0.1 only — 0 network calls offline/Pages)
    * ========================================================================= */
-  const LIVE = { active: false, enabled: true, caps: null };
+  const LIVE = { active: false, enabled: true, caps: null, diskSynced: false };
+  let diskSaveTimer = null;
 
   async function detectLiveBridge() {
     try {
@@ -3817,8 +3828,42 @@ function getCtx(ctx) {
         LIVE.active = true;
         LIVE.caps = data;
         updateLiveBadge();
+        await syncProgressFromDisk();
       }
     } catch (_) {}
+  }
+
+  async function syncProgressFromDisk() {
+    if (!LIVE.active) return;
+    try {
+      const localRaw = localStorage.getItem(STORAGE_V2);
+      const res = await fetch('/api/progress', { cache: 'no-store' });
+      if (!res.ok) return;
+      const j = await res.json();
+      if (j && j.exists && j.data && !localRaw) {
+        // Browser cache was cleared — restore saved shift straight from ~/.orderflow-progress.json!
+        localStorage.setItem(STORAGE_V2, JSON.stringify(j.data));
+        LIVE.diskSynced = true;
+        S = freshState();
+        loadStorage();
+        renderAll();
+        showToast('✓ Restored your saved shift from disk (~/.orderflow-progress.json)!');
+      } else {
+        LIVE.diskSynced = true;
+      }
+    } catch (_) {}
+  }
+
+  function queueDiskProgressSave(jsonStr) {
+    if (!LIVE.active || !LIVE.enabled) return;
+    clearTimeout(diskSaveTimer);
+    diskSaveTimer = setTimeout(() => {
+      fetch('/api/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonStr
+      }).catch(() => {});
+    }, 350);
   }
 
   function updateLiveBadge() {
@@ -3831,8 +3876,35 @@ function getCtx(ctx) {
     btn.textContent = LIVE.enabled ? '⚡ LIVE PC' : 'Live PC (Paused)';
     btn.className = 'btn sm ' + (LIVE.enabled ? 'good' : 'ghost');
     btn.title = LIVE.enabled
-      ? `Real local execution active (${capsList}) in sandbox: ${c.sandbox || ''}. Click to pause/resume or reset sandbox.`
-      : 'Click to re-enable Live PC execution.';
+      ? `Real local execution active (${capsList}). Click for Live PC controls & sandbox reset.`
+      : 'Live PC paused — click to resume.';
+  }
+
+  function renderLivePopover() {
+    const pop = $('livePopover'); if (!pop) return;
+    const c = LIVE.caps || {};
+    pop.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>⚡ Live PC Engine</b><button type="button" class="btn sm ghost" id="livePopClose" style="padding:1px 6px">✕</button></div>`
+      + `<div class="small" style="display:grid;gap:4px;margin-bottom:8px;color:#cbd5e1">`
+      + `<div>Python: <b style="color:#86efac">${esc(c.python || '?')}</b> · SQLite: <b style="color:#86efac">${esc(c.sqlite || '?')}</b></div>`
+      + `<div>Git: <b style="color:${c.git ? '#86efac' : '#fda4af'}">${c.git ? 'Ready ✓' : 'Missing'}</b> · Docker: <b style="color:${c.docker ? '#86efac' : '#fde68a'}">${c.docker ? 'Running (' + esc(c.dockerVersion) + ') ✓' : 'Off (Sim fallback)'}</b></div>`
+      + `<div class="muted" style="font-size:11px;word-break:break-all">Disk save: <code>${esc(c.progressFile || '~/.orderflow-progress.json')}</code></div>`
+      + `<div class="muted" style="font-size:11px;word-break:break-all">Sandbox: <code>${esc(c.sandbox || '')}</code></div>`
+      + `</div>`
+      + `<div class="row" style="justify-content:space-between">`
+      + `<button type="button" class="btn sm ${LIVE.enabled ? 'good' : 'primary'}" id="liveToggleRun">${LIVE.enabled ? 'Pause Live Mode' : 'Resume Live Mode'}</button>`
+      + `<button type="button" class="btn sm" id="liveResetSb">🔄 Reset Sandbox</button>`
+      + `</div>`;
+    pop.querySelector('#livePopClose').onclick = () => { pop.hidden = true; };
+    pop.querySelector('#liveToggleRun').onclick = () => {
+      LIVE.enabled = !LIVE.enabled;
+      updateLiveBadge();
+      renderLivePopover();
+      showToast(LIVE.enabled ? '⚡ Live PC Engine active (primary real Python/SQLite/Git/Docker)!' : 'Live PC paused — using browser simulator.');
+    };
+    pop.querySelector('#liveResetSb').onclick = async () => {
+      const r = await livePost('/api/reset', {});
+      showToast(r && r.ok ? '✓ Local sandbox & containers cleanly reset!' : 'Could not reset sandbox.');
+    };
   }
 
   async function livePost(endpoint, body) {
@@ -3850,40 +3922,39 @@ function getCtx(ctx) {
     }
   }
 
-  function mirrorGitToLive(cmd, logArr, files) {
-    if (!LIVE.active || !LIVE.enabled) return;
-    livePost('/api/git', { cmd, files }).then(r => {
-      if (!r || !logArr) return;
-      const firstLine = String(r.out || '').split('\n').slice(0, 2).join(' | ');
-      logArr.push(`[LIVE PC · real git] ${r.ok ? '✓' : '✗'} ${firstLine}`);
-      renderOpenApps();
-    });
+  async function runLivePython(suite, files, ctx) {
+    return await livePost('/api/python', { suite, files, ctx });
   }
 
-  function mirrorDockerToLive(action, payload, logArr) {
-    if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.docker) return;
-    livePost('/api/docker', { action, ...(payload || {}) }).then(r => {
-      if (!r || !logArr) return;
-      const tail = String(r.out || '').trim().split('\n').slice(-2).join(' | ');
-      logArr.push(`[LIVE PC · real Docker ${r.version || ''}] ${r.ok ? '✓' : '✗'} ${tail}`);
-      renderOpenApps();
-    });
+  async function runLiveSql(sql) {
+    return await livePost('/api/sql', { sql });
   }
 
-  function mirrorPythonToLive(suite, files, onResult) {
-    if (!LIVE.active || !LIVE.enabled) return;
-    livePost('/api/python', { suite, files }).then(r => {
-      if (!r || typeof onResult !== 'function') return;
-      onResult(r);
-    });
+  async function runLiveBurst(payCode, key, amount) {
+    return await livePost('/api/burst', { payCode, key, amount });
   }
 
-  function mirrorSqlToLive(sql, onResult) {
-    if (!LIVE.active || !LIVE.enabled) return;
-    livePost('/api/sql', { sql }).then(r => {
-      if (!r || typeof onResult !== 'function') return;
-      onResult(r);
-    });
+  async function runLiveShell(cmd, files) {
+    return await livePost('/api/shell', { cmd, files });
+  }
+
+  async function runLiveGit(cmd, files) {
+    return await livePost('/api/git', { cmd, files });
+  }
+
+  async function runLiveDocker(action, payload) {
+    if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.docker) return null;
+    return await livePost('/api/docker', { action, ...(payload || {}) });
+  }
+
+  async function fetchLiveLogs() {
+    if (!LIVE.active || !LIVE.enabled) return null;
+    try {
+      const res = await fetch('/api/logs', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const j = await res.json();
+      return j && j.ok ? j.logs : null;
+    } catch (_) { return null; }
   }
 
   // --- module: src/js/wm.js ---
@@ -4864,8 +4935,12 @@ function getCtx(ctx) {
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Full Hiring Bar Capstone Complete!' };
+    const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
+      ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
+      : '';
     const doneBanner = prevClosedIdx !== undefined
-      ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${renderStackNodesHtml(prevClosedIdx, mIdx)}`
+      ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${milestoneHtml}${renderStackNodesHtml(prevClosedIdx, mIdx)}`
       : `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${mIdx === 0 ? 'Day 1 at OrderFlow' : `Ticket ${m.code}`}</span><span class="small muted">${esc(V.label)}</span></div>`;
     const recall = typeof pickSpacedRecallCard === 'function' ? pickSpacedRecallCard(mIdx) : null;
     const recallHtml = recall
@@ -5429,12 +5504,27 @@ function getCtx(ctx) {
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
       bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'Mapping (KEY: val) or list (- KEY=val) syntax supported'}</span>`;
       edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); renderRibbon(); renderTeamChat(); }, 180));
-      bar.querySelector('#rebuildBtn').onclick = () => {
+      bar.querySelector('#rebuildBtn').onclick = async () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const res = evalCompose(S.drafts.compose);
         if (!res.ok) {
           S.docker.status = 'Exited (1)'; S.docker.health = 'unhealthy'; S.docker.logs = '✗ Startup failed:\n- ' + res.reasons.join('\n- ');
           triggerIncident('Rebuild left orderflow-api down: ' + res.reasons.join('; ')); return;
+        }
+        if (LIVE.active && LIVE.enabled && LIVE.caps?.docker) {
+          showToast('🐳 Building & booting real Docker container (docker compose up -d)...');
+          const dkLive = await runLiveDocker('compose_up', { compose: S.drafts.compose, envKey: V.docker.env, hostPort: res.hp, containerPort: V.docker.port });
+          if (dkLive && dkLive.dockerRunning) {
+            if (!dkLive.ok) {
+              S.docker.status = 'Exited (1)'; S.docker.health = 'unhealthy';
+              S.docker.logs = `[LIVE PC · Docker ${dkLive.version}]\n` + (dkLive.logs || dkLive.healthBody || 'Container failed healthcheck');
+              triggerIncident('Real Docker container failed startup/healthcheck — inspect Docker Desktop logs.'); return;
+            }
+            S.docker.status = 'Running'; S.docker.health = 'healthy'; S.docker.port = `${res.hp}:${V.docker.port}`;
+            S.docker.logs = `[LIVE PC · Real Docker ${dkLive.version}]\n${dkLive.logs}\n✓ Real GET http://127.0.0.1:${res.hp}/health -> 200 OK ${dkLive.healthBody}`;
+            S.verified[3] = true; playChime('good'); saveStorage(); showToast(`✓ Real Docker container healthy on :${res.hp}!`); openApp('chat'); renderAll();
+            return;
+          }
         }
         S.docker.status = 'Running'; S.docker.health = 'healthy'; S.docker.port = `${res.hp}:${V.docker.port}`;
         S.docker.logs = `INFO config loaded (${V.docker.env} verified)\nINFO binding 0.0.0.0:${V.docker.port} -> host :${res.hp}\n✓ HEALTHCHECK GET /health -> 200 OK (19ms)`;
@@ -5602,7 +5692,20 @@ function getCtx(ctx) {
           else resp = `✗ Unrecognized command: "${cmd}". Try: help, ls -la, cat <file>, grep <term>, git status, docker ps, curl -i, or Quick insert.`;
         }
         r.log.push(resp); inp.value = ''; saveStorage(); renderAll();
-        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, r.log);
+        if (LIVE.active && LIVE.enabled) {
+          if (/^git\s+/i.test(cmd)) {
+            runLiveGit(cmd).then(lr => {
+              if (!lr) return;
+              const line = String(lr.out || '').split('\n').slice(0, 2).join(' | ');
+              r.log[r.log.length - 1] = resp + `\n  ↳ Real Git: ${lr.ok ? '✓' : '✗'} ${line}`;
+              renderOpenApps();
+            });
+          } else if (resp.startsWith('✗ Unrecognized')) {
+            runLiveShell(cmd, getLiveRepoMap()).then(sr => {
+              if (sr && sr.ok) { r.log[r.log.length - 1] = sr.out; renderOpenApps(); }
+            });
+          }
+        }
         setTimeout(() => { const ni = $('vscTermIn'); if (ni && !S.verified[0]) ni.focus(); }, 15);
       };
       botHost.querySelector('#vscTermRun').onclick = run;
@@ -5682,8 +5785,27 @@ function getCtx(ctx) {
           else resp = `✗ Unrecognized command. Try: cp .env.example .env | docker build -t local/orderflow-api . | git add Dockerfile | git commit -m "Add API Dockerfile" | git push -u origin ${brName} | ls -la | git diff | docker images`;
         }
         b.log.push(resp); inp.value = ''; saveStorage(); renderAll();
-        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, b.log, { 'Dockerfile': S.drafts.dockerfile });
-        else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok) mirrorDockerToLive('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }, b.log);
+        if (LIVE.active && LIVE.enabled) {
+          if (/^git\s+/i.test(cmd)) {
+            runLiveGit(cmd, { 'Dockerfile': S.drafts.dockerfile }).then(lr => {
+              if (!lr) return;
+              const line = String(lr.out || '').split('\n').slice(0, 2).join(' | ');
+              b.log[b.log.length - 1] = resp + `\n  ↳ Real Git: ${lr.ok ? '✓' : '✗'} ${line}`;
+              renderOpenApps();
+            });
+          } else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok && LIVE.caps?.docker) {
+            runLiveDocker('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }).then(dr => {
+              if (!dr) return;
+              const tail = String(dr.out || '').trim().split('\n').slice(-2).join(' | ');
+              b.log[b.log.length - 1] = resp + `\n  ↳ Real Docker ${dr.version || ''}: ${dr.ok ? '✓' : '✗'} ${tail}`;
+              renderOpenApps();
+            });
+          } else if (resp.startsWith('✗ Unrecognized')) {
+            runLiveShell(cmd, getLiveRepoMap()).then(sr => {
+              if (sr && sr.ok) { b.log[b.log.length - 1] = sr.out; renderOpenApps(); }
+            });
+          }
+        }
         setTimeout(() => { const ni = $('bTermIn'); if (ni && !S.verified[1]) ni.focus(); }, 15);
       };
       botHost.querySelector('#bTermRun').onclick = runB;
@@ -5695,21 +5817,46 @@ function getCtx(ctx) {
       botHost.querySelectorAll('[data-bcmd]').forEach(btn => { btn.onclick = () => { inp.value = btn.dataset.bcmd; syncGhost(); inp.focus(); }; });
     } else if (m === 6) {
       const pr = S.pr;
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Pytest</span></div><div class="row"><button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
+      const liveConflictBtn = LIVE.active && LIVE.enabled ? '<button type="button" class="btn sm" id="liveConflictBtn" title="Run real git merge origin/feature/cart-ai in local sandbox">⎇ Real Git Conflict</button>' : '';
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Python Pytest' : 'Pytest'}</span></div><div class="row">${liveConflictBtn}<button type="button" class="btn primary sm" id="pytestBtn">Run Pytest</button><button type="button" class="btn good sm" id="deployBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Deploy PR</button></div></div><pre class="term-out" id="pyTermOut" style="height:120px"></pre></div>`;
       botHost.querySelector('#pyTermOut').textContent = pr.terminal;
-      botHost.querySelector('#pytestBtn').onclick = () => {
-        const res = evalPython(S.drafts.python, S.drafts.testCart);
-        pr.pytestPassed = res.allPass; pr.testedCode = res.allPass ? S.drafts.python : ''; pr.testedTestCode = res.allPass ? S.drafts.testCart : '';
-        pr.terminal = '$ pytest -v tests/test_cart.py\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + '\n' + (res.allPass ? `${res.results.length} passed! Push, approve & merge PR #184 in GitHub.` : 'Tests failed.');
-        S.verified[6] = false; S.defenseAns[6] = {};
-        playChime(res.allPass ? 'good' : 'bad');
-        if (res.allPass) showToast(`✓ ${res.results.length}/${res.results.length} Pytest passed!`);
-        saveStorage(); renderAll();
-        mirrorPythonToLive('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart }, liveR => {
-          const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
-          pr.terminal += `\n[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`;
+      const cbtn = botHost.querySelector('#liveConflictBtn');
+      if (cbtn) cbtn.onclick = async () => {
+        await runLiveGit('git fetch origin');
+        const mr = await runLiveGit('git merge origin/feature/cart-ai');
+        if (mr && mr.conflictFile) {
+          S.drafts.python = mr.conflictFile;
+          S.vscFile = 'src/cart.py';
+          pr.terminal = '$ git fetch origin && git merge origin/feature/cart-ai\n' + mr.out + '\nResolve the real Git conflict markers in src/cart.py above and re-run Pytest!';
+          showToast('⎇ Real 2-branch Git merge conflict loaded into src/cart.py!');
+          saveStorage(); renderAll();
+        } else {
+          pr.terminal = '$ git merge origin/feature/cart-ai\n' + (mr ? mr.out : 'Already merged (Reset Sandbox in ⚡ LIVE PC to replay).');
           renderOpenApps();
-        });
+        }
+      };
+      botHost.querySelector('#pytestBtn').onclick = async () => {
+        const jsRes = evalPython(S.drafts.python, S.drafts.testCart);
+        if (LIVE.active && LIVE.enabled) {
+          // Primary Real Python grader: accepts ANY valid idiomatic Python while enforcing real 2nd-call test coverage!
+          const liveR = await runLivePython('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart });
+          if (liveR) {
+            const allPass = liveR.ok && jsRes.has2;
+            pr.pytestPassed = allPass; pr.testedCode = allPass ? S.drafts.python : ''; pr.testedTestCode = allPass ? S.drafts.testCart : '';
+            pr.terminal = `$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsRes.has2 ? '\n✗ FAIL Weak test coverage: add a 2nd independent add_item(...) check in tests/test_cart.py.' : allPass ? '\n✓ Real Python suite passed! Push, approve & merge PR #184 in GitHub.' : '');
+            S.verified[6] = false; S.defenseAns[6] = {};
+            playChime(allPass ? 'good' : 'bad');
+            if (allPass) showToast('✓ Real Python tests passed!');
+            saveStorage(); renderAll();
+            return;
+          }
+        }
+        pr.pytestPassed = jsRes.allPass; pr.testedCode = jsRes.allPass ? S.drafts.python : ''; pr.testedTestCode = jsRes.allPass ? S.drafts.testCart : '';
+        pr.terminal = '$ pytest -v tests/test_cart.py\n' + jsRes.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n') + '\n' + (jsRes.allPass ? `${jsRes.results.length} passed! Push, approve & merge PR #184 in GitHub.` : 'Tests failed.');
+        S.verified[6] = false; S.defenseAns[6] = {};
+        playChime(jsRes.allPass ? 'good' : 'bad');
+        if (jsRes.allPass) showToast(`✓ ${jsRes.results.length}/${jsRes.results.length} Pytest passed!`);
+        saveStorage(); renderAll();
       };
       botHost.querySelector('#deployBtn').onclick = () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
@@ -5723,20 +5870,31 @@ function getCtx(ctx) {
       botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Multi-File Pytest &amp; Shell</span></div><div class="row"><button type="button" class="btn primary sm" id="mfPytestBtn">▶ Run pytest -v</button></div></div><pre class="term-out" id="mfTermOut" style="height:108px"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><input id="mfTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" placeholder="Run pytest -v, git diff, grep -rn cursor, ls -la..."><button type="button" class="btn primary sm" id="mfTermRun">Run</button></div></div>`;
       const out = botHost.querySelector('#mfTermOut'); out.textContent = S.mf.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#mfTermIn');
-      const runMfCmd = cmdStr => {
+      const runMfCmd = async cmdStr => {
         const raw = (cmdStr || inp.value || '').trim(); if (!raw) return;
         S.mf.log.push(`${prompt} ${raw}`);
+        inp.value = '';
+        if (/^pytest\b/i.test(raw) && LIVE.active && LIVE.enabled) {
+          const liveR = await runLivePython('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests });
+          const jsTestsOk = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests).testsOk;
+          if (liveR) {
+            const allOk = liveR.ok && jsTestsOk;
+            S.mf.pytestPassed = allOk;
+            playChime(allOk ? 'good' : 'bad');
+            S.mf.log.push(`$ python -m unittest (Live PC · Real Python ${LIVE.caps?.python || ''})\n${liveR.out}` + (!jsTestsOk ? '\n✗ Add expired-JWT (401) & cursor assertions in tests/test_orders_api.py.' : allOk ? '\n✓ All 3 files verified by real Python!' : ''));
+            if (allOk) { S.verified[17] = true; showToast('✓ All 3 files passed on real Python!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
         const sh = runRealShell(raw, { cwd: 'C:\\work\\orderflow', emptyRepo: false });
         if (sh.handled) { if (sh.clear) S.mf.log = []; else S.mf.log.push(sh.out); }
-        else S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
-        inp.value = ''; saveStorage(); renderAll();
-        if (/^pytest\b/i.test(raw)) {
-          mirrorPythonToLive('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests }, liveR => {
-            const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
-            S.mf.log.push(`[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`);
-            renderOpenApps();
-          });
+        else if (LIVE.active && LIVE.enabled) {
+          const sr = await runLiveShell(raw, getLiveRepoMap());
+          S.mf.log.push(sr ? sr.out : 'Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la');
+        } else {
+          S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
         }
+        saveStorage(); renderAll();
       };
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();
@@ -5840,12 +5998,24 @@ function getCtx(ctx) {
     if (reqKey === 'payments') {
       const py = S.pay;
       const sz = new Blob([py.lastResp || '']).size;
-      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Simulate rapid retry burst">Simulate Burst (429)</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} 429 inspected</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
+      const burstLbl = LIVE.active && LIVE.enabled ? '⚡ 10-Thread Live Burst' : 'Simulate Burst (429)';
+      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Fire rapid retry burst">${burstLbl}</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} Burst/429 tested</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
       main.querySelector('#pmPayViz').append(buildVizStrip(14));
       main.querySelector('#pmPayKey').oninput = e => { py.key = e.target.value; py.count = 0; };
       main.querySelector('#pmPayReset').onclick = () => { py.key = 'pay-' + (9043 + Math.floor(Math.random() * 50)); py.count = 0; renderPostman(); };
-      main.querySelector('#pmPayBurst').onclick = () => {
+      main.querySelector('#pmPayBurst').onclick = async () => {
         py.rateHit = true;
+        if (LIVE.active && LIVE.enabled) {
+          const br = await runLiveBurst(S.drafts.payCode, py.key, V.pay.amount);
+          if (br && br.requests) {
+            py.lastStatus = br.ok ? '200 OK · 10-Thread Burst Safe (1 charge, 9 replays ✓)' : `RACE / DUPLICATE · ${br.chargesCreated}/10 charges created!`;
+            py.lastResp = JSON.stringify({ engine: 'Live PC · 10 real Python threads', ...br, rate_limit_note: 'Also honor HTTP 429 Retry-After: 5 with exponential backoff.' }, null, 2);
+            if (!br.ok) py.reproDup = true;
+            playChime(br.ok ? 'good' : 'bad'); saveStorage();
+            showToast(br.ok ? '✓ 10-thread real concurrency burst: 1 charge, 9 replays!' : `✗ 10-thread burst billed ${br.chargesCreated} times! Patch src/payments.py.`);
+            renderAll(); return;
+          }
+        }
         py.lastStatus = '429 Too Many Requests (Retry-After: 5)';
         py.lastResp = JSON.stringify({ error: 'rate_limit_exceeded', status: 429, retry_after_seconds: 5, guidance: 'Honor Retry-After: 5 header with exponential backoff instead of tight retries.' }, null, 2);
         const now = new Date().toTimeString().slice(0, 8);
@@ -6001,7 +6171,20 @@ function getCtx(ctx) {
       return `<span class="dd-bar ${cls}" style="height:${h}px" title="${sample.level} ${sample.status}"></span>`;
     }).join('');
 
-    host.innerHTML = `<div class="dd-shell"><div class="dd-nav" data-tour="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)..."><span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list" data-tour="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}" data-tour="dd-detail">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
+    const liveLogBtn = LIVE.active && LIVE.enabled ? '<button type="button" class="btn sm good" id="ddPullLiveBtn" title="Stream real local Python/SQLite/Docker/Burst logs from live_bridge.py">⚡ Pull Live Logs</button>' : '';
+    host.innerHTML = `<div class="dd-shell"><div class="dd-nav" data-tour="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)...">${liveLogBtn}<span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list" data-tour="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}" data-tour="dd-detail">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
+
+    const plb = host.querySelector('#ddPullLiveBtn');
+    if (plb) plb.onclick = async () => {
+      const incoming = await fetchLiveLogs();
+      if (!incoming || !incoming.length) { showToast('No live PC logs yet — run SQL, Python, Docker, or a Burst first.'); return; }
+      const existing = new Set(S.api.logs.map(x => x.id + x.msg));
+      let added = 0;
+      incoming.forEach(item => { if (!existing.has(item.id + item.msg)) { S.api.logs.push(item); added++; } });
+      S.api.selectedLog = S.api.logs.length - 1;
+      showToast(added ? `⚡ Streamed ${added} real local server log(s) into Datadog!` : 'Datadog is up to date with Live PC logs.');
+      renderDatadog();
+    };
 
     host.querySelectorAll('input[name="ddsvc"]').forEach(r => { r.onchange = () => { S.api.ddService = r.value; renderDatadog(); }; });
     host.querySelectorAll('input[name="ddfl"]').forEach(r => { r.onchange = () => { S.api.ddFilter = r.value; renderDatadog(); }; });
@@ -6048,16 +6231,18 @@ function getCtx(ctx) {
     const runSql = () => {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
-      mirrorSqlToLive(activeSql, liveR => {
-        if (!liveR || !sq.lastResult) return;
-        const summary = liveR.ok
-          ? (liveR.kind === 'rows' ? `SQLite3 returned ${liveR.count} row(s)${liveR.rows && liveR.rows[0] && liveR.rows[0].detail ? ' · ' + liveR.rows[0].detail : ''}` : liveR.out)
-          : liveR.out;
-        if (summary && !String(sq.lastResult.text || '').includes('[LIVE PC · SQLite3]')) {
-          sq.lastResult.text = (sq.lastResult.text || '') + `\n[LIVE PC · SQLite3] ${liveR.ok ? '✓' : '✗'} ${summary}`;
-          renderSupabase();
-        }
-      });
+      if (LIVE.active && LIVE.enabled) {
+        runLiveSql(activeSql).then(liveR => {
+          if (!liveR || !sq.lastResult) return;
+          const summary = liveR.ok
+            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
+            : liveR.out;
+          if (summary && !String(sq.lastResult.text || '').includes('SQLite3 Engine:')) {
+            sq.lastResult.text = (sq.lastResult.text || '') + `\n  ↳ Real SQLite3 Engine: ${liveR.ok ? '✓' : '✗'} ${summary}`;
+            renderSupabase();
+          }
+        });
+      }
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {
@@ -6904,8 +7089,131 @@ function getCtx(ctx) {
   ];
   let pmPos = 0, pmDrafts = {}, pmFb = {};
 
+  // Daily 5-Min Adaptive ADHD Warmup state (targets weakest Support/Solutions + Backend/SDET skills)
+  let wuAnswers = {}, wuFb = {}, wuSession = null;
+  function getAdaptiveWarmupItems(forceRefresh) {
+    if (wuSession && !forceRefresh) return wuSession;
+    // Score every RECALL_CARD by weakness: missed first-try defense > used hints > closed oldest > priority tracks (SQL/API/Git/Auth/Index)
+    const priorityMap = { 5: 3, 4: 3, 8: 3, 13: 3, 16: 3, 6: 2, 9: 2, 0: 1, 1: 1, 3: 1 };
+    const scored = RECALL_CARDS.map(card => {
+      const missedFt = Object.values(S.defenseFirstTry[card.m] || {}).some(v => v === false) ? 10 : 0;
+      const usedHints = (S.hintsShown[card.m] || 0) > 0 ? 4 : 0;
+      const notRecalled = !S.recallDone[card.m] ? 2 : 0;
+      return { card, score: missedFt + usedHints + notRecalled + (priorityMap[card.m] || 0), reason: missedFt ? 'Missed first-try defense' : usedHints ? 'Needed hints earlier' : 'High-frequency interview pattern' };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    wuSession = scored.slice(0, 3);
+    return wuSession;
+  }
+
+  // Timed 15-Minute Pausable Mock Technical Screen (Tailored to 30-min sittings + Support/Solutions + Backend/SDET tracks)
+  let mockState = {
+    started: false, paused: false, finished: false, secsLeft: 900, timerId: null,
+    pyCode: 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub"):\n        return 401, {"error": "invalid token"}\n    return 200, claims\n',
+    sqlCode: 'CREATE INDEX idx_orders_user_id ON ...',
+    pmText: '', evPick: '', evNote: '',
+    scores: { py: null, sql: null, pm: null, ev: null }
+  };
+  function stopMockTimer() { if (mockState.timerId) { clearInterval(mockState.timerId); mockState.timerId = null; } }
+  function startMockTimer() {
+    stopMockTimer();
+    mockState.timerId = setInterval(() => {
+      if (!mockState.started || mockState.paused || mockState.finished) return;
+      if (!$('drillsModal')?.classList.contains('open')) return;
+      mockState.secsLeft = Math.max(0, mockState.secsLeft - 1);
+      const tEl = $('mockTimerDisp');
+      if (tEl) {
+        const mm = String(Math.floor(mockState.secsLeft / 60)).padStart(2, '0'), ss = String(mockState.secsLeft % 60).padStart(2, '0');
+        tEl.textContent = `${mm}:${ss}`;
+        tEl.className = 'mock-timer' + (mockState.secsLeft <= 120 ? ' warn' : '');
+      }
+      if (mockState.secsLeft === 0) { mockState.finished = true; stopMockTimer(); renderDrills(); }
+    }, 1000);
+  }
+
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">⚡ On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt (${Object.keys(S.bugHuntSolved).length}/${BUG_HUNTS.length})</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order (${Object.keys(S.parsonsSolved).length}/${PARSONS_TASKS.length})</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions (${DRILLS.length})</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes (${HANDSON_DRILLS.length})</button></div>`;
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+
+    if (drMode === 'warmup') {
+      const items = getAdaptiveWarmupItems(false);
+      const cleared = items.filter(it => wuFb[it.card.m]?.ok).length;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>⚡ Daily 5-Minute Adaptive Warmup</b><div class="small muted">Auto-targeted at your weakest &amp; highest-frequency Support / Backend interview patterns.</div></div><div class="row"><span class="badge ${cleared === 3 ? 'good' : 'info'}">${cleared}/3 Cleared · Streak: ${S.recallStreak}</span><button type="button" class="btn sm" id="wuRefreshBtn">New Set ↻</button></div></div>`
+        + items.map((it, idx) => {
+          const fb = wuFb[it.card.m];
+          return `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><span class="badge info">${idx + 1}/3 · ${esc(it.card.tag)}</span><span class="small muted">${esc(it.reason)}</span></div><div style="font-size:13px;font-weight:600;margin-bottom:6px">${esc(it.card.q)}</div><div class="row"><input class="pm-url" data-wuin="${it.card.m}" style="font-size:12.5px;padding:5px 8px" autocomplete="off" spellcheck="false" value="${esc(wuAnswers[it.card.m] || '')}" placeholder="Type exact command/answer from memory..."><button type="button" class="btn primary sm" data-wuchk="${it.card.m}">Check</button></div>${fb ? `<div class="fb ${fb.ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${esc(fb.msg)}</div>` : ''}</div>`;
+        }).join('');
+      const wurb = $('wuRefreshBtn'); if (wurb) wurb.onclick = () => { wuFb = {}; getAdaptiveWarmupItems(true); renderDrills(); };
+      $('drBody').querySelectorAll('[data-wuin]').forEach(inp => {
+        inp.oninput = () => { wuAnswers[inp.dataset.wuin] = inp.value; };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('drBody').querySelector(`[data-wuchk="${inp.dataset.wuin}"]`)?.click(); } });
+      });
+      $('drBody').querySelectorAll('[data-wuchk]').forEach(btn => {
+        btn.onclick = () => {
+          const m = Number(btn.dataset.wuchk);
+          const item = items.find(x => x.card.m === m); if (!item) return;
+          const ok = item.card.check(wuAnswers[m] || '');
+          if (ok) {
+            if (!wuFb[m]?.ok) { S.recallStreak++; S.recallDone[m] = true; saveStorage(); }
+            wuFb[m] = { ok: true, msg: `✓ Sharp! (${item.card.ans})` };
+            playChime('good');
+          } else {
+            wuFb[m] = { ok: false, msg: `✗ Pattern: ${item.card.ans} — type it once to lock it in.` };
+            playChime('bad');
+          }
+          renderDrills();
+        };
+      });
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
+
+    if (drMode === 'mock') {
+      const mm = String(Math.floor(mockState.secsLeft / 60)).padStart(2, '0'), ss = String(mockState.secsLeft % 60).padStart(2, '0');
+      const ms = mockState;
+      const sc = ms.scores;
+      const passedCnt = [sc.py, sc.sql, sc.pm, sc.ev].filter(x => x === true).length;
+      const verdict = passedCnt === 4 ? 'STRONG HIRE (4/4)' : passedCnt === 3 ? 'HIRE / SOLID (3/4)' : passedCnt === 2 ? 'BORDERLINE (2/4)' : 'NEEDS PRACTICE (<2/4)';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>⏱ Timed 15-Minute Technical Screen (Zero Hints)</b><div class="small muted">Track A (Support/Solutions) + Track B (Backend/SDET) · ${LIVE.active && LIVE.enabled ? '⚡ Graded by Real Python & SQLite3' : 'Browser Sandbox Grader'}</div></div><div class="row"><span id="mockTimerDisp" class="mock-timer ${ms.secsLeft <= 120 ? 'warn' : ''}">${mm}:${ss}</span>${!ms.started ? '<button type="button" class="btn primary sm" id="mockStartBtn">Start 15:00 Screen</button>' : (!ms.finished ? `<button type="button" class="btn sm" id="mockPauseBtn">${ms.paused ? '▶ Resume' : '⏸ Pause'}</button>` : '')}<button type="button" class="btn sm ghost" id="mockResetBtn">Reset</button></div></div>`
+        + (!ms.started
+          ? `<div class="analogy-card">4 compact real-work stages in 15 minutes (pausable anytime):<br><b>1.</b> Fix JWT expiry bug in Python (<code>exp &lt;= now -&gt; 401</code>) · <b>2.</b> Write a B-Tree index for <code>orders(user_id)</code> · <b>3.</b> Write a 4-part Support/Incident Postmortem · <b>4.</b> Blind Model A vs B Code Eval.</div>`
+          : `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>1. Backend Python · Enforce JWT Expiry (401)</b>${sc.py !== null ? `<span class="badge ${sc.py ? 'good' : 'bad'}">${sc.py ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPy" class="handoff mono" style="min-height:82px"></textarea></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>2. SQL Performance · Index orders(user_id)</b>${sc.sql !== null ? `<span class="badge ${sc.sql ? 'good' : 'bad'}">${sc.sql ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><input id="mkSql" class="pm-url" style="font-size:12.5px;padding:6px 8px" value="${esc(ms.sqlCode)}"></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>3. Support/Solutions · Root-Cause Postmortem (POST /payments double-charge on retry)</b>${sc.pm !== null ? `<span class="badge ${sc.pm ? 'good' : 'bad'}">${sc.pm ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPm" class="handoff" style="min-height:68px" placeholder="60+ chars with causal reasoning: evidence (retry/key), root cause (missing cache check), fix (return cached), and test..."></textarea></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>4. Blind Code Eval · Which SQL query works in Postgres?</b>${sc.ev !== null ? `<span class="badge ${sc.ev ? 'good' : 'bad'}">${sc.ev ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><div class="eval-grid" style="margin:4px 0"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span></div><pre>SELECT plan, COUNT(*) FROM subs\nWHERE COUNT(*) &gt; 1 GROUP BY plan;</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span></div><pre>SELECT plan, COUNT(*) FROM subs\nGROUP BY plan HAVING COUNT(*) &gt; 1;</pre></div></div><div class="row" style="margin:5px 0"><button type="button" class="btn sm" data-mkev="A" aria-pressed="${ms.evPick === 'A'}">Model A</button><button type="button" class="btn sm" data-mkev="B" aria-pressed="${ms.evPick === 'B'}">Model B</button><input id="mkEvNote" class="pm-url" style="font-size:12px;padding:4px 8px" value="${esc(ms.evNote)}" placeholder="Why does your pick win? (mention WHERE vs HAVING + because...)"></div></div>`
+            + `<div class="row" style="justify-content:space-between"><button type="button" class="btn primary" id="mockSubmitBtn">Grade Complete Screen →</button>${ms.finished ? `<span class="badge ${passedCnt >= 3 ? 'good' : passedCnt === 2 ? 'warn' : 'bad'}" style="font-size:13px">${verdict} · Time left ${mm}:${ss}</span>` : ''}</div>`);
+
+      const sb = $('mockStartBtn'); if (sb) sb.onclick = () => { ms.started = true; ms.paused = false; ms.finished = false; startMockTimer(); renderDrills(); };
+      const pb = $('mockPauseBtn'); if (pb) pb.onclick = () => { ms.paused = !ms.paused; renderDrills(); };
+      const rb = $('mockResetBtn'); if (rb) rb.onclick = () => { stopMockTimer(); ms.started = false; ms.paused = false; ms.finished = false; ms.secsLeft = 900; ms.scores = { py: null, sql: null, pm: null, ev: null }; renderDrills(); };
+      const mkPy = $('mkPy'); if (mkPy) { mkPy.value = ms.pyCode; mkPy.oninput = () => { ms.pyCode = mkPy.value; }; }
+      const mkSql = $('mkSql'); if (mkSql) mkSql.oninput = () => { ms.sqlCode = mkSql.value; };
+      const mkPm = $('mkPm'); if (mkPm) { mkPm.value = ms.pmText; mkPm.oninput = () => { ms.pmText = mkPm.value; }; }
+      const mkEvN = $('mkEvNote'); if (mkEvN) mkEvN.oninput = () => { ms.evNote = mkEvN.value; };
+      $('drBody').querySelectorAll('[data-mkev]').forEach(b => { b.onclick = () => { ms.evPick = b.dataset.mkev; renderDrills(); }; });
+      const sub = $('mockSubmitBtn');
+      if (sub) sub.onclick = async () => {
+        // 1. Python JWT expiry check (Live Python primary when active!)
+        let pyOk = evalMultiFileFeature(ms.pyCode, 'def list_orders_page(r, c=0, l=2):\n    return [x for x in r if x["id"] > c][:l]', 'verify_jwt_claims({}, 1)\nassert 401\nlist_orders_page([], 0, 2)\nassert 1').authOk;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('multifile', { 'src/auth.py': ms.pyCode, 'src/orders_repo.py': 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]\n' });
+          if (lr) pyOk = lr.ok;
+        }
+        // 2. SQL CREATE INDEX check
+        const sqlOk = evalIndexAndExplain(ms.sqlCode, false).ok && evalIndexAndExplain(ms.sqlCode, false).kind === 'index';
+        // 3. Postmortem causal check
+        const pmTxt = (ms.pmText || '').trim();
+        const pmHits = POSTMORTEMS[0].checks.filter(c => c.rx.test(pmTxt)).length;
+        const pmOk = pmTxt.length >= 60 && pmHits >= 3 && /\b(because|since|causes?|prevents?|instead|without|so\s+that)\b/i.test(pmTxt);
+        // 4. Blind Eval check
+        const evOk = ms.evPick === 'B' && /\b(having|aggregate|group\s*by)\b/i.test(ms.evNote) && /\b(where|because|cannot|invalid|before|after)\b/i.test(ms.evNote) && ms.evNote.trim().length >= 25;
+        ms.scores = { py: pyOk, sql: sqlOk, pm: pmOk, ev: evOk };
+        ms.finished = true; stopMockTimer();
+        playChime([pyOk, sqlOk, pmOk, evOk].filter(Boolean).length >= 3 ? 'good' : 'bad');
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
 
     if (drMode === 'postmortem') {
       pmPos = ((pmPos % POSTMORTEMS.length) + POSTMORTEMS.length) % POSTMORTEMS.length;
@@ -7100,10 +7408,14 @@ function getCtx(ctx) {
     $('dbOncallBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('exportMdBtn').onclick = () => {
-      const md = `# OrderFlow Interview Readiness Report\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Uptime: ${S.uptime}% | Trust: ${S.trust}%\n- First-Try Defense Mastery: ${ftTotal}/${ftMax}\n- Endless On-Call Incidents Cleared: ${S.oncallSolved}\n- Mock Interview & Outlier/DA Eval: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Ordering ${psCnt}/${PARSONS_TASKS.length}, AI Model Eval ${evCnt}/${AI_EVALS.length}\n\n## Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + '\n\n## Ticket Takeaways & Handoffs\n' + MISSIONS.map((m, i) => `### ${m.code} ${m.title} (${S.closed[i] ? 'Closed' : 'Open'})\n- Takeaway: ${m.defense[0].explain}\n- Handoff: ${S.handoffs[i] || '(none)'}\n`).join('\n');
+      const starStories = MISSIONS.map((m, i) => {
+        if (!S.closed[i]) return '';
+        return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
+      }).filter(Boolean).join('\n');
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- First-Try Defense Mastery: ${ftTotal}/${ftMax} | Endless On-Call: ${S.oncallSolved}\n- Interview Drills: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
-      const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-readiness-report.md'; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview Readiness Report (.md)');
+      const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');
     };
   }
 
@@ -7115,7 +7427,19 @@ function getCtx(ctx) {
     S.mission = Math.max(0, Math.min(MISSIONS.length - 1, idx));
     S.boardSel = S.mission;
     S.incident = '';
-    if (S.mission === 1) S.vscFile = 'Dockerfile';
+    if (S.blindMode && S.mission >= 3 && S.mission <= 15) {
+      // True Blind Exam Mode: don't hand the learner the exact buggy file! Make them find it via logs or Search (⌕).
+      S.vscFile = 'README.md';
+      if (S.mission === 4) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
+      else if (S.mission === 6) S.browser.tab = 'pr';
+      else if (S.mission === 7) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
+      else if (S.mission === 8) S.api.activeReq = 'security';
+      else if (S.mission === 10) S.browser.tab = 'web';
+      else if (S.mission === 12) S.browser.tab = 'ci';
+      else if (S.mission === 13) S.api.activeReq = 'sqli';
+      else if (S.mission === 14) S.api.activeReq = 'payments';
+      else if (S.mission === 15) { S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
+    } else if (S.mission === 1) S.vscFile = 'Dockerfile';
     else if (S.mission === 2) S.api.activeReq = 'fresh';
     else if (S.mission === 3) S.vscFile = 'docker-compose.yml';
     else if (S.mission === 4) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
@@ -7129,7 +7453,7 @@ function getCtx(ctx) {
     else if (S.mission === 14) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
     else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
     else if (S.mission === 16) { S.vscFile = 'src/order_report.py'; }
-    else if (S.mission === 17) { S.vscFile = 'src/auth.py'; }
+    else if (S.mission === 17) { S.vscFile = S.blindMode ? 'README.md' : 'src/auth.py'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);
@@ -7216,13 +7540,12 @@ function getCtx(ctx) {
   $('desktop').addEventListener('pointerdown', () => {
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
+    if ($('livePopover')) $('livePopover').hidden = true;
   });
   $('liveBadgeBtn').onclick = () => {
-    LIVE.enabled = !LIVE.enabled;
-    updateLiveBadge();
-    const c = LIVE.caps || {};
-    const caps = ['Python ' + (c.python || ''), 'SQLite ' + (c.sqlite || ''), c.git ? 'Git' : '', c.docker ? 'Docker ' + (c.dockerVersion || '') : ''].filter(Boolean).join(' · ');
-    showToast(LIVE.enabled ? `⚡ Live PC Engine active (${caps})` : 'Live PC Engine paused — running in browser simulator mode.');
+    const pop = $('livePopover');
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) { $('prefsPopover').hidden = true; $('startMenu').hidden = true; renderLivePopover(); }
   };
   $('modeToggleBtn').onclick = () => {
     S.blindMode = !S.blindMode;
@@ -7279,6 +7602,7 @@ function getCtx(ctx) {
     if (activeTour) { endAppTour(true); return; }
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
+    if ($('livePopover') && !$('livePopover').hidden) { $('livePopover').hidden = true; return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; renderMissionBar(); return; }
     for (const id of ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
       if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }

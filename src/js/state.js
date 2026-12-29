@@ -200,7 +200,7 @@
 
   function saveStorage() {
     try {
-      localStorage.setItem(STORAGE_V2, JSON.stringify({
+      const payload = JSON.stringify({
         version: 4, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode, blindMode: S.blindMode,
         closed: S.closed, verified: S.verified, blindSolves: S.blindSolves, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
         build: { envCopied: S.build.envCopied, imageBuilt: S.build.imageBuilt, staged: S.build.staged, committed: S.build.committed, pushed: S.build.pushed },
@@ -222,7 +222,9 @@
         pr: { pushed: S.pr.pushed, seenDiff: S.pr.seenDiff, review: S.pr.review, merged: S.pr.merged },
         seenConcepts: S.seenConcepts, defenseFirstTry: S.defenseFirstTry, oncallSolved: S.oncallSolved,
         oncallSkills: S.oncallSkills, bugHuntSolved: S.bugHuntSolved, parsonsSolved: S.parsonsSolved, aiEvalSolved: S.aiEvalSolved
-      }));
+      });
+      localStorage.setItem(STORAGE_V2, payload);
+      if (typeof queueDiskProgressSave === 'function') queueDiskProgressSave(payload);
     } catch (_) {}
   }
 

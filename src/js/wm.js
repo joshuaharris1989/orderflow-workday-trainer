@@ -975,8 +975,12 @@
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Full Hiring Bar Capstone Complete!' };
+    const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
+      ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
+      : '';
     const doneBanner = prevClosedIdx !== undefined
-      ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${renderStackNodesHtml(prevClosedIdx, mIdx)}`
+      ? `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge good">✓ ${MISSIONS[prevClosedIdx].code} Complete</span><span class="small muted">${S.closed.filter(Boolean).length}/${MISSIONS.length} tickets closed</span></div>${milestoneHtml}${renderStackNodesHtml(prevClosedIdx, mIdx)}`
       : `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${mIdx === 0 ? 'Day 1 at OrderFlow' : `Ticket ${m.code}`}</span><span class="small muted">${esc(V.label)}</span></div>`;
     const recall = typeof pickSpacedRecallCard === 'function' ? pickSpacedRecallCard(mIdx) : null;
     const recallHtml = recall

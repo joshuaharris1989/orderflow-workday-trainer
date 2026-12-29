@@ -515,8 +515,131 @@
   ];
   let pmPos = 0, pmDrafts = {}, pmFb = {};
 
+  // Daily 5-Min Adaptive ADHD Warmup state (targets weakest Support/Solutions + Backend/SDET skills)
+  let wuAnswers = {}, wuFb = {}, wuSession = null;
+  function getAdaptiveWarmupItems(forceRefresh) {
+    if (wuSession && !forceRefresh) return wuSession;
+    // Score every RECALL_CARD by weakness: missed first-try defense > used hints > closed oldest > priority tracks (SQL/API/Git/Auth/Index)
+    const priorityMap = { 5: 3, 4: 3, 8: 3, 13: 3, 16: 3, 6: 2, 9: 2, 0: 1, 1: 1, 3: 1 };
+    const scored = RECALL_CARDS.map(card => {
+      const missedFt = Object.values(S.defenseFirstTry[card.m] || {}).some(v => v === false) ? 10 : 0;
+      const usedHints = (S.hintsShown[card.m] || 0) > 0 ? 4 : 0;
+      const notRecalled = !S.recallDone[card.m] ? 2 : 0;
+      return { card, score: missedFt + usedHints + notRecalled + (priorityMap[card.m] || 0), reason: missedFt ? 'Missed first-try defense' : usedHints ? 'Needed hints earlier' : 'High-frequency interview pattern' };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    wuSession = scored.slice(0, 3);
+    return wuSession;
+  }
+
+  // Timed 15-Minute Pausable Mock Technical Screen (Tailored to 30-min sittings + Support/Solutions + Backend/SDET tracks)
+  let mockState = {
+    started: false, paused: false, finished: false, secsLeft: 900, timerId: null,
+    pyCode: 'def verify_jwt_claims(claims, now):\n    if not claims or not claims.get("sub"):\n        return 401, {"error": "invalid token"}\n    return 200, claims\n',
+    sqlCode: 'CREATE INDEX idx_orders_user_id ON ...',
+    pmText: '', evPick: '', evNote: '',
+    scores: { py: null, sql: null, pm: null, ev: null }
+  };
+  function stopMockTimer() { if (mockState.timerId) { clearInterval(mockState.timerId); mockState.timerId = null; } }
+  function startMockTimer() {
+    stopMockTimer();
+    mockState.timerId = setInterval(() => {
+      if (!mockState.started || mockState.paused || mockState.finished) return;
+      if (!$('drillsModal')?.classList.contains('open')) return;
+      mockState.secsLeft = Math.max(0, mockState.secsLeft - 1);
+      const tEl = $('mockTimerDisp');
+      if (tEl) {
+        const mm = String(Math.floor(mockState.secsLeft / 60)).padStart(2, '0'), ss = String(mockState.secsLeft % 60).padStart(2, '0');
+        tEl.textContent = `${mm}:${ss}`;
+        tEl.className = 'mock-timer' + (mockState.secsLeft <= 120 ? ' warn' : '');
+      }
+      if (mockState.secsLeft === 0) { mockState.finished = true; stopMockTimer(); renderDrills(); }
+    }, 1000);
+  }
+
   function renderDrills() {
-    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">⚡ On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt (${Object.keys(S.bugHuntSolved).length}/${BUG_HUNTS.length})</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order (${Object.keys(S.parsonsSolved).length}/${PARSONS_TASKS.length})</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions (${DRILLS.length})</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes (${HANDSON_DRILLS.length})</button></div>`;
+    const tabs = `<div class="subtabs" style="margin-bottom:10px;flex-wrap:wrap"><button type="button" class="subtab ${drMode === 'warmup' ? 'active' : ''}" data-dm="warmup">⚡ 5m Warmup</button><button type="button" class="subtab ${drMode === 'mock' ? 'active' : ''}" data-dm="mock">⏱ 15m Mock Screen</button><button type="button" class="subtab ${drMode === 'oncall' ? 'active' : ''}" data-dm="oncall">On-Call (${S.oncallSolved})</button><button type="button" class="subtab ${drMode === 'aieval' ? 'active' : ''}" data-dm="aieval">⚖️ AI Eval (${Object.keys(S.aiEvalSolved).length}/${AI_EVALS.length})</button><button type="button" class="subtab ${drMode === 'postmortem' ? 'active' : ''}" data-dm="postmortem">📝 Postmortem (${Object.keys(S.postmortemSolved).length}/${POSTMORTEMS.length})</button><button type="button" class="subtab ${drMode === 'bughunt' ? 'active' : ''}" data-dm="bughunt">🎯 Bug Hunt</button><button type="button" class="subtab ${drMode === 'parsons' ? 'active' : ''}" data-dm="parsons">🧩 Order</button><button type="button" class="subtab ${drMode === 'mc' ? 'active' : ''}" data-dm="mc">Decisions</button><button type="button" class="subtab ${drMode === 'ho' ? 'active' : ''}" data-dm="ho">Fixes</button></div>`;
+
+    if (drMode === 'warmup') {
+      const items = getAdaptiveWarmupItems(false);
+      const cleared = items.filter(it => wuFb[it.card.m]?.ok).length;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>⚡ Daily 5-Minute Adaptive Warmup</b><div class="small muted">Auto-targeted at your weakest &amp; highest-frequency Support / Backend interview patterns.</div></div><div class="row"><span class="badge ${cleared === 3 ? 'good' : 'info'}">${cleared}/3 Cleared · Streak: ${S.recallStreak}</span><button type="button" class="btn sm" id="wuRefreshBtn">New Set ↻</button></div></div>`
+        + items.map((it, idx) => {
+          const fb = wuFb[it.card.m];
+          return `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><span class="badge info">${idx + 1}/3 · ${esc(it.card.tag)}</span><span class="small muted">${esc(it.reason)}</span></div><div style="font-size:13px;font-weight:600;margin-bottom:6px">${esc(it.card.q)}</div><div class="row"><input class="pm-url" data-wuin="${it.card.m}" style="font-size:12.5px;padding:5px 8px" autocomplete="off" spellcheck="false" value="${esc(wuAnswers[it.card.m] || '')}" placeholder="Type exact command/answer from memory..."><button type="button" class="btn primary sm" data-wuchk="${it.card.m}">Check</button></div>${fb ? `<div class="fb ${fb.ok ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${esc(fb.msg)}</div>` : ''}</div>`;
+        }).join('');
+      const wurb = $('wuRefreshBtn'); if (wurb) wurb.onclick = () => { wuFb = {}; getAdaptiveWarmupItems(true); renderDrills(); };
+      $('drBody').querySelectorAll('[data-wuin]').forEach(inp => {
+        inp.oninput = () => { wuAnswers[inp.dataset.wuin] = inp.value; };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('drBody').querySelector(`[data-wuchk="${inp.dataset.wuin}"]`)?.click(); } });
+      });
+      $('drBody').querySelectorAll('[data-wuchk]').forEach(btn => {
+        btn.onclick = () => {
+          const m = Number(btn.dataset.wuchk);
+          const item = items.find(x => x.card.m === m); if (!item) return;
+          const ok = item.card.check(wuAnswers[m] || '');
+          if (ok) {
+            if (!wuFb[m]?.ok) { S.recallStreak++; S.recallDone[m] = true; saveStorage(); }
+            wuFb[m] = { ok: true, msg: `✓ Sharp! (${item.card.ans})` };
+            playChime('good');
+          } else {
+            wuFb[m] = { ok: false, msg: `✗ Pattern: ${item.card.ans} — type it once to lock it in.` };
+            playChime('bad');
+          }
+          renderDrills();
+        };
+      });
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
+
+    if (drMode === 'mock') {
+      const mm = String(Math.floor(mockState.secsLeft / 60)).padStart(2, '0'), ss = String(mockState.secsLeft % 60).padStart(2, '0');
+      const ms = mockState;
+      const sc = ms.scores;
+      const passedCnt = [sc.py, sc.sql, sc.pm, sc.ev].filter(x => x === true).length;
+      const verdict = passedCnt === 4 ? 'STRONG HIRE (4/4)' : passedCnt === 3 ? 'HIRE / SOLID (3/4)' : passedCnt === 2 ? 'BORDERLINE (2/4)' : 'NEEDS PRACTICE (<2/4)';
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:8px"><div><b>⏱ Timed 15-Minute Technical Screen (Zero Hints)</b><div class="small muted">Track A (Support/Solutions) + Track B (Backend/SDET) · ${LIVE.active && LIVE.enabled ? '⚡ Graded by Real Python & SQLite3' : 'Browser Sandbox Grader'}</div></div><div class="row"><span id="mockTimerDisp" class="mock-timer ${ms.secsLeft <= 120 ? 'warn' : ''}">${mm}:${ss}</span>${!ms.started ? '<button type="button" class="btn primary sm" id="mockStartBtn">Start 15:00 Screen</button>' : (!ms.finished ? `<button type="button" class="btn sm" id="mockPauseBtn">${ms.paused ? '▶ Resume' : '⏸ Pause'}</button>` : '')}<button type="button" class="btn sm ghost" id="mockResetBtn">Reset</button></div></div>`
+        + (!ms.started
+          ? `<div class="analogy-card">4 compact real-work stages in 15 minutes (pausable anytime):<br><b>1.</b> Fix JWT expiry bug in Python (<code>exp &lt;= now -&gt; 401</code>) · <b>2.</b> Write a B-Tree index for <code>orders(user_id)</code> · <b>3.</b> Write a 4-part Support/Incident Postmortem · <b>4.</b> Blind Model A vs B Code Eval.</div>`
+          : `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>1. Backend Python · Enforce JWT Expiry (401)</b>${sc.py !== null ? `<span class="badge ${sc.py ? 'good' : 'bad'}">${sc.py ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPy" class="handoff mono" style="min-height:82px"></textarea></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>2. SQL Performance · Index orders(user_id)</b>${sc.sql !== null ? `<span class="badge ${sc.sql ? 'good' : 'bad'}">${sc.sql ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><input id="mkSql" class="pm-url" style="font-size:12.5px;padding:6px 8px" value="${esc(ms.sqlCode)}"></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>3. Support/Solutions · Root-Cause Postmortem (POST /payments double-charge on retry)</b>${sc.pm !== null ? `<span class="badge ${sc.pm ? 'good' : 'bad'}">${sc.pm ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><textarea id="mkPm" class="handoff" style="min-height:68px" placeholder="60+ chars with causal reasoning: evidence (retry/key), root cause (missing cache check), fix (return cached), and test..."></textarea></div>`
+            + `<div class="chat-msg" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;margin-bottom:4px"><b>4. Blind Code Eval · Which SQL query works in Postgres?</b>${sc.ev !== null ? `<span class="badge ${sc.ev ? 'good' : 'bad'}">${sc.ev ? '✓ PASS' : '✗ FAIL'}</span>` : ''}</div><div class="eval-grid" style="margin:4px 0"><div class="eval-pane"><div class="eval-pane-hdr"><span>Model A</span></div><pre>SELECT plan, COUNT(*) FROM subs\nWHERE COUNT(*) &gt; 1 GROUP BY plan;</pre></div><div class="eval-pane"><div class="eval-pane-hdr"><span>Model B</span></div><pre>SELECT plan, COUNT(*) FROM subs\nGROUP BY plan HAVING COUNT(*) &gt; 1;</pre></div></div><div class="row" style="margin:5px 0"><button type="button" class="btn sm" data-mkev="A" aria-pressed="${ms.evPick === 'A'}">Model A</button><button type="button" class="btn sm" data-mkev="B" aria-pressed="${ms.evPick === 'B'}">Model B</button><input id="mkEvNote" class="pm-url" style="font-size:12px;padding:4px 8px" value="${esc(ms.evNote)}" placeholder="Why does your pick win? (mention WHERE vs HAVING + because...)"></div></div>`
+            + `<div class="row" style="justify-content:space-between"><button type="button" class="btn primary" id="mockSubmitBtn">Grade Complete Screen →</button>${ms.finished ? `<span class="badge ${passedCnt >= 3 ? 'good' : passedCnt === 2 ? 'warn' : 'bad'}" style="font-size:13px">${verdict} · Time left ${mm}:${ss}</span>` : ''}</div>`);
+
+      const sb = $('mockStartBtn'); if (sb) sb.onclick = () => { ms.started = true; ms.paused = false; ms.finished = false; startMockTimer(); renderDrills(); };
+      const pb = $('mockPauseBtn'); if (pb) pb.onclick = () => { ms.paused = !ms.paused; renderDrills(); };
+      const rb = $('mockResetBtn'); if (rb) rb.onclick = () => { stopMockTimer(); ms.started = false; ms.paused = false; ms.finished = false; ms.secsLeft = 900; ms.scores = { py: null, sql: null, pm: null, ev: null }; renderDrills(); };
+      const mkPy = $('mkPy'); if (mkPy) { mkPy.value = ms.pyCode; mkPy.oninput = () => { ms.pyCode = mkPy.value; }; }
+      const mkSql = $('mkSql'); if (mkSql) mkSql.oninput = () => { ms.sqlCode = mkSql.value; };
+      const mkPm = $('mkPm'); if (mkPm) { mkPm.value = ms.pmText; mkPm.oninput = () => { ms.pmText = mkPm.value; }; }
+      const mkEvN = $('mkEvNote'); if (mkEvN) mkEvN.oninput = () => { ms.evNote = mkEvN.value; };
+      $('drBody').querySelectorAll('[data-mkev]').forEach(b => { b.onclick = () => { ms.evPick = b.dataset.mkev; renderDrills(); }; });
+      const sub = $('mockSubmitBtn');
+      if (sub) sub.onclick = async () => {
+        // 1. Python JWT expiry check (Live Python primary when active!)
+        let pyOk = evalMultiFileFeature(ms.pyCode, 'def list_orders_page(r, c=0, l=2):\n    return [x for x in r if x["id"] > c][:l]', 'verify_jwt_claims({}, 1)\nassert 401\nlist_orders_page([], 0, 2)\nassert 1').authOk;
+        if (LIVE.active && LIVE.enabled) {
+          const lr = await runLivePython('multifile', { 'src/auth.py': ms.pyCode, 'src/orders_repo.py': 'def list_orders_page(rows, cursor=0, limit=2):\n    return [r for r in rows if r["id"] > cursor][:limit]\n' });
+          if (lr) pyOk = lr.ok;
+        }
+        // 2. SQL CREATE INDEX check
+        const sqlOk = evalIndexAndExplain(ms.sqlCode, false).ok && evalIndexAndExplain(ms.sqlCode, false).kind === 'index';
+        // 3. Postmortem causal check
+        const pmTxt = (ms.pmText || '').trim();
+        const pmHits = POSTMORTEMS[0].checks.filter(c => c.rx.test(pmTxt)).length;
+        const pmOk = pmTxt.length >= 60 && pmHits >= 3 && /\b(because|since|causes?|prevents?|instead|without|so\s+that)\b/i.test(pmTxt);
+        // 4. Blind Eval check
+        const evOk = ms.evPick === 'B' && /\b(having|aggregate|group\s*by)\b/i.test(ms.evNote) && /\b(where|because|cannot|invalid|before|after)\b/i.test(ms.evNote) && ms.evNote.trim().length >= 25;
+        ms.scores = { py: pyOk, sql: sqlOk, pm: pmOk, ev: evOk };
+        ms.finished = true; stopMockTimer();
+        playChime([pyOk, sqlOk, pmOk, evOk].filter(Boolean).length >= 3 ? 'good' : 'bad');
+        renderDrills();
+      };
+      $('drBody').querySelectorAll('[data-dm]').forEach(b => { b.onclick = () => { drMode = b.dataset.dm; renderDrills(); }; });
+      return;
+    }
 
     if (drMode === 'postmortem') {
       pmPos = ((pmPos % POSTMORTEMS.length) + POSTMORTEMS.length) % POSTMORTEMS.length;
@@ -711,9 +834,13 @@
     $('dbOncallBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'oncall'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('exportMdBtn').onclick = () => {
-      const md = `# OrderFlow Interview Readiness Report\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Uptime: ${S.uptime}% | Trust: ${S.trust}%\n- First-Try Defense Mastery: ${ftTotal}/${ftMax}\n- Endless On-Call Incidents Cleared: ${S.oncallSolved}\n- Mock Interview & Outlier/DA Eval: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Ordering ${psCnt}/${PARSONS_TASKS.length}, AI Model Eval ${evCnt}/${AI_EVALS.length}\n\n## Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + '\n\n## Ticket Takeaways & Handoffs\n' + MISSIONS.map((m, i) => `### ${m.code} ${m.title} (${S.closed[i] ? 'Closed' : 'Open'})\n- Takeaway: ${m.defense[0].explain}\n- Handoff: ${S.handoffs[i] || '(none)'}\n`).join('\n');
+      const starStories = MISSIONS.map((m, i) => {
+        if (!S.closed[i]) return '';
+        return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
+      }).filter(Boolean).join('\n');
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- First-Try Defense Mastery: ${ftTotal}/${ftMax} | Endless On-Call: ${S.oncallSolved}\n- Interview Drills: Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
-      const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-readiness-report.md'; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview Readiness Report (.md)');
+      const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');
     };
   }

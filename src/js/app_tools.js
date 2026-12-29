@@ -93,12 +93,24 @@
     if (reqKey === 'payments') {
       const py = S.pay;
       const sz = new Blob([py.lastResp || '']).size;
-      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Simulate rapid retry burst">Simulate Burst (429)</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} 429 inspected</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
+      const burstLbl = LIVE.active && LIVE.enabled ? '⚡ 10-Thread Live Burst' : 'Simulate Burst (429)';
+      main.innerHTML = `<div id="pmPayViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/payments" readonly><button type="button" class="btn orange" id="pmPaySend">Send Payment</button><button type="button" class="btn sm" id="pmPayBurst" title="Fire rapid retry burst">${burstLbl}</button></div><div class="row" data-tour="pm-tabs"><span class="small muted">Header <code>Idempotency-Key</code>:</span><input id="pmPayKey" class="pm-url" style="max-width:190px;font-size:12px;padding:4px 8px" value="${esc(py.key)}"><span class="small muted">Sends with key: <b>${py.count}</b></span><button type="button" class="btn sm" id="pmPayReset">New Key</button></div><div class="small muted"><span class="badge ${py.reproDup ? 'good' : ''}">${py.reproDup ? '✓' : '○'} Duplicate seen</span> <span class="badge ${py.rateHit ? 'good' : ''}">${py.rateHit ? '✓' : '○'} Burst/429 tested</span> <span class="badge ${py.replayOk ? 'good' : ''}">${py.replayOk ? '✓' : '○'} Idempotent replay verified</span></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${py.lastStatus.includes('✓') ? 'good' : py.lastStatus.includes('DUPLICATE') || py.lastStatus.includes('429') ? 'bad' : ''}">${esc(py.lastStatus)}</span><span>31 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:135px;border:1px solid #333;border-radius:6px">${esc(py.lastResp)}</pre>`;
       main.querySelector('#pmPayViz').append(buildVizStrip(14));
       main.querySelector('#pmPayKey').oninput = e => { py.key = e.target.value; py.count = 0; };
       main.querySelector('#pmPayReset').onclick = () => { py.key = 'pay-' + (9043 + Math.floor(Math.random() * 50)); py.count = 0; renderPostman(); };
-      main.querySelector('#pmPayBurst').onclick = () => {
+      main.querySelector('#pmPayBurst').onclick = async () => {
         py.rateHit = true;
+        if (LIVE.active && LIVE.enabled) {
+          const br = await runLiveBurst(S.drafts.payCode, py.key, V.pay.amount);
+          if (br && br.requests) {
+            py.lastStatus = br.ok ? '200 OK · 10-Thread Burst Safe (1 charge, 9 replays ✓)' : `RACE / DUPLICATE · ${br.chargesCreated}/10 charges created!`;
+            py.lastResp = JSON.stringify({ engine: 'Live PC · 10 real Python threads', ...br, rate_limit_note: 'Also honor HTTP 429 Retry-After: 5 with exponential backoff.' }, null, 2);
+            if (!br.ok) py.reproDup = true;
+            playChime(br.ok ? 'good' : 'bad'); saveStorage();
+            showToast(br.ok ? '✓ 10-thread real concurrency burst: 1 charge, 9 replays!' : `✗ 10-thread burst billed ${br.chargesCreated} times! Patch src/payments.py.`);
+            renderAll(); return;
+          }
+        }
         py.lastStatus = '429 Too Many Requests (Retry-After: 5)';
         py.lastResp = JSON.stringify({ error: 'rate_limit_exceeded', status: 429, retry_after_seconds: 5, guidance: 'Honor Retry-After: 5 header with exponential backoff instead of tight retries.' }, null, 2);
         const now = new Date().toTimeString().slice(0, 8);
@@ -254,7 +266,20 @@
       return `<span class="dd-bar ${cls}" style="height:${h}px" title="${sample.level} ${sample.status}"></span>`;
     }).join('');
 
-    host.innerHTML = `<div class="dd-shell"><div class="dd-nav" data-tour="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)..."><span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list" data-tour="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}" data-tour="dd-detail">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
+    const liveLogBtn = LIVE.active && LIVE.enabled ? '<button type="button" class="btn sm good" id="ddPullLiveBtn" title="Stream real local Python/SQLite/Docker/Burst logs from live_bridge.py">⚡ Pull Live Logs</button>' : '';
+    host.innerHTML = `<div class="dd-shell"><div class="dd-nav" data-tour="dd-nav"><div class="dd-brand">Datadog · Logs</div><div class="dd-facet-hdr">Status Facets</div><label class="dd-facet"><span><input type="radio" name="ddfl" value="ALL" ${S.api.ddFilter === 'ALL' ? 'checked' : ''}> All</span><span class="muted">${logs.length}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="ERROR" ${S.api.ddFilter === 'ERROR' ? 'checked' : ''}> Error</span><span style="color:#fda4af">${errCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="WARN" ${S.api.ddFilter === 'WARN' ? 'checked' : ''}> Warn</span><span style="color:#fde68a">${warnCnt}</span></label><label class="dd-facet"><span><input type="radio" name="ddfl" value="INFO" ${S.api.ddFilter === 'INFO' ? 'checked' : ''}> Info</span><span style="color:#86efac">${infoCnt}</span></label><div class="dd-facet-hdr">Service</div><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-api" ${svc === 'orderflow-api' ? 'checked' : ''}> orderflow-api</span></label><label class="dd-facet"><span><input type="radio" name="ddsvc" value="orderflow-stg" ${svc === 'orderflow-stg' ? 'checked' : ''}> orderflow-stg</span></label></div><div class="dd-main"><div class="row"><input id="ddSearchIn" class="pm-url" style="font-size:12px;padding:5px 8px" value="${esc(S.api.ddQuery)}" placeholder="Search logs (e.g. 422, email, 401, req-101)...">${liveLogBtn}<span class="badge" style="white-space:nowrap">Past 15 Minutes</span></div><div class="dd-hist" aria-label="Log volume histogram">${bars}</div><div class="dd-list" data-tour="dd-list">${list.map(({ r, i }) => `<div class="dd-row ${i === selIdx ? 'sel' : ''}"><button type="button" class="dd-row-btn" data-ddi="${i}"><span>${r.time}</span><span class="dd-lvl ${r.level}">${r.level}</span><span>${r.status}</span><span>${esc(r.msg)} <span class="muted">[${r.id}]</span></span></button>${i === selIdx ? `<div class="dd-detail ${r.level === 'INFO' ? 'info' : ''}" data-tour="dd-detail">${esc(r.detail)}</div>` : ''}</div>`).join('') || '<div class="small muted" style="padding:10px">No matching logs.</div>'}</div></div></div>`;
+
+    const plb = host.querySelector('#ddPullLiveBtn');
+    if (plb) plb.onclick = async () => {
+      const incoming = await fetchLiveLogs();
+      if (!incoming || !incoming.length) { showToast('No live PC logs yet — run SQL, Python, Docker, or a Burst first.'); return; }
+      const existing = new Set(S.api.logs.map(x => x.id + x.msg));
+      let added = 0;
+      incoming.forEach(item => { if (!existing.has(item.id + item.msg)) { S.api.logs.push(item); added++; } });
+      S.api.selectedLog = S.api.logs.length - 1;
+      showToast(added ? `⚡ Streamed ${added} real local server log(s) into Datadog!` : 'Datadog is up to date with Live PC logs.');
+      renderDatadog();
+    };
 
     host.querySelectorAll('input[name="ddsvc"]').forEach(r => { r.onchange = () => { S.api.ddService = r.value; renderDatadog(); }; });
     host.querySelectorAll('input[name="ddfl"]').forEach(r => { r.onchange = () => { S.api.ddFilter = r.value; renderDatadog(); }; });
@@ -301,16 +326,18 @@
     const runSql = () => {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
-      mirrorSqlToLive(activeSql, liveR => {
-        if (!liveR || !sq.lastResult) return;
-        const summary = liveR.ok
-          ? (liveR.kind === 'rows' ? `SQLite3 returned ${liveR.count} row(s)${liveR.rows && liveR.rows[0] && liveR.rows[0].detail ? ' · ' + liveR.rows[0].detail : ''}` : liveR.out)
-          : liveR.out;
-        if (summary && !String(sq.lastResult.text || '').includes('[LIVE PC · SQLite3]')) {
-          sq.lastResult.text = (sq.lastResult.text || '') + `\n[LIVE PC · SQLite3] ${liveR.ok ? '✓' : '✗'} ${summary}`;
-          renderSupabase();
-        }
-      });
+      if (LIVE.active && LIVE.enabled) {
+        runLiveSql(activeSql).then(liveR => {
+          if (!liveR || !sq.lastResult) return;
+          const summary = liveR.ok
+            ? (liveR.kind === 'rows' ? `${liveR.count} row(s)${liveR.plan ? ' · ' + liveR.plan : ''}` : liveR.out)
+            : liveR.out;
+          if (summary && !String(sq.lastResult.text || '').includes('SQLite3 Engine:')) {
+            sq.lastResult.text = (sq.lastResult.text || '') + `\n  ↳ Real SQLite3 Engine: ${liveR.ok ? '✓' : '✗'} ${summary}`;
+            renderSupabase();
+          }
+        });
+      }
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {

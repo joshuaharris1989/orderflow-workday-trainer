@@ -1,4 +1,4 @@
-"""Integration tests for scripts/live_bridge.py (real Git, Python, SQLite3 & security guardrails)."""
+"""Integration tests for scripts/live_bridge.py (real Git merge conflict, Python suites, 10-thread burst, SQLite3, disk progress & shell guardrails)."""
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -18,8 +18,9 @@ class TestLiveBridge(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sandbox = Path(tempfile.mkdtemp(prefix="orderflow_bridge_test_"))
+        cls.progress_file = cls.sandbox / ".orderflow-progress.json"
         live_bridge.init_sandbox(cls.sandbox, force=True)
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), live_bridge.make_handler(cls.sandbox))
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), live_bridge.make_handler(cls.sandbox, cls.progress_file))
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -44,11 +45,20 @@ class TestLiveBridge(unittest.TestCase):
         with urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def test_health_and_real_sqlite_and_index_plan(self):
+    def test_health_disk_progress_and_real_sqlite_index_plan(self):
         h = self._get("/api/health")
         self.assertTrue(h["ok"])
         self.assertEqual(h["mode"], "live")
         self.assertTrue(h["git"])
+
+        # Disk progress sync
+        p0 = self._get("/api/progress")
+        self.assertFalse(p0["exists"])
+        saved = self._post("/api/progress", {"version": 4, "mission": 5, "recallStreak": 3})
+        self.assertTrue(saved["ok"])
+        p1 = self._get("/api/progress")
+        self.assertTrue(p1["exists"])
+        self.assertEqual(p1["data"]["recallStreak"], 3)
 
         # Real SQLite3 EXPLAIN QUERY PLAN before & after CREATE INDEX
         before = self._post("/api/sql", {"sql": "EXPLAIN ANALYZE SELECT order_id FROM orders WHERE user_id = 42;"})
@@ -62,49 +72,65 @@ class TestLiveBridge(unittest.TestCase):
         self.assertTrue(after["ok"])
         self.assertIn("USING INDEX idx_orders_user_id", json.dumps(after["rows"]))
 
-    def test_real_git_workflow_and_security_guardrails(self):
-        # Reject non-git and disallowed subcommands
-        bad = self._post("/api/git", {"cmd": "rm -rf /"})
-        self.assertFalse(bad["ok"])
-        bad_sub = self._post("/api/git", {"cmd": "git config --global user.name Evil"})
-        self.assertFalse(bad_sub["ok"])
+        # Live logs recorded
+        logs = self._get("/api/logs")
+        self.assertTrue(logs["ok"])
+        self.assertGreaterEqual(len(logs["logs"]), 2)
 
-        # Real git clone -> switch -c -> add -> commit -> push against bare origin.git
-        c1 = self._post("/api/git", {"cmd": "git clone https://git.local/team/orderflow.git"})
-        self.assertTrue(c1["ok"], c1)
-        c2 = self._post("/api/git", {"cmd": "git switch -c fix/orders"})
-        self.assertTrue(c2["ok"], c2)
-        c3 = self._post(
-            "/api/git",
-            {
-                "cmd": "git add Dockerfile",
-                "files": {"Dockerfile": "FROM python:3.12-slim\nWORKDIR /app\nCOPY . .\nCMD [\"python\", \"src/routes.py\"]\n"},
-            },
-        )
-        self.assertTrue(c3["ok"], c3)
-        c4 = self._post("/api/git", {"cmd": 'git commit -m "Add API Dockerfile"'})
-        self.assertTrue(c4["ok"], c4)
-        c5 = self._post("/api/git", {"cmd": "git push -u origin fix/orders"})
-        self.assertTrue(c5["ok"], c5)
+    def test_real_git_workflow_two_branch_conflict_and_shell_guardrails(self):
+        # Security guardrails
+        self.assertFalse(self._post("/api/git", {"cmd": "rm -rf /"})["ok"])
+        self.assertFalse(self._post("/api/git", {"cmd": "git config --global user.name Evil"})["ok"])
+        self.assertFalse(self._post("/api/shell", {"cmd": "ls && whoami"})["ok"])
+        self.assertFalse(self._post("/api/shell", {"cmd": "cat ../../secret.txt"})["ok"])
 
-    def test_real_python_execution_fail_and_pass(self):
-        # Buggy mutable default fails real Python unittest
-        fail_r = self._post(
+        # Real git clone -> real 2-branch merge conflict -> resolve -> commit -> push
+        self.assertTrue(self._post("/api/git", {"cmd": "git clone https://git.local/team/orderflow.git"})["ok"])
+        self.assertTrue(self._post("/api/git", {"cmd": "git fetch origin"})["ok"])
+        mr = self._post("/api/git", {"cmd": "git merge origin/feature/cart-ai"})
+        self.assertFalse(mr["ok"], "Diverging branches should trigger real Git merge conflict")
+        self.assertIn("<<<<<<<", mr["conflictFile"])
+
+        # Resolve conflict cleanly in sandbox and finish commit
+        resolved = "def add_item(item, items=None):\n    return [*(items or []), item]\n"
+        self.assertTrue(self._post("/api/git", {"cmd": "git add src/cart.py", "files": {"src/cart.py": resolved}})["ok"])
+        self.assertTrue(self._post("/api/git", {"cmd": 'git commit -m "Resolve cart merge conflict"'})["ok"])
+
+        # Safe sandbox shell ls & grep pipe
+        sh = self._post("/api/shell", {"cmd": "ls -l | grep cart.py"})
+        self.assertTrue(sh["ok"], sh)
+        self.assertIn("src/cart.py", sh["out"])
+
+    def test_real_python_primary_graders_and_10_thread_burst(self):
+        # Idiomatic Python unpacking (only real Python understands!) passes cart suite
+        ok_cart = self._post(
             "/api/python",
-            {"suite": "cart", "files": {"src/cart.py": "def add_item(item, items=[]):\n    items.append(item)\n    return items\n"}},
+            {"suite": "cart", "files": {"src/cart.py": "def add_item(item, items=None):\n    return [*(items or []), item]\n"}},
         )
-        self.assertFalse(fail_r["ok"])
-        self.assertIn("AssertionError", fail_r["out"])
+        self.assertTrue(ok_cart["ok"], ok_cart)
 
-        # Fixed cart.py passes real Python unittest
-        pass_r = self._post(
+        # Real SQLi test against SQLite3
+        bad_sqli = self._post(
             "/api/python",
-            {
-                "suite": "cart",
-                "files": {"src/cart.py": "def add_item(item, items=None):\n    if items is None:\n        items = []\n    items.append(item)\n    return items\n"},
-            },
+            {"suite": "sqli", "files": {"src/user_search.py": 'def search_user_by_email(c, email):\n    return c.execute(f"SELECT id, email FROM users WHERE email = \'{email}\'")\n'}},
         )
-        self.assertTrue(pass_r["ok"], pass_r)
+        self.assertFalse(bad_sqli["ok"])
+        ok_sqli = self._post(
+            "/api/python",
+            {"suite": "sqli", "files": {"src/user_search.py": 'def search_user_by_email(c, email):\n    return c.execute("SELECT id, email FROM users WHERE email = %s", (email,))\n'}},
+        )
+        self.assertTrue(ok_sqli["ok"], ok_sqli)
+
+        # Real 10-thread concurrent burst: unfixed double-charges vs fixed 1 charge + 9 replays
+        bad_pay = 'PROCESSED_KEYS = {}\ndef charge_order(h, b):\n    k = h.get("Idempotency-Key", "").strip()\n    if not k: return 400, {}\n    return 200, {"ok": True, "charge_id": "chg-" + k}\n'
+        good_pay = 'PROCESSED_KEYS = {}\ndef charge_order(h, b):\n    k = h.get("Idempotency-Key", "").strip()\n    if not k: return 400, {}\n    if k in PROCESSED_KEYS: return 200, PROCESSED_KEYS[k]\n    r = {"ok": True, "charge_id": "chg-" + k}\n    PROCESSED_KEYS[k] = r\n    return 200, r\n'
+        b_bad = self._post("/api/burst", {"payCode": bad_pay, "key": "pay-9042", "amount": 14900})
+        self.assertFalse(b_bad["ok"])
+        self.assertEqual(b_bad["chargesCreated"], 10)
+        b_good = self._post("/api/burst", {"payCode": good_pay, "key": "pay-9042", "amount": 14900})
+        self.assertTrue(b_good["ok"], b_good)
+        self.assertEqual(b_good["chargesCreated"], 1)
+        self.assertEqual(b_good["replays"], 9)
 
 
 if __name__ == "__main__":

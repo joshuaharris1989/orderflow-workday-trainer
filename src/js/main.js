@@ -5,7 +5,19 @@
     S.mission = Math.max(0, Math.min(MISSIONS.length - 1, idx));
     S.boardSel = S.mission;
     S.incident = '';
-    if (S.mission === 1) S.vscFile = 'Dockerfile';
+    if (S.blindMode && S.mission >= 3 && S.mission <= 15) {
+      // True Blind Exam Mode: don't hand the learner the exact buggy file! Make them find it via logs or Search (⌕).
+      S.vscFile = 'README.md';
+      if (S.mission === 4) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
+      else if (S.mission === 6) S.browser.tab = 'pr';
+      else if (S.mission === 7) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
+      else if (S.mission === 8) S.api.activeReq = 'security';
+      else if (S.mission === 10) S.browser.tab = 'web';
+      else if (S.mission === 12) S.browser.tab = 'ci';
+      else if (S.mission === 13) S.api.activeReq = 'sqli';
+      else if (S.mission === 14) S.api.activeReq = 'payments';
+      else if (S.mission === 15) { S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
+    } else if (S.mission === 1) S.vscFile = 'Dockerfile';
     else if (S.mission === 2) S.api.activeReq = 'fresh';
     else if (S.mission === 3) S.vscFile = 'docker-compose.yml';
     else if (S.mission === 4) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
@@ -19,7 +31,7 @@
     else if (S.mission === 14) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
     else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
     else if (S.mission === 16) { S.vscFile = 'src/order_report.py'; }
-    else if (S.mission === 17) { S.vscFile = 'src/auth.py'; }
+    else if (S.mission === 17) { S.vscFile = S.blindMode ? 'README.md' : 'src/auth.py'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);
@@ -106,13 +118,12 @@
   $('desktop').addEventListener('pointerdown', () => {
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
+    if ($('livePopover')) $('livePopover').hidden = true;
   });
   $('liveBadgeBtn').onclick = () => {
-    LIVE.enabled = !LIVE.enabled;
-    updateLiveBadge();
-    const c = LIVE.caps || {};
-    const caps = ['Python ' + (c.python || ''), 'SQLite ' + (c.sqlite || ''), c.git ? 'Git' : '', c.docker ? 'Docker ' + (c.dockerVersion || '') : ''].filter(Boolean).join(' · ');
-    showToast(LIVE.enabled ? `⚡ Live PC Engine active (${caps})` : 'Live PC Engine paused — running in browser simulator mode.');
+    const pop = $('livePopover');
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) { $('prefsPopover').hidden = true; $('startMenu').hidden = true; renderLivePopover(); }
   };
   $('modeToggleBtn').onclick = () => {
     S.blindMode = !S.blindMode;
@@ -169,6 +180,7 @@
     if (activeTour) { endAppTour(true); return; }
     if ($('cmdPaletteBg').classList.contains('open')) { closeCmdPalette(); return; }
     if (!$('prefsPopover').hidden) { $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false'); return; }
+    if ($('livePopover') && !$('livePopover').hidden) { $('livePopover').hidden = true; return; }
     if (!$('stackCard').hidden) { $('stackCard').hidden = true; renderMissionBar(); return; }
     for (const id of ['conceptModal', 'runbookModal', 'drillsModal', 'debriefModal', 'resetModal']) {
       if ($(id).classList.contains('open')) { $(id).classList.remove('open'); updateCoachmark(); return; }
