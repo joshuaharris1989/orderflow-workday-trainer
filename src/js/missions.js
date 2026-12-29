@@ -1027,7 +1027,7 @@
         ],
         cta: 'Fix #124 in VS Code (SQL Migration) →'
       },
-      unlockMsg: 'All 24/24 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Sheet and test yourself in Cold DSA + 15m Mock Screen.',
+      unlockMsg: 'Zero-downtime SQL migration verified! Final ticket: #125 (TypeScript Interfaces, Strict Nulls & Discriminated Unions).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'Open migrations/004_add_phone.sql in VS Code and click ▶ Test Migration on Populated DB to see the real SQLite OperationalError.' },
         { text: 'Change `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` to include `DEFAULT \'\'` (e.g. `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT \'\';`) — or remove `NOT NULL`.' },
@@ -1037,10 +1037,52 @@
         { q: 'Why did `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;` pass on an empty dev DB but crash in staging/production?', options: ['An empty table has 0 rows to violate NOT NULL, whereas production has existing rows that have no value unless a DEFAULT is provided.', 'Staging databases reject all TEXT columns.', 'SQLite and Postgres ignore NOT NULL in production.'], answer: 0, wrong: ['', 'TEXT columns are standard; the crash is specifically NOT NULL without a DEFAULT on populated rows.', 'Production databases strictly enforce NOT NULL constraints.'], explain: 'Always test migrations against a populated database snapshot, not an empty dev table.' },
         { q: 'Why do production teams use the Expand & Contract pattern (add nullable/default first, deploy code, then tighten) instead of destructive edits?', options: ['During rolling deploys old and new app containers run simultaneously — additive changes keep both versions working with zero downtime.', 'It deletes old customer rows to save RAM.', 'SQL does not support transactions.'], answer: 0, wrong: ['', 'Expand & Contract preserves 100% of customer data safely.', 'Rolling deploys need schema compatibility across both old and new code versions.'], explain: 'Backward-compatible additive migrations prevent outages during rolling deployments.' }
       ]
+    },
+    {
+      id: 24, code: '#125', short: 'TypeScript', title: 'TypeScript Interfaces, Optional Narrowing & Unions',
+      requester: { name: 'Ravi', role: 'Staff Full-Stack Eng', avatar: 'R', color: '#f59e0b' },
+      desc: 'Billing totals crashed in production with `TypeError: Cannot read properties of undefined (reading percent)` AND counted refunded orders as revenue because `netPaidCents(order: any)` bypassed TypeScript! Open ts/order_total.ts in VS Code: replace `any` with `OrderInput`, narrow `status === "paid"`, safely handle optional `discount?`, and run native Node TypeScript tests.',
+      pair: ['chat', 'vscode'],
+      concept: {
+        title: 'TypeScript Strict Types, Optional Chaining (`?.`) & Discriminated Unions',
+        analogy: 'Typing a parameter as `any` is like unplugging the smoke detector so it stops beeping — the bug still burns down prod. Typing `order: OrderInput` forces you to handle optional fields (`discount?.percent ?? 0`) and union states (`"paid" | "refunded" | "pending"`) before code ever ships.',
+        lead: 'Click each TypeScript safety rule to see how it stops production crashes:',
+        tokens: [
+          ['order: OrderInput', 'Replaces `any` with the strict `interface OrderInput` contract so typos and missing checks are caught.'],
+          ['order.discount?.percent ?? 0', 'Optional chaining (`?.`) + nullish coalescing (`?? 0`) prevents `TypeError` when `discount?` is undefined.'],
+          ['if (order.status !== "paid") return 0;', 'Narrows the `"paid" | "refunded" | "pending"` union so only paid orders count toward net revenue.']
+        ],
+        example: `// Parallel example (Invoice payout — NOT OrderInput!)\nexport interface Fee { rate: number; }\nexport interface Invoice {\n  amountCents: number;\n  state: "settled" | "void";\n  fee?: Fee;\n}\n\nexport function netPayout(inv: Invoice): number {\n  if (inv.state !== "settled") return 0;\n  const feeRate = inv.fee?.rate ?? 0;\n  return Math.round(inv.amountCents * (1 - feeRate / 100));\n}`,
+        warmup: {
+          q: 'Why does `const pct = order.discount?.percent ?? 0;` beat `order.discount.percent || 0` in strict TypeScript?',
+          options: [
+            '`?.` safely short-circuits to `undefined` when `discount` is missing (avoiding TypeError), and `?? 0` only falls back on null/undefined (preserving 0).',
+            'TypeScript forbids the `||` operator completely.'
+          ],
+          answer: 0,
+          explain: 'Always pair optional chaining (`?.`) with nullish coalescing (`??`) for optional interface properties.'
+        },
+        glossary: [
+          ['interface / type', 'Compile-time shape contract describing required fields, optional fields (`?`), and allowed literal values.'],
+          ['Optional Chaining (`?.`) & `??`', 'Safely reads nested optional fields and supplies a fallback only when null or undefined.'],
+          ['Discriminated Union', 'A union of exact literal states (`"paid" | "refunded" | "pending"`) narrowed with `if`/`switch` checks.']
+        ],
+        cta: 'Fix #125 in VS Code (TypeScript) →'
+      },
+      unlockMsg: 'All 25/25 OrderFlow tickets across all 5 Chapters are complete! Open Shift Debrief to export your STAR Interview Sheet and test yourself in Cold DSA + 15m Mock Screen.',
+      hints: [
+        { ping: '[data-open="vscode"]', text: 'Open ts/order_total.ts in VS Code. First replace `order: any` with `order: OrderInput`.' },
+        { text: 'Add `if (order.status !== "paid") return 0;` at the top of `netPaidCents` so refunded/pending orders return 0.' },
+        { text: 'Change `const pct = order.discount.percent;` to `const pct = order.discount?.percent ?? 0;` and click ▶ Run TypeScript Tests.' }
+      ],
+      defense: [
+        { q: 'Why do engineering teams ban `: any` in TypeScript code reviews (and enforce `strict: true` in `tsconfig.json`)?', options: ['`any` disables TypeScript type checking for that value, letting undefined property access and invalid union states slip straight into production crashes.', '`any` makes JavaScript run 10× slower at runtime.', '`any` is only valid in Python.'], answer: 0, wrong: ['', 'Types are erased at runtime; the danger of `any` is losing compile-time bug detection.', '`any` is a TypeScript escape hatch that should be avoided in favor of explicit interfaces or `unknown`.'], explain: 'Use strict interfaces or `unknown` (which forces narrowing) instead of `any`.' },
+        { q: 'What is the difference between `??` (nullish coalescing) and `||` (logical OR) when providing defaults in TypeScript/JavaScript?', options: ['`??` only falls back when the left side is `null` or `undefined` (keeping valid `0` or `""`), whereas `||` overwrites falsy values like `0` or `false`.', 'They are 100% identical in every case.', '`??` only works inside SQL queries.'], answer: 0, wrong: ['', 'For `0 || 10`, `||` returns `10`, while `0 ?? 10` preserves `0`.', '`??` is standard ES2020 JavaScript and TypeScript syntax.'], explain: 'Prefer `??` for numeric/boolean defaults so `0` and `false` aren\'t accidentally overwritten.' }
+      ]
     }
   ];
 
-  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam', 'react_hooks', 'express_mw', 'db_migration'];
+  const MISSION_SLUGS = ['setup', 'build', 'author', 'docker', 'api', 'sql', 'pr', 'oncall', 'authz', 'incident', 'devtools', 'secrets', 'ci', 'sqli', 'idempotency', 'perf', 'dbindex', 'multifile', 'node_async', 'redis_cache', 'cloud_iam', 'react_hooks', 'express_mw', 'db_migration', 'ts_types'];
   MISSIONS.forEach((m, i) => { m.slug = MISSION_SLUGS[i] || ('m' + i); });
 
   // ADHD Spaced-Repetition Cold-Recall Cards (linked by mission index)
@@ -1060,7 +1102,8 @@
     { m: 20, tag: 'Cloud IAM', q: 'Cold Recall (#121): In AWS IAM, if one statement says Allow and another says Deny on the same resource, which wins?', check: s => /\bdeny\b/i.test(s.trim()), ans: 'Explicit Deny always wins' },
     { m: 21, tag: 'React Hooks', q: 'Cold Recall (#122): What 2nd argument do you pass to useEffect(() => { ... }, ___) so an API fetch runs ONLY once on mount?', check: s => /^\[\s*\]$/.test(s.trim()), ans: '[]' },
     { m: 22, tag: 'Express MW', q: 'Cold Recall (#123): What JavaScript keyword before `res.status(401).json(...)` stops middleware from falling through to `next()`?', check: s => /^return\b/i.test(s.trim()), ans: 'return' },
-    { m: 23, tag: 'DB Migration', q: 'Cold Recall (#124): What SQL keyword lets `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL ___ \'\'` succeed on populated rows?', check: s => /^default\b/i.test(s.trim()), ans: "DEFAULT ''" }
+    { m: 23, tag: 'DB Migration', q: 'Cold Recall (#124): What SQL keyword lets `ALTER TABLE users ADD COLUMN phone TEXT NOT NULL ___ \'\'` succeed on populated rows?', check: s => /^default\b/i.test(s.trim()), ans: "DEFAULT ''" },
+    { m: 24, tag: 'TypeScript', q: 'Cold Recall (#125): Write the safe TypeScript expression to read optional `order.discount?.percent` defaulting to `0` ONLY when null/undefined:', check: s => /^order\.discount\?\.percent\s*\?\?\s*0$/.test(s.trim()), ans: 'order.discount?.percent ?? 0' }
   ];
 
   const CLARIFY = {

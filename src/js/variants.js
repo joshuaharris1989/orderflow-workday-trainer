@@ -120,7 +120,8 @@
     'infra/s3_policy.json': `{\n  "Version": "2012-10-17",\n  "Statement": [\n    {\n      "Sid": "AllowInvoicesRead",\n      "Effect": "Allow",\n      "Action": "s3:ListBucket",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    },\n    {\n      "Sid": "LegacyTempDeny",\n      "Effect": "Deny",\n      "Action": "s3:GetObject",\n      "Resource": "arn:aws:s3:::orderflow-invoices/receipts/*"\n    }\n  ]\n}\n`,
     'web/CartPanel.js': `export function createCartPanel(React, fetchOrders) {\n  const { useState, useEffect } = React;\n  return function CartPanel() {\n    const [items, setItems] = useState([]);\n    useEffect(() => {\n      fetchOrders().then(data => setItems(data));\n    });\n    function addItem(newItem) {\n      items.push(newItem);\n      setItems(items);\n    }\n    return { items, addItem };\n  };\n}\n`,
     'node/api_router.js': `export function requireAuth(req, res, next) {\n  if (!req.headers.authorization) {\n    res.status(401).json({ error: "unauthorized" });\n  }\n  req.user = { id: 42 };\n  next();\n}\n\nexport function buildOrdersApp(app, jsonParser) {\n  app.post("/api/orders", (req, res) => {\n    res.status(201).json({ ok: true, item: req.body.item, user: req.user.id });\n  });\n  app.use(jsonParser);\n  app.use(requireAuth);\n  return app;\n}\n`,
-    'migrations/004_add_phone.sql': `-- Migration 004: Add phone column to populated users table (4 existing rows)\nALTER TABLE users ADD COLUMN phone TEXT NOT NULL;\n`
+    'migrations/004_add_phone.sql': `-- Migration 004: Add phone column to populated users table (4 existing rows)\nALTER TABLE users ADD COLUMN phone TEXT NOT NULL;\n`,
+    'ts/order_total.ts': `export interface Discount {\n  percent: number;\n}\n\nexport interface OrderInput {\n  id: string;\n  subtotalCents: number;\n  status: "paid" | "refunded" | "pending";\n  discount?: Discount;\n}\n\nexport function netPaidCents(order: any): number {\n  const pct = order.discount.percent;\n  return Math.round(order.subtotalCents * (1 - pct / 100));\n}\n`
   };
 
   const DEFAULT_DRAFTS = {
@@ -160,6 +161,7 @@
     cloudIam: REPO_FILES['infra/s3_policy.json'],
     reactCode: REPO_FILES['web/CartPanel.js'],
     expressCode: REPO_FILES['node/api_router.js'],
-    migrationSql: REPO_FILES['migrations/004_add_phone.sql']
+    migrationSql: REPO_FILES['migrations/004_add_phone.sql'],
+    tsCode: REPO_FILES['ts/order_total.ts']
   };
 

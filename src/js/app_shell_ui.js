@@ -242,10 +242,14 @@
         const ok = vizState.p22 === 'order';
         flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="bug">Route -> Auth (No return) ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="order">jsonParser -> return 401 Auth -> Route ✓</button>`;
         cap = ok ? 'Registering jsonParser and requireAuth (with `return` on 401) BEFORE routes parses req.body and blocks unauthorized callers cleanly.' : 'Mounting middleware after routes leaves routes unprotected and req.body undefined; omitting return causes ERR_HTTP_HEADERS_SENT.';
-      } else {
+      } else if (mIdx === 23) {
         const ok = vizState.p23 === 'safe';
         flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="crash">NOT NULL (No Default) -> Crash ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="safe">ADD COLUMN ... DEFAULT '' -> 4/4 Rows Safe ✓</button>`;
         cap = ok ? 'Adding DEFAULT \'\' (or nullable-first) lets existing populated rows migrate cleanly with zero downtime.' : 'Adding NOT NULL with no DEFAULT fails immediately on any populated production table.';
+      } else {
+        const ok = vizState.p24 === 'strict';
+        flow = `<button type="button" class="viz-node ${!ok ? 'bad' : ''}" data-vp="any">order: any + discount.percent ❌</button><button type="button" class="viz-node ${ok ? 'ok' : ''}" data-vp="strict">order: OrderInput + ?. ?? 0 + status === "paid" ✓</button>`;
+        cap = ok ? 'Strict OrderInput typing + optional chaining (`?.`) + union narrowing stops null crashes and refunded revenue leaks before deploy.' : '`any` hides missing-property bugs until production throws TypeError on undefined `discount`.';
       }
       box.innerHTML = `${hdr}<div class="viz-flow">${flow}</div><div class="viz-cap">${cap}</div>`;
       box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
@@ -269,7 +273,7 @@
       { title: 'Chapter 2 · Core Debugging (Docker, API, SQL, AI PR)', range: [3, 7] },
       { title: 'Chapter 3 · On-Call, Security, Browser & CI/CD', range: [7, 13] },
       { title: 'Chapter 4 · Backend Hiring Bar (SQLi, Idempotency, CTE, Index, Multi-File)', range: [13, 18] },
-      { title: 'Chapter 5 · Modern Full-Stack & Cloud (Node, Redis, IAM, React, Express, Migrations)', range: [18, 24] }
+      { title: 'Chapter 5 · Modern Full-Stack & Cloud (Node, Redis, IAM, React, Express, Migrations, TypeScript)', range: [18, 25] }
     ];
     sm.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>OrderFlow Curriculum (${S.closed.filter(Boolean).length}/${MISSIONS.length} closed)</b><span class="small muted">5 Chapters</span></div>`
       + chapters.map(ch => `<div class="small muted" style="font-weight:700;letter-spacing:.03em;margin:6px 0 4px">${ch.title}</div><div class="start-grid" style="margin:0 0 8px">${MISSIONS.slice(ch.range[0], ch.range[1]).map(m => `<button type="button" class="start-ticket ${m.id === S.mission ? 'active' : ''} ${S.closed[m.id] ? 'closed' : ''}" data-sm="${m.id}"><span>${m.code} · ${esc(m.short)}</span><span>${S.closed[m.id] ? '✓' : ''}</span></button>`).join('')}</div>`).join('')

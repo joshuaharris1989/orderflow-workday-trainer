@@ -47,6 +47,7 @@
       reactTask: { passed: false, log: ['PS C:\\work\\orderflow\\web> # Fix web/CartPanel.js (useEffect [] + immutable state), then click ▶ Run React Tests'] },
       mwTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/api_router.js (return on 401 + app.use before routes), then click ▶ Run Middleware Tests'] },
       migTask: { passed: false, log: ['PS C:\\work\\orderflow\\migrations> # Fix migrations/004_add_phone.sql, then click ▶ Test Migration on Populated DB'] },
+      tsTask: { passed: false, log: ['PS C:\\work\\orderflow\\ts> # Fix ts/order_total.ts (replace any -> OrderInput, narrow status & discount?), then click ▶ Run TypeScript Tests'] },
       redis: { dbPlan: 'free', cacheVal: null, cacheTtl: null, reproStale: false, lastStatus: 'Not tested yet', lastResp: `1) Click GET Plan to warm Redis cache, 2) Click Upgrade to Pro, 3) Click GET Plan again to reproduce the stale "free" (X-Cache: HIT) bug.` },
       iam: { reproDenied: false, lastStatus: 'Not tested yet', lastResp: 'Click Send to test GET /invoices/inv-402.pdf against infra/s3_policy.json.' },
       docker: { status: 'Exited (1)', port: `${V.docker.port}:${V.docker.port}`, health: 'unhealthy', tab: 'logs', logs: `Previous start: FATAL required ${V.docker.env} is missing; exit 1\nCurrent start: failed to bind host port ${V.docker.port}: address already in use\nHint: orderflow-api listens on container port ${V.docker.port}.` },

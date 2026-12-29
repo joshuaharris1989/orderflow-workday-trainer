@@ -26,6 +26,7 @@ import {
   evalReactFix,
   evalExpressMiddleware,
   evalDbMigration,
+  evalTypeScript,
   rubricOf
 } from '../src/js/evaluators.js';
 
@@ -315,4 +316,8 @@ test('Chapter 5 evaluators (#119 Node async, #120 Redis cache, #121 Cloud IAM) e
   assert.equal(evalDbMigration('ALTER TABLE users ADD COLUMN phone TEXT NOT NULL;').ok, false);
   assert.equal(evalDbMigration('DROP TABLE users; ALTER TABLE users ADD COLUMN phone TEXT;').ok, false);
   assert.equal(evalDbMigration("ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';").ok, true);
+
+  // #125 TypeScript strict typing, optional narrowing & discriminated union
+  assert.equal(evalTypeScript('export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: any): number { return order.subtotalCents; }').ok, false);
+  assert.equal(evalTypeScript('export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: OrderInput): number { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); }').ok, true);
 });

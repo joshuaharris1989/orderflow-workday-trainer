@@ -859,6 +859,33 @@ def handle_node(sandbox: Path, payload: dict) -> dict:
                 ),
             }
             test_file = "router.test.mjs"
+        elif suite == "typescript":
+            no_cmt = re.sub(r"/\*[\s\S]*?\*/", "", code)
+            no_cmt = re.sub(r"(?<!:)//.*", "", no_cmt)
+            if re.search(r":\s*any\b|\bas\s+any\b", no_cmt) or not re.search(r"function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*\s*:\s*OrderInput\b", no_cmt):
+                return {"ok": False, "rc": 1, "suite": "typescript", "out": "✗ Strict TypeScript check failed: replace `order: any` with `order: OrderInput` (no `any` allowed!)."}
+            files = {
+                "package.json": '{"type":"module"}\n',
+                "order_total.ts": code,
+                "order_total.test.ts": textwrap.dedent(
+                    """\
+                    import assert from 'node:assert/strict';
+                    import test from 'node:test';
+                    import { netPaidCents } from './order_total.ts';
+
+                    test('handles paid order with optional discount present and omitted', () => {
+                      assert.equal(netPaidCents({ id: 'O-1', subtotalCents: 10000, status: 'paid', discount: { percent: 15 } }), 8500);
+                      assert.equal(netPaidCents({ id: 'O-2', subtotalCents: 10000, status: 'paid' }), 10000);
+                    });
+
+                    test('narrows discriminated union status so refunded/pending return 0', () => {
+                      assert.equal(netPaidCents({ id: 'O-3', subtotalCents: 10000, status: 'refunded', discount: { percent: 10 } }), 0);
+                      assert.equal(netPaidCents({ id: 'O-4', subtotalCents: 5000, status: 'pending' }), 0);
+                    });
+                    """
+                ),
+            }
+            test_file = "order_total.test.ts"
         else:
             files = {
                 "package.json": '{"type":"module"}\n',

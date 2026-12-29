@@ -231,6 +231,12 @@ class TestLiveBridge(unittest.TestCase):
         mg_good = self._post("/api/migration", {"sql": "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';"})
         self.assertTrue(mg_good["ok"], mg_good)
 
+        # 7. Real Node 24 native TypeScript execution (#125)
+        ts_bad = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: any): number { return 0; }\n'})
+        self.assertFalse(ts_bad["ok"])
+        ts_good = self._post("/api/node", {"suite": "typescript", "code": 'export interface Discount{percent:number;} export interface OrderInput{id:string;subtotalCents:number;status:"paid"|"refunded"|"pending";discount?:Discount;} export function netPaidCents(order: OrderInput): number { if (order.status !== "paid") return 0; const pct = order.discount?.percent ?? 0; return Math.round(order.subtotalCents * (1 - pct / 100)); }\n'})
+        self.assertTrue(ts_good["ok"], ts_good)
+
 
 if __name__ == "__main__":
     unittest.main()

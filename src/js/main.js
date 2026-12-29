@@ -38,6 +38,7 @@
     else if (S.mission === 21) { S.vscFile = S.blindMode ? 'README.md' : 'web/CartPanel.js'; }
     else if (S.mission === 22) { S.vscFile = S.blindMode ? 'README.md' : 'node/api_router.js'; }
     else if (S.mission === 23) { S.vscFile = S.blindMode ? 'README.md' : 'migrations/004_add_phone.sql'; }
+    else if (S.mission === 24) { S.vscFile = S.blindMode ? 'README.md' : 'ts/order_total.ts'; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

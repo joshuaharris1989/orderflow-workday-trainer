@@ -1740,6 +1740,43 @@ import { getShiftVariant } from './variants.js';
     return { ok: !destructive && hasAlter && !unsafeNotNull, destructive, hasAlter, hasDefault, unsafeNotNull, reasons };
   }
 
+  // Behavioral + Strict TypeScript Evaluator (#125: no `any`, optional narrowing, discriminated union)
+  export function evalTypeScript(code) {
+    const clean = (code || '').replace(/\r/g, '');
+    const noComments = clean.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+    const usesAny = /:\s*any\b|\bas\s+any\b/.test(noComments);
+    const typedParam = /function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*\s*:\s*OrderInput\b/.test(noComments);
+    const results = [
+      { name: 'test_strict_no_any', pass: !usesAny && typedParam, detail: !usesAny && typedParam ? 'Strict TypeScript signature `order: OrderInput` (zero `any` ✓)' : 'FAIL: Replace `order: any` with `order: OrderInput` and avoid `any`.' }
+    ];
+    // Strip TypeScript interface blocks & simple type annotations to execute behavioral tests in JS
+    const jsBody = noComments
+      .replace(/\bexport\s+interface\s+\w+\s*\{[^}]*\}/g, '')
+      .replace(/\binterface\s+\w+\s*\{[^}]*\}/g, '')
+      .replace(/\bexport\s+type\s+\w+\s*=[^;]+;/g, '')
+      .replace(/\bexport\s+/g, '')
+      .replace(/(function\s+netPaidCents\s*\(\s*[a-zA-Z_$][\w$]*)\s*:\s*[A-Za-z0-9_|"' \[\]?<>]+(\))\s*(?::\s*[A-Za-z0-9_|"' \[\]?<>]+)?/g, '$1$2')
+      .replace(/(\b(?:const|let|var)\s+[a-zA-Z_$][\w$]*)\s*:\s*(?:number|string|boolean|Discount|OrderInput)\b/g, '$1');
+    try {
+      const fn = new Function(`${jsBody}\nreturn netPaidCents;`)();
+      const paidDisc = fn({ id: 'O-1', subtotalCents: 10000, status: 'paid', discount: { percent: 15 } });
+      const paidNoDisc = fn({ id: 'O-2', subtotalCents: 10000, status: 'paid' });
+      const refunded = fn({ id: 'O-3', subtotalCents: 10000, status: 'refunded', discount: { percent: 10 } });
+      const pending = fn({ id: 'O-4', subtotalCents: 5000, status: 'pending' });
+      const okDisc = paidDisc === 8500;
+      const okNoDisc = paidNoDisc === 10000;
+      const okStatus = refunded === 0 && pending === 0;
+      results.push(
+        { name: 'test_optional_discount_narrowing', pass: okDisc && okNoDisc, detail: okDisc && okNoDisc ? 'Handled both present (8500) and omitted discount (10000) without TypeError ✓' : `FAIL: paid+15%=${paidDisc} (want 8500), paid+no-discount=${paidNoDisc} (want 10000) — use order.discount?.percent ?? 0` },
+        { name: 'test_discriminated_union_status', pass: okStatus, detail: okStatus ? 'Refunded & pending orders cleanly returned 0 ✓' : `FAIL: refunded=${refunded}, pending=${pending} (want 0) — check if (order.status !== "paid") return 0;` }
+      );
+      return { ok: !usesAny && typedParam && okDisc && okNoDisc && okStatus, usesAny, typedParam, okDisc, okNoDisc, okStatus, results };
+    } catch (e) {
+      results.push({ name: 'test_runtime', pass: false, detail: 'Runtime/TypeError: ' + e.message });
+      return { ok: false, usesAny, typedParam, results };
+    }
+  }
+
   export function diffLines(aTxt, bTxt) {
     const a = aTxt.replace(/\r/g, '').split('\n'), b = bTxt.replace(/\r/g, '').split('\n');
     const out = [{ type: 'hunk', text: `@@ -1,${a.length} +1,${b.length} @@ src/cart.py` }];

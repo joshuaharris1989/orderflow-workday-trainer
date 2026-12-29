@@ -22,7 +22,8 @@
       'infra/s3_policy.json': S.drafts.cloudIam,
       'web/CartPanel.js': S.drafts.reactCode,
       'node/api_router.js': S.drafts.expressCode,
-      'migrations/004_add_phone.sql': S.drafts.migrationSql
+      'migrations/004_add_phone.sql': S.drafts.migrationSql,
+      'ts/order_total.ts': S.drafts.tsCode
     };
     if (S.build.envCopied) map['.env'] = S.drafts.localEnv || REPO_FILES['.env.example'];
     return map;
@@ -50,15 +51,16 @@
       20: ['infra/s3_policy.json', '.env.example'],
       21: ['web/CartPanel.js', 'web/checkout.js'],
       22: ['node/api_router.js', 'node/package.json'],
-      23: ['migrations/004_add_phone.sql', 'src/schema.py']
+      23: ['migrations/004_add_phone.sql', 'src/schema.py'],
+      24: ['ts/order_total.ts', 'node/package.json']
     };
     const files = fileSets[m] || Object.keys(REPO_FILES).slice(0, 8);
     if (files.length && !files.includes(S.vscFile) && !getLiveRepoMap()[S.vscFile]) S.vscFile = files[0];
 
-    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20) || (f === 'web/CartPanel.js' && m === 21) || (f === 'node/api_router.js' && m === 22) || (f === 'migrations/004_add_phone.sql' && m === 23);
+    const isEditable = f => ((f === 'Dockerfile' || (f === '.env' && S.build.envCopied)) && m === 1) || (f === 'docker-compose.yml' && m === 3) || ((f === 'src/cart.py' || f === 'tests/test_cart.py') && m === 6) || (f === 'src/orders_get.py' && m === 8) || ((f === 'src/cors_config.py' || f === 'web/checkout.js') && m === 10) || ((f === '.gitignore' || f === 'requirements.txt') && m === 11) || (f === '.github/workflows/ci.yml' && m === 12) || (f === 'src/user_search.py' && m === 13) || (f === 'src/payments.py' && m === 14) || ((f === 'src/auth.py' || f === 'src/orders_repo.py' || f === 'tests/test_orders_api.py') && m === 17) || (f === 'node/checkout_service.js' && m === 18) || (f === 'src/plan_cache.py' && m === 19) || (f === 'infra/s3_policy.json' && m === 20) || (f === 'web/CartPanel.js' && m === 21) || (f === 'node/api_router.js' && m === 22) || (f === 'migrations/004_add_phone.sql' && m === 23) || (f === 'ts/order_total.ts' && m === 24);
     const editable = isEditable(S.vscFile);
     const crumbs = files.length ? `orderflow › ${S.vscFile.split('/').join(' › ')}` : 'No folder opened';
-    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.sql') ? 'SQL' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
+    const lang = !files.length ? 'Plain Text' : S.vscFile === 'Dockerfile' ? 'Dockerfile' : S.vscFile.endsWith('.py') ? 'Python' : S.vscFile.endsWith('.ts') ? 'TypeScript' : S.vscFile.endsWith('.js') ? 'JavaScript' : S.vscFile.endsWith('.sql') ? 'SQL' : S.vscFile.endsWith('.yml') ? 'YAML' : S.vscFile.endsWith('.md') ? 'Markdown' : 'Config';
 
     let sideHtml = '';
     if (S.vscMode === 'search') {
@@ -87,7 +89,7 @@
     host.querySelectorAll('[data-vhit]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vhit; renderVSCode(); }; });
     host.querySelectorAll('[data-vf]').forEach(b => { b.onclick = () => { S.vscFile = b.dataset.vf; renderVSCode(); }; });
     const edHost = host.querySelector('#vscEditor'), botHost = host.querySelector('#vscBottom');
-    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23].includes(m)) edHost.append(buildVizStrip(m));
+    if ([0, 1, 3, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24].includes(m)) edHost.append(buildVizStrip(m));
 
     if (!files.length) {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -359,6 +361,19 @@
         const ph = bar.querySelector('#migPillHost'); if (ph) ph.innerHTML = migPills(v);
         renderRibbon();
       }, 160));
+    } else if (m === 24 && S.vscFile === 'ts/order_total.ts') {
+      const tsPills = src => {
+        const c = evalTypeScript(src);
+        return `<div class="chk-pills"><span class="chk-pill ${!c.usesAny && c.typedParam ? 'ok' : ''}">${!c.usesAny && c.typedParam ? '✓' : '○'} order: OrderInput (no any)</span><span class="chk-pill ${c.okStatus ? 'ok' : ''}">${c.okStatus ? '✓' : '○'} status === "paid"</span><span class="chk-pill ${c.okDisc && c.okNoDisc ? 'ok' : ''}">${c.okDisc && c.okNoDisc ? '✓' : '○'} optional discount?.percent ?? 0</span></div>`;
+      };
+      const bar = document.createElement('div');
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="tsPillHost">${tsPills(S.drafts.tsCode)}</span>${S.tsTask.passed ? '<span class="badge good">✓ TypeScript tests passed!</span>' : ''}`;
+      edHost.append(bar, makeEditor('tsEd', S.drafts.tsCode, v => {
+        S.drafts.tsCode = v; S.tsTask.passed = false; S.verified[24] = false; saveStorage();
+        const ph = bar.querySelector('#tsPillHost'); if (ph) ph.innerHTML = tsPills(v);
+        renderRibbon();
+      }, 175));
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(getLiveRepoMap()[S.vscFile] || '')}</code></pre></div>`;
@@ -734,6 +749,27 @@
         S.migTask.log.push('$ sqlite3 orderflow.db < migrations/004_add_phone.sql\n' + (res.ok ? '✓ Migration applied cleanly! Added column `phone` while preserving all 4 existing rows.' : '✗ OperationalError:\n- ' + res.reasons.join('\n- ')));
         playChime(res.ok ? 'good' : 'bad');
         if (res.ok) { S.verified[23] = true; showToast('✓ Backward-compatible migration verified!'); openApp('chat'); }
+        saveStorage(); renderAll();
+      };
+    } else if (m === 24) {
+      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · ${LIVE.active && LIVE.enabled ? 'Live Node 24 Native TypeScript' : 'TypeScript Test Runner'}</span></div><button type="button" class="btn primary sm" id="tsTestBtn">▶ Run TypeScript Tests</button></div><pre class="term-out" id="tsTermOut" style="height:110px"></pre></div>`;
+      const out = botHost.querySelector('#tsTermOut'); out.textContent = S.tsTask.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
+      botHost.querySelector('#tsTestBtn').onclick = async () => {
+        if (LIVE.active && LIVE.enabled) {
+          const nr = await runLiveNode(S.drafts.tsCode, 'typescript');
+          if (nr) {
+            S.tsTask.passed = nr.ok;
+            S.tsTask.log.push(`$ node --test order_total.test.ts (Live PC · Native Node TypeScript)\n${nr.out}`);
+            playChime(nr.ok ? 'good' : 'bad');
+            if (nr.ok) { S.verified[24] = true; showToast('✓ Real Node 24 TypeScript tests passed!'); openApp('chat'); }
+            saveStorage(); renderAll(); return;
+          }
+        }
+        const res = evalTypeScript(S.drafts.tsCode);
+        S.tsTask.passed = res.ok;
+        S.tsTask.log.push('$ node --test order_total.test.ts\n' + res.results.map(x => `${x.pass ? '✓ PASS' : '✗ FAIL'} ${x.name}\n       ${x.detail}`).join('\n'));
+        playChime(res.ok ? 'good' : 'bad');
+        if (res.ok) { S.verified[24] = true; showToast('✓ Strict TypeScript tests passed!'); openApp('chat'); }
         saveStorage(); renderAll();
       };
     }

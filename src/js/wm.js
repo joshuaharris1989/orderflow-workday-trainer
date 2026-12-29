@@ -622,6 +622,14 @@
           { lbl: 'VS Code: Add `DEFAULT \'\'` (or make `phone TEXT` nullable) without dropping data.', done: evalDbMigration(S.drafts.migrationSql).ok },
           { lbl: 'Click ▶ Test Migration to verify all 4 rows survive cleanly, then defend & close #124.', done: S.verified[23] }
         ]
+      },
+      {
+        story: 'Billing totals crashed on missing optional discounts AND counted refunded orders as revenue because netPaidCents(order: any) bypassed TypeScript! Fix ts/order_total.ts with strict OrderInput types, optional chaining (?. / ?? 0), and union narrowing.',
+        steps: [
+          { lbl: 'VS Code (ts/order_total.ts): Replace `order: any` with `order: OrderInput` (zero `any`).', done: !/:\s*any\b/.test(S.drafts.tsCode || '') && /OrderInput/.test(S.drafts.tsCode || '') },
+          { lbl: 'VS Code: Narrow `order.status !== "paid"` -> `0` and safely read `order.discount?.percent ?? 0`.', done: S.tsTask.passed || S.verified[24] },
+          { lbl: 'Click ▶ Run TypeScript Tests, then defend & close #125 in TeamChat.', done: S.verified[24] }
+        ]
       }
     ];
     return p[mIdx] || p[0];
@@ -686,7 +694,8 @@
         'S3 invoice PDF downloads return 403 AccessDenied. Fix the IAM policy with least privilege and verify 200 OK.',
         'React CartPanel hammers /api/orders endlessly and ignores Add Item clicks. Fix web/CartPanel.js and pass React tests.',
         'POST /api/orders leaks past auth and crashes on req.body. Fix Express middleware order & return in node/api_router.js.',
-        'Schema migration 004_add_phone.sql crashes on existing production users. Make it backward-compatible and verify on a populated DB.'
+        'Schema migration 004_add_phone.sql crashes on existing production users. Make it backward-compatible and verify on a populated DB.',
+        'Billing totals crash when optional discounts are missing and count refunded orders. Fix strict TypeScript types and narrowing in ts/order_total.ts.'
       ];
       return {
         cls: '', tag: `${S.blindMode ? '⚡ BLIND EXAM' : 'RECALL'} · ${mis.code}`,
@@ -845,7 +854,8 @@
     }
     if (m === 21) return stepObj('STEP 1/2 · FIX REACT HOOKS & STATE', 'VS Code (`web/CartPanel.js`): Pass `[]` to `useEffect(..., [])` and replace `items.push()` with `setItems(prev => [...prev, newItem])`, then click `▶ Run React Tests`.');
     if (m === 22) return stepObj('STEP 1/2 · FIX MIDDLEWARE ORDER & RETURN', 'VS Code (`node/api_router.js`): Add `return` before `res.status(401)` AND move `app.use(jsonParser)` + `app.use(requireAuth)` ABOVE `app.post(...)`, then click `▶ Run Middleware Tests`.');
-    return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Add `DEFAULT \'\'` (or remove `NOT NULL`) so existing rows survive, then click `▶ Test Migration on Populated DB`.');
+    if (m === 23) return stepObj('STEP 1/2 · MAKE MIGRATION SAFE', 'VS Code (`migrations/004_add_phone.sql`): Add `DEFAULT \'\'` (or remove `NOT NULL`) so existing rows survive, then click `▶ Test Migration on Populated DB`.');
+    return stepObj('STEP 1/2 · ENFORCE STRICT TYPESCRIPT', 'VS Code (`ts/order_total.ts`): Replace `order: any` with `order: OrderInput`, return `0` when `order.status !== "paid"`, and read `order.discount?.percent ?? 0`, then click `▶ Run TypeScript Tests`.');
   }
 
   function renderMissionBar() {
@@ -1008,10 +1018,16 @@
       { lbl: '3. Defend', done: S.verified[22] && def },
       { lbl: '4. Close', done: cl }
     ];
-    return [
+    if (m === 23) return [
       { lbl: '1. Safe ALTER SQL', done: evalDbMigration(S.drafts.migrationSql).ok },
       { lbl: '2. Run Migration', done: S.verified[23] },
       { lbl: '3. Defend', done: S.verified[23] && def },
+      { lbl: '4. Close', done: cl }
+    ];
+    return [
+      { lbl: '1. Strict TS & Narrow', done: S.tsTask.passed || S.verified[24] },
+      { lbl: '2. TS Tests', done: S.verified[24] },
+      { lbl: '3. Defend', done: S.verified[24] && def },
       { lbl: '4. Close', done: cl }
     ];
   }
@@ -1086,7 +1102,7 @@
     sc.hidden = false;
     renderMissionBar();
     if (typeof renderNarrowTabs === 'function') renderNarrowTabs();
-    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 23: 'Chapter 5 · Modern Full-Stack & Cloud Systems Complete — All 24/24 Tickets Done!' };
+    const chapterEnds = { 2: 'Chapter 1 · Setup & Build Complete! (Great 30-min milestone)', 6: 'Chapter 2 · Core Debugging Complete! (Great stopping point or keep rolling)', 12: 'Chapter 3 · Production, Security & CI Complete!', 17: 'Chapter 4 · Backend Hiring Bar Complete!', 24: 'Chapter 5 · Modern Full-Stack & Cloud Systems Complete — All 25/25 Tickets Done!' };
     const milestoneHtml = prevClosedIdx !== undefined && chapterEnds[prevClosedIdx]
       ? `<div class="milestone-banner"><b>🏆 ${chapterEnds[prevClosedIdx]}</b><div class="small" style="opacity:.9">You've locked in a full chapter milestone — take a breather or dive into ${m.code} below.</div></div>`
       : '';
