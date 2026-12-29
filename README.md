@@ -12,7 +12,8 @@ Instead of flashcards or passive reading, you pick up tickets from teammates ins
 No installation, backend server, or internet connection is required.
 
 1. Open the **[Live Demo](https://joshuaharris1989.github.io/orderflow-workday-trainer/)** — or clone this repo and open `index.html` directly in Chrome, Edge, or Firefox.
-2. Progress saves locally in your browser (`localStorage`). Use an Incognito window or click **Reset** in the taskbar to start a fresh run or launch a randomized variant shift (`Shift #2+`).
+2. **Optional Live PC Engine Mode (Real Python, SQLite3, Git & Docker on Windows):** Double-click `Start-OrderFlow-Live.bat` (or run `Pin-To-Desktop.bat` once to create a Desktop shortcut). It launches a localhost-only sandboxed bridge at `http://127.0.0.1:8787/` and lights up a green **`⚡ LIVE PC`** badge automatically — keeping GitHub Pages 100% offline-capable.
+3. Progress saves locally in your browser (`localStorage`). Use an Incognito window or click **Reset** in the taskbar to start a fresh run or launch a randomized variant shift (`Shift #2+`).
 
 ## What You Practice
 
@@ -34,7 +35,9 @@ The simulator includes **18 connected tickets** organized into **4 chapters** (S
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~585 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~592 KB, 0 external deps)
+├── Start-OrderFlow-Live.bat    # 1-click Windows launcher for Live PC Engine (http://127.0.0.1:8787)
+├── Pin-To-Desktop.bat          # Creates an "OrderFlow Live PC" shortcut on your Windows Desktop
 ├── src/
 │   ├── styles.css              # Desktop, app themes, half-screen tabs, container queries
 │   ├── shell.html              # Semantic desktop shell & modal markup
@@ -44,6 +47,7 @@ orderflow-workday-trainer/
 │       ├── state.js            # Persistence (v1-v4 migration), preferences & Web Audio synth
 │       ├── evaluators.js       # In-memory SQL/EXPLAIN engine, Python sandboxes & checkers
 │       ├── shell_engine.js     # Real-feel shared shell (ls, grep, git diff, docker, curl, pipes)
+│       ├── live_bridge_client.js # Optional localhost-only Live PC Bridge hook (0 calls offline)
 │       ├── wm.js               # Window manager, narrow-viewport tabs, Blind Mode & tours
 │       ├── app_shell_ui.js     # Ribbon, Helper/Syntax drawer, Start Menu, Kanban & TeamChat
 │       ├── app_vscode.js       # VS Code editor, search & integrated Git/Pytest terminals
@@ -52,10 +56,12 @@ orderflow-workday-trainer/
 │       └── main.js             # Ctrl+K palette, Blind Mode toggle, Alt+1/2 tabs & boot
 ├── real-lab/                   # Runnable local Python + SQLite3 + Docker companion lab
 ├── scripts/
-│   └── build.py                # Bundles src/ into standalone offline index.html (LF newlines)
+│   ├── build.py                # Bundles src/ into standalone offline index.html (LF newlines)
+│   └── live_bridge.py          # Optional localhost sandbox bridge for real Git/Python/SQLite/Docker
 ├── tests/
 │   ├── test_build.py           # Build reproducibility & zero-external-asset checks
 │   ├── test_ui_e2e.py          # Automated bundled JS syntax, DOM contract & real-lab tests
+│   ├── test_live_bridge.py     # Integration tests for real Git/Python/SQLite bridge & guardrails
 │   └── test_engines.mjs        # Native ES-module positive & adversarial evaluator tests (Node.js)
 ├── .github/workflows/ci.yml    # Automated Python + Node.js CI on every push & PR
 └── LICENSE                     # MIT License

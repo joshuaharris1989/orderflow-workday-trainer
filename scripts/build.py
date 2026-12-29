@@ -12,6 +12,7 @@ JS_MODULES = [
     "state.js",
     "evaluators.js",
     "shell_engine.js",
+    "live_bridge_client.js",
     "wm.js",
     "app_shell_ui.js",
     "app_vscode.js",

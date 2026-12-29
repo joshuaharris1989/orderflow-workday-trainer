@@ -107,6 +107,13 @@
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
   });
+  $('liveBadgeBtn').onclick = () => {
+    LIVE.enabled = !LIVE.enabled;
+    updateLiveBadge();
+    const c = LIVE.caps || {};
+    const caps = ['Python ' + (c.python || ''), 'SQLite ' + (c.sqlite || ''), c.git ? 'Git' : '', c.docker ? 'Docker ' + (c.dockerVersion || '') : ''].filter(Boolean).join(' · ');
+    showToast(LIVE.enabled ? `⚡ Live PC Engine active (${caps})` : 'Live PC Engine paused — running in browser simulator mode.');
+  };
   $('modeToggleBtn').onclick = () => {
     S.blindMode = !S.blindMode;
     saveStorage();
@@ -124,6 +131,7 @@
   $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
   function resetToShift(nextSeed) {
     try {
+      if (LIVE.active) fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
       [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
       localStorage.setItem(SEED_KEY, String(nextSeed));
       location.reload();
@@ -179,6 +187,7 @@
   applyDisplayPrefs();
   buildDesktopShell();
   loadStorage();
+  detectLiveBridge();
   if (!S.resumed && !S.seenConcepts[0]) {
     renderAll();
     showTicketIntroCard(0);

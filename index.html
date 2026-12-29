@@ -535,6 +535,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
     <div class="step-pills" id="stepPills" aria-label="Current ticket steps"></div>
     <div class="ribbon-right">
       <span class="small muted" id="healthStat" hidden>Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b> · Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
+      <button type="button" class="btn sm good" id="liveBadgeBtn" hidden title="Live PC Engine connected">⚡ LIVE PC</button>
       <button type="button" class="btn sm ghost" id="modeToggleBtn" aria-pressed="false" title="Switch between Guided Step-by-Step and Blind Exam Mode (no file/bug spoilers, no Tab autocomplete)">Guided</button>
       <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/18</b></button>
       <button type="button" class="btn sm ghost" id="snapPairBtn" title="Snap this ticket's apps side-by-side (or tabbed full-width on narrow screens)">◫ Snap</button>
@@ -3799,6 +3800,92 @@ function getCtx(ctx) {
     return first;
   }
 
+  // --- module: src/js/live_bridge_client.js ---
+  /* =========================================================================
+   * 3C. OPTIONAL LIVE PC BRIDGE CLIENT (127.0.0.1 only — 0 network calls offline/Pages)
+   * ========================================================================= */
+  const LIVE = { active: false, enabled: true, caps: null };
+
+  async function detectLiveBridge() {
+    try {
+      if (!location || !/^https?:$/.test(location.protocol)) return;
+      if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && data.mode === 'live') {
+        LIVE.active = true;
+        LIVE.caps = data;
+        updateLiveBadge();
+      }
+    } catch (_) {}
+  }
+
+  function updateLiveBadge() {
+    const btn = $('liveBadgeBtn');
+    if (!btn) return;
+    if (!LIVE.active) { btn.hidden = true; return; }
+    btn.hidden = false;
+    const c = LIVE.caps || {};
+    const capsList = ['Python', 'SQLite', c.git ? 'Git' : '', c.docker ? 'Docker' : ''].filter(Boolean).join(' · ');
+    btn.textContent = LIVE.enabled ? '⚡ LIVE PC' : 'Live PC (Paused)';
+    btn.className = 'btn sm ' + (LIVE.enabled ? 'good' : 'ghost');
+    btn.title = LIVE.enabled
+      ? `Real local execution active (${capsList}) in sandbox: ${c.sandbox || ''}. Click to pause/resume or reset sandbox.`
+      : 'Click to re-enable Live PC execution.';
+  }
+
+  async function livePost(endpoint, body) {
+    if (!LIVE.active || !LIVE.enabled) return null;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function mirrorGitToLive(cmd, logArr, files) {
+    if (!LIVE.active || !LIVE.enabled) return;
+    livePost('/api/git', { cmd, files }).then(r => {
+      if (!r || !logArr) return;
+      const firstLine = String(r.out || '').split('\n').slice(0, 2).join(' | ');
+      logArr.push(`[LIVE PC · real git] ${r.ok ? '✓' : '✗'} ${firstLine}`);
+      renderOpenApps();
+    });
+  }
+
+  function mirrorDockerToLive(action, payload, logArr) {
+    if (!LIVE.active || !LIVE.enabled || !LIVE.caps?.docker) return;
+    livePost('/api/docker', { action, ...(payload || {}) }).then(r => {
+      if (!r || !logArr) return;
+      const tail = String(r.out || '').trim().split('\n').slice(-2).join(' | ');
+      logArr.push(`[LIVE PC · real Docker ${r.version || ''}] ${r.ok ? '✓' : '✗'} ${tail}`);
+      renderOpenApps();
+    });
+  }
+
+  function mirrorPythonToLive(suite, files, onResult) {
+    if (!LIVE.active || !LIVE.enabled) return;
+    livePost('/api/python', { suite, files }).then(r => {
+      if (!r || typeof onResult !== 'function') return;
+      onResult(r);
+    });
+  }
+
+  function mirrorSqlToLive(sql, onResult) {
+    if (!LIVE.active || !LIVE.enabled) return;
+    livePost('/api/sql', { sql }).then(r => {
+      if (!r || typeof onResult !== 'function') return;
+      onResult(r);
+    });
+  }
+
   // --- module: src/js/wm.js ---
   /* =========================================================================
    * 4. WINDOWS DESKTOP WINDOW MANAGER (WM)
@@ -5515,6 +5602,7 @@ function getCtx(ctx) {
           else resp = `✗ Unrecognized command: "${cmd}". Try: help, ls -la, cat <file>, grep <term>, git status, docker ps, curl -i, or Quick insert.`;
         }
         r.log.push(resp); inp.value = ''; saveStorage(); renderAll();
+        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, r.log);
         setTimeout(() => { const ni = $('vscTermIn'); if (ni && !S.verified[0]) ni.focus(); }, 15);
       };
       botHost.querySelector('#vscTermRun').onclick = run;
@@ -5594,6 +5682,8 @@ function getCtx(ctx) {
           else resp = `✗ Unrecognized command. Try: cp .env.example .env | docker build -t local/orderflow-api . | git add Dockerfile | git commit -m "Add API Dockerfile" | git push -u origin ${brName} | ls -la | git diff | docker images`;
         }
         b.log.push(resp); inp.value = ''; saveStorage(); renderAll();
+        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, b.log, { 'Dockerfile': S.drafts.dockerfile });
+        else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok) mirrorDockerToLive('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }, b.log);
         setTimeout(() => { const ni = $('bTermIn'); if (ni && !S.verified[1]) ni.focus(); }, 15);
       };
       botHost.querySelector('#bTermRun').onclick = runB;
@@ -5615,6 +5705,11 @@ function getCtx(ctx) {
         playChime(res.allPass ? 'good' : 'bad');
         if (res.allPass) showToast(`✓ ${res.results.length}/${res.results.length} Pytest passed!`);
         saveStorage(); renderAll();
+        mirrorPythonToLive('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart }, liveR => {
+          const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
+          pr.terminal += `\n[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`;
+          renderOpenApps();
+        });
       };
       botHost.querySelector('#deployBtn').onclick = () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
@@ -5635,6 +5730,13 @@ function getCtx(ctx) {
         if (sh.handled) { if (sh.clear) S.mf.log = []; else S.mf.log.push(sh.out); }
         else S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
         inp.value = ''; saveStorage(); renderAll();
+        if (/^pytest\b/i.test(raw)) {
+          mirrorPythonToLive('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests }, liveR => {
+            const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
+            S.mf.log.push(`[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`);
+            renderOpenApps();
+          });
+        }
       };
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();
@@ -5946,6 +6048,16 @@ function getCtx(ctx) {
     const runSql = () => {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
+      mirrorSqlToLive(activeSql, liveR => {
+        if (!liveR || !sq.lastResult) return;
+        const summary = liveR.ok
+          ? (liveR.kind === 'rows' ? `SQLite3 returned ${liveR.count} row(s)${liveR.rows && liveR.rows[0] && liveR.rows[0].detail ? ' · ' + liveR.rows[0].detail : ''}` : liveR.out)
+          : liveR.out;
+        if (summary && !String(sq.lastResult.text || '').includes('[LIVE PC · SQLite3]')) {
+          sq.lastResult.text = (sq.lastResult.text || '') + `\n[LIVE PC · SQLite3] ${liveR.ok ? '✓' : '✗'} ${summary}`;
+          renderSupabase();
+        }
+      });
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {
@@ -7105,6 +7217,13 @@ function getCtx(ctx) {
     $('startMenu').hidden = true; $('startBtn').setAttribute('aria-expanded', 'false');
     $('prefsPopover').hidden = true; $('prefsBtn').setAttribute('aria-expanded', 'false');
   });
+  $('liveBadgeBtn').onclick = () => {
+    LIVE.enabled = !LIVE.enabled;
+    updateLiveBadge();
+    const c = LIVE.caps || {};
+    const caps = ['Python ' + (c.python || ''), 'SQLite ' + (c.sqlite || ''), c.git ? 'Git' : '', c.docker ? 'Docker ' + (c.dockerVersion || '') : ''].filter(Boolean).join(' · ');
+    showToast(LIVE.enabled ? `⚡ Live PC Engine active (${caps})` : 'Live PC Engine paused — running in browser simulator mode.');
+  };
   $('modeToggleBtn').onclick = () => {
     S.blindMode = !S.blindMode;
     saveStorage();
@@ -7122,6 +7241,7 @@ function getCtx(ctx) {
   $('soundBtn').onclick = () => { PREFS.sfx = !PREFS.sfx; savePrefs(); syncAmbientHum(); renderRibbon(); if (!$('prefsPopover').hidden) renderPrefsPopover(); };
   function resetToShift(nextSeed) {
     try {
+      if (LIVE.active) fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
       [STORAGE_V2, STORAGE_V1, HANDOFF_V1, 'it-trainer-first-shift-v1', 'it-trainer-study-v1', 'it-trainer-gh-v1'].forEach(k => localStorage.removeItem(k));
       localStorage.setItem(SEED_KEY, String(nextSeed));
       location.reload();
@@ -7177,6 +7297,7 @@ function getCtx(ctx) {
   applyDisplayPrefs();
   buildDesktopShell();
   loadStorage();
+  detectLiveBridge();
   if (!S.resumed && !S.seenConcepts[0]) {
     renderAll();
     showTicketIntroCard(0);

@@ -301,6 +301,16 @@
     const runSql = () => {
       if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
       const activeSql = isAuthor ? S.drafts.freshSql : isIndex ? S.drafts.indexSql : isPerf ? S.drafts.perfSql : S.drafts.sql;
+      mirrorSqlToLive(activeSql, liveR => {
+        if (!liveR || !sq.lastResult) return;
+        const summary = liveR.ok
+          ? (liveR.kind === 'rows' ? `SQLite3 returned ${liveR.count} row(s)${liveR.rows && liveR.rows[0] && liveR.rows[0].detail ? ' · ' + liveR.rows[0].detail : ''}` : liveR.out)
+          : liveR.out;
+        if (summary && !String(sq.lastResult.text || '').includes('[LIVE PC · SQLite3]')) {
+          sq.lastResult.text = (sq.lastResult.text || '') + `\n[LIVE PC · SQLite3] ${liveR.ok ? '✓' : '✗'} ${summary}`;
+          renderSupabase();
+        }
+      });
       if (isIndex || /^\s*(?:explain|create\s+(?:unique\s+)?index)\b/i.test(activeSql)) {
         const ix = evalIndexAndExplain(activeSql, S.dbIndex.hasIndex);
         if (ix.kind === 'index') {

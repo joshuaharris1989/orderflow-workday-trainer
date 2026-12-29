@@ -279,6 +279,7 @@
           else resp = `✗ Unrecognized command: "${cmd}". Try: help, ls -la, cat <file>, grep <term>, git status, docker ps, curl -i, or Quick insert.`;
         }
         r.log.push(resp); inp.value = ''; saveStorage(); renderAll();
+        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, r.log);
         setTimeout(() => { const ni = $('vscTermIn'); if (ni && !S.verified[0]) ni.focus(); }, 15);
       };
       botHost.querySelector('#vscTermRun').onclick = run;
@@ -358,6 +359,8 @@
           else resp = `✗ Unrecognized command. Try: cp .env.example .env | docker build -t local/orderflow-api . | git add Dockerfile | git commit -m "Add API Dockerfile" | git push -u origin ${brName} | ls -la | git diff | docker images`;
         }
         b.log.push(resp); inp.value = ''; saveStorage(); renderAll();
+        if (/^git\s+/i.test(cmd)) mirrorGitToLive(cmd, b.log, { 'Dockerfile': S.drafts.dockerfile });
+        else if (/^docker\s+build\b/i.test(cmd) && evalDockerfile(S.drafts.dockerfile).ok) mirrorDockerToLive('build', { dockerfile: S.drafts.dockerfile, tag: 'local/orderflow-api' }, b.log);
         setTimeout(() => { const ni = $('bTermIn'); if (ni && !S.verified[1]) ni.focus(); }, 15);
       };
       botHost.querySelector('#bTermRun').onclick = runB;
@@ -379,6 +382,11 @@
         playChime(res.allPass ? 'good' : 'bad');
         if (res.allPass) showToast(`✓ ${res.results.length}/${res.results.length} Pytest passed!`);
         saveStorage(); renderAll();
+        mirrorPythonToLive('cart', { 'src/cart.py': S.drafts.python, 'tests/test_cart.py': S.drafts.testCart }, liveR => {
+          const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
+          pr.terminal += `\n[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`;
+          renderOpenApps();
+        });
       };
       botHost.querySelector('#deployBtn').onclick = () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
@@ -399,6 +407,13 @@
         if (sh.handled) { if (sh.clear) S.mf.log = []; else S.mf.log.push(sh.out); }
         else S.mf.log.push('Try: pytest -v | git diff | grep -rn exp src/auth.py | ls -la | cat src/orders_repo.py');
         inp.value = ''; saveStorage(); renderAll();
+        if (/^pytest\b/i.test(raw)) {
+          mirrorPythonToLive('multifile', { 'src/auth.py': S.drafts.mfAuth, 'src/orders_repo.py': S.drafts.mfRepo, 'tests/test_orders_api.py': S.drafts.mfTests }, liveR => {
+            const tail = String(liveR.out || '').trim().split('\n').slice(-2).join(' | ');
+            S.mf.log.push(`[LIVE PC · real Python] ${liveR.ok ? '✓ PASS' : '✗ FAIL'} ${tail}`);
+            renderOpenApps();
+          });
+        }
       };
       botHost.querySelector('#mfPytestBtn').onclick = () => runMfCmd('pytest -v');
       botHost.querySelector('#mfTermRun').onclick = () => runMfCmd();
