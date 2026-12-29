@@ -652,6 +652,87 @@ def handle_python(sandbox: Path, payload: dict) -> dict:
                         unittest.main(verbosity=2)
                     """
                 ),
+                "two_sum_sorted": textwrap.dedent(
+                    """\
+                    import sys, time, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_basic_pairs(self):
+                            self.assertEqual(solution.two_sum_sorted([10, 25, 40, 75, 95], 100), [1, 3])
+                            self.assertEqual(solution.two_sum_sorted([2, 7, 11, 15], 9), [0, 1])
+                        def test_no_match(self):
+                            self.assertEqual(solution.two_sum_sorted([1, 2, 3], 99), [])
+                            self.assertEqual(solution.two_sum_sorted([], 5), [])
+                        def test_linear_time(self):
+                            big = list(range(1, 50001))
+                            t0 = time.perf_counter()
+                            res = solution.two_sum_sorted(big, 99999)
+                            dt = time.perf_counter() - t0
+                            self.assertEqual(res, [49998, 49999])
+                            self.assertLess(dt, 0.35, f"Too slow ({dt:.2f}s) — use Two Pointers (left/right) in O(n)!")
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "tree_total_size": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_nested_tree(self):
+                            tree = {"size": 10, "children": [{"size": 25, "children": [{"size": 5, "children": []}]}, {"size": 40, "children": []}]}
+                            self.assertEqual(solution.tree_total_size(tree), 80)
+                        def test_leaf_and_none(self):
+                            self.assertEqual(solution.tree_total_size({"size": 12, "children": []}), 12)
+                            self.assertEqual(solution.tree_total_size(None), 0)
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "top_k_slowest": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_top_k(self):
+                            logs = [("/health", 5), ("/orders", 410), ("/auth", 120), ("/payments", 890), ("/cart", 250)]
+                            self.assertEqual(solution.top_k_slowest(logs, 2), ["/payments", "/orders"])
+                            self.assertEqual(solution.top_k_slowest(logs, 3), ["/payments", "/orders", "/cart"])
+                        def test_edges(self):
+                            self.assertEqual(solution.top_k_slowest([], 3), [])
+                            self.assertEqual(solution.top_k_slowest([("/a", 10)], 0), [])
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
+                "max_job_throughput": textwrap.dedent(
+                    """\
+                    import sys, unittest
+                    sys.path.insert(0, "src")
+                    import solution
+
+                    class DsaTests(unittest.TestCase):
+                        def test_dp_non_adjacent(self):
+                            self.assertEqual(solution.max_job_throughput([2, 7, 9, 3, 1]), 12)
+                            self.assertEqual(solution.max_job_throughput([1, 2, 3, 1]), 4)
+                            self.assertEqual(solution.max_job_throughput([4, 1, 1, 9, 1]), 13)
+                        def test_edges(self):
+                            self.assertEqual(solution.max_job_throughput([]), 0)
+                            self.assertEqual(solution.max_job_throughput([8]), 8)
+
+                    if __name__ == "__main__":
+                        unittest.main(verbosity=2)
+                    """
+                ),
             }
             runner = dsa_tests.get(prob, dsa_tests["dedupe_events"])
         else:
@@ -1369,6 +1450,89 @@ EOF
 chmod +x /opt/start_api.sh
 python3 /opt/orderflow_api.py > /var/log/orderflow.log 2>&1 || true
 """
+        elif scenario == "proxy_502":
+            setup_script += r"""
+cat <<'EOF' > /opt/upstream_api.py
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = b'{"status":"healthy","service":"orderflow-api","via":"reverse-proxy:8080->upstream:9000"}'
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 9000), H).serve_forever()
+EOF
+cat <<'EOF' > /opt/reverse_proxy.py
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.request import urlopen
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try:
+            with urlopen('http://127.0.0.1:9000' + self.path, timeout=2) as r:
+                b = r.read()
+                self.send_response(r.status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+        except Exception as e:
+            open('/var/log/proxy.log', 'a').write(f"ERROR 502 Bad Gateway: upstream 127.0.0.1:9000 unreachable ({e})\n")
+            b = b'{"error":"502 Bad Gateway","detail":"upstream 127.0.0.1:9000 connection refused"}'
+            self.send_response(502); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+cat <<'EOF' > /opt/start_upstream.sh
+#!/bin/sh
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/upstream_api.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/upstream.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.4
+echo "Started upstream orderflow-api on 127.0.0.1:9000 (verify with curl -i http://127.0.0.1:8080/health)"
+EOF
+chmod +x /opt/start_upstream.sh
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/reverse_proxy.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/proxy.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.3
+echo "ERROR 502 Bad Gateway: upstream 127.0.0.1:9000 connection refused (check ss -tlnp and /opt/start_upstream.sh)" > /var/log/proxy.log
+"""
+        elif scenario == "disk_bloat":
+            setup_script += r"""
+python3 -c "open('/var/log/debug-dump.log','wb').write(b'DEBUG verbose trace line...\n' * 800000)"
+echo "WARN: Disk pressure on /var/log — large runaway log file detected (>10MB)!" > /var/log/orderflow.log
+cat <<'EOF' > /opt/orderflow_api.py
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        sz = os.path.getsize('/var/log/debug-dump.log') if os.path.exists('/var/log/debug-dump.log') else 0
+        if sz > 1_000_000:
+            b = f'{{"error":"507 Insufficient Storage","detail":"/var/log/debug-dump.log is {sz//1048576}MB — truncate or remove it!"}}'.encode()
+            self.send_response(507); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
+        b = b'{"status":"healthy","service":"orderflow-api","disk":"ok"}'
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/orderflow_api.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/orderflow.log','ab'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.3
+"""
+        elif scenario == "config_hunt":
+            setup_script += r"""
+echo "API_TOKEN=wrong-staging-key" > /etc/orderflow/service.conf
+echo "EXPECTED_API_TOKEN=prod-9941" > /etc/orderflow/expected.env
+cat <<'EOF' > /opt/orderflow_api.py
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        cfg = open('/etc/orderflow/service.conf').read().strip()
+        if 'API_TOKEN=prod-9941' not in cfg:
+            b = b'{"error":"503 Config Mismatch","detail":"API_TOKEN in /etc/orderflow/service.conf does not match expected prod token (grep -rn API_TOKEN /etc/orderflow)"}'
+            self.send_response(503); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
+        b = b'{"status":"healthy","service":"orderflow-api","config":"verified"}'
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', 8080), H).serve_forever()
+EOF
+python3 -c "import subprocess; subprocess.Popen(['python3', '/opt/orderflow_api.py'], stdin=subprocess.DEVNULL, stdout=open('/var/log/orderflow.log','wb'), stderr=subprocess.STDOUT, start_new_session=True)"
+sleep 0.3
+echo "ERROR: API_TOKEN mismatch in /etc/orderflow/service.conf — find expected token with grep -rn API_TOKEN /etc/orderflow" > /var/log/orderflow.log
+"""
         else:
             setup_script += r"""
 python3 -c '
@@ -1401,7 +1565,7 @@ rm -f /tmp/blocked_ip.txt
         return {"ok": rc == 0, "dockerRunning": True, "rc": rc, "out": out or "(no output)"}
 
     if action == "verify":
-        if scenario in ("port_hog", "bad_perms"):
+        if scenario in ("port_hog", "bad_perms", "proxy_502", "disk_bloat", "config_hunt"):
             rc, out = _run(["docker", "exec", cname, "curl", "-i", "http://127.0.0.1:8080/health"], ROOT, timeout=6)
             ok = rc == 0 and '"service":"orderflow-api"' in out.replace(" ", "") and "200" in out
             return {

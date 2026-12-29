@@ -515,7 +515,15 @@
   ];
   let pmPos = 0, pmDrafts = {}, pmFb = {};
 
-  // 6 High-ROI Workplace DSA Patterns (Graded by REAL Python unittest in Live PC Mode!)
+  // 10 High-ROI Workplace DSA Patterns (Graded by REAL Python unittest + Plain-English Big-O Defense!)
+  const BIGO_VISUAL_KEY = [
+    ['O(1) · Instant', 'dict/set lookup or index access (`x in seen`, `arr[0]`) — 10 items = 1 op, 10,000 items = 1 op'],
+    ['O(log n) · Cut in Half', 'Binary search (`mid = (lo + hi) // 2`) — 10,000 items = only ~14 steps!'],
+    ['O(n) · Single Pass', 'One loop touching each item once (`for x in items`) — 10,000 items = 10,000 ops'],
+    ['O(n log n) · Sort / Heap', 'Calling `.sort()` or `heapq` over `n` items — 10,000 items = ~130,000 ops'],
+    ['O(n²) · DANGER ZONE', 'Loop inside a loop (OR `x in list` inside a `for` loop!) — 10,000 items = 100,000,000 ops → timeout!']
+  ];
+
   const DSA_PROBLEMS = [
     {
       id: 'dedupe_events', pattern: 'HashMap / Set · O(n)',
@@ -523,12 +531,18 @@
       prompt: 'Webhooks arrive with duplicate event_ids. Return a new list keeping only the FIRST occurrence of each id, in original order. Must run in O(n) time (not O(n²) list scanning).',
       example: '# Parallel pattern: unique log tags in O(n)\ndef unique_tags(tags):\n    seen = set()\n    out = []\n    for t in tags:\n        if t not in seen:\n            seen.add(t)\n            out.append(t)\n    return out',
       keys: [
-        ['seen = set()', 'O(1) average membership check (vs O(n) for `in out`)'],
+        ['seen = set()', 'O(1) average lookup (vs O(n) scanning a list!)'],
         ['out.append(x)', 'Preserves exact arrival order while skipping duplicates'],
         ['Big-O', 'Time O(n) · Space O(n)']
       ],
       starter: 'def dedupe_events(events):\n    # Return unique event IDs in original order in O(n) time\n    pass\n',
-      offlineCheck: code => /def\s+dedupe_events/.test(code) && (/\bset\s*\(|\bdict\.fromkeys\b/.test(code)) && /return\b/.test(code)
+      offlineCheck: code => /def\s+dedupe_events/.test(code) && (/\bset\s*\(|\bdict\.fromkeys\b/.test(code)) && /return\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why is using `seen = set()` O(n) time instead of O(n²), and what is the space complexity?"',
+        opts: ['O(n) time, O(n) space — one loop × O(1) set lookup; set stores up to n unique IDs', 'O(1) time, O(1) space — sets always run in constant total time', 'O(n log n) time, O(1) space — set sorts the input in place'],
+        ans: 0,
+        explain: 'One `for` loop (n iterations) × `e not in seen` on a hash set (O(1) per lookup) = O(n) time. If you checked `e not in out` (a list), that hidden inner scan makes it O(n²)!'
+      }
     },
     {
       id: 'max_burst_window', pattern: 'Sliding Window · O(n)',
@@ -541,7 +555,13 @@
         ['Big-O', 'Time O(n) · Space O(1)']
       ],
       starter: 'def max_burst_window(nums, k):\n    # Return max sum of any contiguous k-length subarray\n    pass\n',
-      offlineCheck: code => /def\s+max_burst_window/.test(code) && /\bfor\b/.test(code) && /return\b/.test(code) && !/\bpass\b/.test(code)
+      offlineCheck: code => /def\s+max_burst_window/.test(code) && /\bfor\b/.test(code) && /return\b/.test(code) && !/\bpass\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why does sliding the window beat slicing `sum(nums[i:i+k])` inside the loop?"',
+        opts: ['O(n) time, O(1) space — each step does 1 add + 1 subtract instead of re-summing k items (O(n·k))', 'O(log n) time, O(n) space — it cuts the array in half each step', 'O(n²) time, O(1) space — both approaches have identical complexity'],
+        ans: 0,
+        explain: 'Re-calling `sum(nums[i:i+k])` every iteration does k work × n steps = O(n·k). Adding the entering number and subtracting the leaving number stays O(1) per step → O(n) total and O(1) extra memory.'
+      }
     },
     {
       id: 'valid_brackets', pattern: 'Stack · O(n)',
@@ -554,7 +574,13 @@
         ['return not st', 'Catches unclosed opening brackets like "(((" · O(n)']
       ],
       starter: 'def valid_brackets(s):\n    # Return True if brackets ()[]{} are properly nested\n    pass\n',
-      offlineCheck: code => /def\s+valid_brackets/.test(code) && /\.pop\s*\(/.test(code) && /return\b/.test(code)
+      offlineCheck: code => /def\s+valid_brackets/.test(code) && /\.pop\s*\(/.test(code) && /return\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "What is the Time & Space complexity of validating brackets with a stack?"',
+        opts: ['O(n) time, O(n) space — each character is pushed/popped at most once; worst-case all opening brackets', 'O(n²) time, O(1) space — pop() scans the whole stack', 'O(n log n) time, O(log n) space — stack balances like a binary tree'],
+        ans: 0,
+        explain: '`append()` and `pop()` at the end of a Python list are both O(1). One pass over n chars = O(n) time; worst case (e.g. "((((") holds all n chars on the stack = O(n) space.'
+      }
     },
     {
       id: 'find_first_bad_commit', pattern: 'Binary Search · O(log n)',
@@ -567,7 +593,13 @@
         ['Big-O', 'Time O(log n) (~17 calls for 100k) · Space O(1)']
       ],
       starter: 'def find_first_bad_commit(n, is_bad):\n    # Return smallest commit in 1..n where is_bad(v) is True\n    pass\n',
-      offlineCheck: code => /def\s+find_first_bad_commit/.test(code) && /\/\/\s*2/.test(code) && /while\b/.test(code)
+      offlineCheck: code => /def\s+find_first_bad_commit/.test(code) && /\/\/\s*2/.test(code) && /while\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "If you have 1,000,000 commits, roughly how many `is_bad()` calls does binary search need?"',
+        opts: ['About 20 calls — O(log₂ n) time, O(1) space (cutting 1M in half ~20 times reaches 1)', 'About 500,000 calls — O(n/2) time', 'About 1,000 calls — O(√n) time'],
+        ans: 0,
+        explain: '2¹⁰ ≈ 1,000 and 2²⁰ ≈ 1,000,000! Anytime a loop cuts the remaining range in half (`// 2`), it is O(log n) — massively faster than scanning commits one by one.'
+      }
     },
     {
       id: 'merge_windows', pattern: 'Sort + Intervals · O(n log n)',
@@ -580,7 +612,13 @@
         ['Big-O', 'Time O(n log n) · Space O(n)']
       ],
       starter: 'def merge_windows(intervals):\n    # Merge overlapping [start, end] maintenance windows\n    pass\n',
-      offlineCheck: code => /def\s+merge_windows/.test(code) && /\.sort|sorted\s*\(/.test(code) && /max\s*\(/.test(code)
+      offlineCheck: code => /def\s+merge_windows/.test(code) && /\.sort|sorted\s*\(/.test(code) && /max\s*\(/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why is Merge Intervals O(n log n) even though the merge loop is only O(n)?"',
+        opts: ['Because sorting takes O(n log n), which dominates the O(n) merge pass (we drop smaller terms)', 'Because `max()` takes O(log n) per element', 'Because storing `out` makes time O(n²)'],
+        ans: 0,
+        explain: 'In Big-O, the slowest step wins: O(n log n) sort + O(n) single pass = O(n log n) total time, and O(n) space for the merged output list.'
+      }
     },
     {
       id: 'impacted_services', pattern: 'BFS Graph · O(V + E)',
@@ -593,10 +631,92 @@
         ['Big-O', 'Time O(V + E) · Space O(V)']
       ],
       starter: 'def impacted_services(graph, start):\n    # Return list of all services reachable from start (handle cycles!)\n    pass\n',
-      offlineCheck: code => /def\s+impacted_services/.test(code) && /\b(set|visited|seen)\b/.test(code) && /\b(while|def\s+dfs)\b/.test(code)
+      offlineCheck: code => /def\s+impacted_services/.test(code) && /\b(set|visited|seen)\b/.test(code) && /\b(while|def\s+dfs)\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "What do V and E mean in BFS O(V + E), and what happens if you forget `seen`?"',
+        opts: ['V = vertices (services), E = edges (links); forgetting `seen` causes an infinite loop on cyclic dependencies', 'V = values, E = errors; forgetting `seen` only slows it down to O(n log n)', 'V = variables, E = elements; `seen` is optional in Python dicts'],
+        ans: 0,
+        explain: 'Each service (Vertex) is enqueued at most once and each dependency arrow (Edge) is inspected once → O(V + E) time and O(V) space for `seen` + `queue`.'
+      }
+    },
+    {
+      id: 'two_sum_sorted', pattern: 'Two Pointers · O(n) / O(1)',
+      title: '7. Match Refund Total Across Sorted Transactions',
+      prompt: 'Given a SORTED list of transaction amounts `nums` and a `target` refund sum, return `[left_idx, right_idx]` of the two items adding up to `target` (or `[]` if none). Must run in O(n) time & O(1) extra space.',
+      example: '# Parallel pattern: inward two pointers on sorted array\ndef pair_sum(arr, goal):\n    l, r = 0, len(arr) - 1\n    while l < r:\n        s = arr[l] + arr[r]\n        if s == goal: return [l, r]\n        if s < goal: l += 1\n        else: r -= 1\n    return []',
+      keys: [
+        ['l, r = 0, len-1', 'Start pointers at smallest and largest ends'],
+        ['s < target -> l += 1', 'Sum too small? Move left up. Too big? Move right down.'],
+        ['Big-O', 'Time O(n) · Space O(1) — zero hash map needed when sorted!']
+      ],
+      starter: 'def two_sum_sorted(nums, target):\n    # Return [i, j] indices whose values sum to target in O(n) time, O(1) space\n    pass\n',
+      offlineCheck: code => /def\s+two_sum_sorted/.test(code) && /while\b/.test(code) && /return\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why can Two Pointers achieve O(1) extra space here whereas unsorted Two-Sum needs O(n) space?"',
+        opts: ['Sorted order lets two integer pointers (`l`, `r`) shrink the range without storing a hash map', 'Python lists compress themselves when sorted', 'Two pointers runs in O(log n) space'],
+        ans: 0,
+        explain: 'Because the array is sorted, moving `l += 1` always increases the sum and `r -= 1` always decreases it — each pointer crosses the array at most once: O(n) time, O(1) extra space!'
+      }
+    },
+    {
+      id: 'tree_total_size', pattern: 'Tree DFS Recursion · O(n)',
+      title: '8. Sum Total Storage Across Nested Folder Tree',
+      prompt: 'Given a folder tree node `{"size": int, "children": [node, ...]}` (or `None`), recursively return the total size of the folder and all nested subfolders.',
+      example: '# Parallel pattern: recursive DFS over org/tree nodes\ndef total_cost(node):\n    if not node: return 0\n    total = node["cost"]\n    for child in node.get("sub", []):\n        total += total_cost(child)\n    return total',
+      keys: [
+        ['if not node: return 0', 'Base case stops recursion safely on None/empty'],
+        ['for c in children', 'Visits every child subtree exactly once'],
+        ['Big-O', 'Time O(n) nodes · Space O(h) call stack (tree height)']
+      ],
+      starter: 'def tree_total_size(node):\n    # Return sum of node["size"] + all nested children (0 if node is None)\n    pass\n',
+      offlineCheck: code => /def\s+tree_total_size/.test(code) && /tree_total_size\s*\(/.test(code.slice(code.indexOf(':') + 1)) && /return\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "What is the Space complexity of recursive Tree DFS, and why isn\'t it O(1)?"',
+        opts: ['O(h) space (tree height) because each nested recursive call uses a frame on the Python call stack', 'O(1) space because we don\'t allocate any lists or dicts', 'O(n²) space because every node copies its children'],
+        ans: 0,
+        explain: 'Even with no extra lists, recursion uses the call stack up to the deepest branch (`h` = tree height: O(log n) for a balanced tree, O(n) for a skewed chain). Time is O(n) since every node is visited once.'
+      }
+    },
+    {
+      id: 'top_k_slowest', pattern: 'Heap / Top-K · O(n log k)',
+      title: '9. Top-K Slowest API Endpoints From Latency Logs',
+      prompt: 'Given `logs` as a list of `(endpoint, latency_ms)` tuples and integer `k`, return a list of the `k` slowest endpoint names ordered slowest-first (return `[]` if `k <= 0` or empty).',
+      example: '# Parallel pattern: heapq.nlargest for Top-K\nimport heapq\ndef top_k_errors(items, k):\n    if k <= 0: return []\n    top = heapq.nlargest(k, items, key=lambda x: x[1])\n    return [name for name, _ in top]',
+      keys: [
+        ['import heapq', 'Python built-in binary heap for streaming Top-K'],
+        ['heapq.nlargest(k, ...)', 'Tracks only the top k items instead of sorting all n'],
+        ['Big-O', 'Time O(n log k) · Space O(k)']
+      ],
+      starter: 'import heapq\n\ndef top_k_slowest(logs, k):\n    # Return the k slowest endpoint strings, slowest first\n    pass\n',
+      offlineCheck: code => /def\s+top_k_slowest/.test(code) && /\b(heapq|sorted|\.sort)\b/.test(code) && /return\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why is a size-k Heap (`O(n log k)`) better than sorting (`O(n log n)`) when finding the top 5 slowest routes out of 1,000,000 logs?"',
+        opts: ['Because keeping only k=5 items in a heap uses O(k) memory and log(5)≈2 ops per log instead of sorting 1M items', 'Because heaps are always O(1) time', 'Because Python cannot sort lists of tuples'],
+        ans: 0,
+        explain: 'When k is tiny compared to n (e.g., Top 5 of 1,000,000), a min-heap of size k runs in O(n log k) time and O(k) space — you don\'t even need to hold all 1M logs in memory at once!'
+      }
+    },
+    {
+      id: 'max_job_throughput', pattern: '1D Dynamic Programming · O(n)',
+      title: '10. Max Non-Adjacent Background Job Throughput',
+      prompt: 'Given per-slot job values `jobs`, you cannot run two adjacent slots back-to-back (cooldown). Return the maximum total job value possible (`0` if empty).',
+      example: '# Parallel pattern: 1D rolling DP (take vs skip)\ndef max_non_adj(vals):\n    prev2, prev1 = 0, 0\n    for v in vals:\n        best = max(prev1, prev2 + v)\n        prev2, prev1 = prev1, best\n    return prev1',
+      keys: [
+        ['max(prev1, prev2 + v)', 'At each slot: either SKIP it (prev1) or TAKE it (prev2 + v)'],
+        ['prev2, prev1 = ...', 'Only need the last 2 answers — no full DP array needed!'],
+        ['Big-O', 'Time O(n) · Space O(1) (vs O(2ⁿ) naive recursion!)']
+      ],
+      starter: 'def max_job_throughput(jobs):\n    # Return max sum choosing no two adjacent slots\n    pass\n',
+      offlineCheck: code => /def\s+max_job_throughput/.test(code) && /\bmax\s*\(/.test(code) && /\bfor\b/.test(code),
+      bigO: {
+        q: 'Interviewer asks: "Why does rolling 1D DP crush naive recursive take/skip here?"',
+        opts: ['Naive recursion re-solves overlapping subproblems in O(2ⁿ) exponential time; rolling DP keeps 2 variables in O(n) time, O(1) space', 'Rolling DP runs in O(log n) time', 'Both are O(n), DP is just shorter'],
+        ans: 0,
+        explain: 'That\'s the whole secret of Dynamic Programming: remember previous sub-answers instead of recomputing them! Keeping just `prev2` and `prev1` drops exponential O(2ⁿ) down to a single O(n) pass with O(1) space.'
+      }
     }
   ];
-  let dsaPos = 0, dsaDrafts = {}, dsaFb = {}, dsaShowPat = true;
+  let dsaPos = 0, dsaDrafts = {}, dsaFb = {}, dsaShowPat = true, dsaShowBigOKey = false, dsaBigOAns = {};
 
   // Browser-native Spoken Walkthrough Voice-to-Text (Web Speech API — 0 external API keys)
   let activeRecog = null, speakTimerId = null, speakSecs = 60, speakTargetId = '';
@@ -707,17 +827,33 @@
       if (dsaDrafts[p.id] === undefined) dsaDrafts[p.id] = p.starter;
       const fb = dsaFb[p.id];
       const liveReady = !!(LIVE.active && LIVE.enabled);
-      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge purple">${esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Solved</span>' : ''}</div><div class="row"><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
+      const patOpen = !S.blindMode && dsaShowPat;
+      const boPick = dsaBigOAns[p.id];
+      const boOk = boPick === p.bigO.ans;
+      $('drBody').innerHTML = `${tabs}<div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="row"><span class="badge purple">${esc(p.pattern)}</span><span class="badge ${liveReady ? 'good' : 'info'}">${liveReady ? '⚡ Real Python unittest' : 'Browser Check (Live PC runs real Python)'}</span>${S.dsaSolved[p.id] ? '<span class="badge good">✓ Code Passed</span>' : ''}${boOk ? '<span class="badge good">✓ Big-O Defended</span>' : ''}</div><div class="row"><button type="button" class="btn sm" id="dsaPrev">←</button><span class="small muted">${dsaPos + 1}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dsaNext">→</button></div></div>`
         + `<b style="display:block;margin-bottom:4px">${esc(p.title)}</b><p class="small" style="margin:0 0 8px;color:#cbd5e1">${esc(p.prompt)}</p>`
-        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>Pattern Blueprint · ${esc(p.pattern)}</span><button type="button" class="btn sm ${dsaShowPat ? 'primary' : ''}" id="dsaPatBtn">${dsaShowPat ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button></div>${dsaShowPat ? `<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel pattern (mirror structure below ↓):</div><pre class="pattern-code">${highlight(p.example)}</pre></div><div><div class="small muted" style="margin-bottom:3px">Key lines &amp; Big-O:</div><div class="pattern-keys">${p.keys.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div></div></div>` : ''}</div>`
+        + `<div class="viz-strip" style="border:1px solid #244066;border-radius:7px;margin-bottom:8px"><div class="viz-head"><span>Pattern Blueprint · ${esc(p.pattern)}</span><button type="button" class="btn sm ${patOpen ? 'primary' : ''}" id="dsaPatBtn">${patOpen ? '📖 Worked Pattern ▴' : '📖 Worked Pattern ▾'}</button><button type="button" class="btn sm ${dsaShowBigOKey ? 'primary' : ''}" id="dsaBigOKeyBtn">${dsaShowBigOKey ? '📊 Big-O Visual Cheat Sheet ▴' : '📊 Big-O Visual Cheat Sheet ▾'}</button></div>`
+        + (dsaShowBigOKey ? `<div class="pattern-keys" style="max-height:175px;margin-bottom:${patOpen ? '8px' : '0'}">${BIGO_VISUAL_KEY.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div>` : '')
+        + (patOpen ? `<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel pattern (mirror structure below ↓):</div><pre class="pattern-code">${highlight(p.example)}</pre></div><div><div class="small muted" style="margin-bottom:3px">Key lines &amp; Big-O:</div><div class="pattern-keys">${p.keys.map(([k, v]) => `<div class="pattern-key-row"><code>${esc(k)}</code> ${esc(v)}</div>`).join('')}</div></div></div>` : '')
+        + `</div>`
         + `<div id="dsaEdSlot"></div>`
         + `<div class="row" style="margin-top:8px"><button type="button" class="btn primary sm" id="dsaRunBtn">▶ Run Python Tests</button><button type="button" class="btn sm" id="dsaRstBtn">Reset Starter</button></div>`
-        + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`;
-      $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 145));
+        + `<div class="fb ${fb ? (fb.ok ? 'fb-good' : 'fb-bad') : ''}" style="white-space:pre-wrap;font-family:${fb && fb.mono ? 'var(--mono)' : 'inherit'}">${fb ? esc(fb.msg) : ''}</div>`
+        + `<div class="chat-msg" style="margin-top:8px;border-color:${boOk ? '#166534' : '#334866'}"><div class="small" style="color:#7dd3fc;font-weight:700;margin-bottom:5px">📊 BIG-O INTERVIEW DEFENSE (PLAIN ENGLISH — SPOT IT BY CODE SHAPE)</div><div style="font-size:12.5px;margin-bottom:6px">${esc(p.bigO.q)}</div><div class="def-opts">${p.bigO.opts.map((o, i) => `<button type="button" class="btn sm" data-dsabo="${i}" aria-pressed="${boPick === i}">${esc(o)}</button>`).join('')}</div>${boPick !== undefined ? `<div class="fb ${boOk ? 'fb-good' : 'fb-bad'}" style="margin:6px 0 0">${boOk ? '✓ Nailed it! ' : '✗ Look at the loop/data-structure shape: '}${esc(p.bigO.explain)}</div>` : ''}</div>`;
+      $('dsaEdSlot').append(makeEditor('dsaCode', dsaDrafts[p.id], v => { dsaDrafts[p.id] = v; }, 140));
       $('dsaPrev').onclick = () => { dsaPos--; renderDrills(); };
       $('dsaNext').onclick = () => { dsaPos++; renderDrills(); };
       $('dsaPatBtn').onclick = () => { dsaShowPat = !dsaShowPat; renderDrills(); };
+      $('dsaBigOKeyBtn').onclick = () => { dsaShowBigOKey = !dsaShowBigOKey; renderDrills(); };
       $('dsaRstBtn').onclick = () => { dsaDrafts[p.id] = p.starter; delete dsaFb[p.id]; renderDrills(); };
+      $('drBody').querySelectorAll('[data-dsabo]').forEach(b => {
+        b.onclick = () => {
+          const i = Number(b.dataset.dsabo);
+          dsaBigOAns[p.id] = i;
+          playChime(i === p.bigO.ans ? 'good' : 'bad');
+          renderDrills();
+        };
+      });
       $('dsaRunBtn').onclick = async () => {
         const code = dsaDrafts[p.id] || '';
         if (liveReady) {
@@ -1015,7 +1151,7 @@
     const ftMax = MISSIONS.length * 2;
     const bhCnt = Object.keys(S.bugHuntSolved).length, psCnt = Object.keys(S.parsonsSolved).length, evCnt = Object.keys(S.aiEvalSolved).length, pmCnt = Object.keys(S.postmortemSolved).length, dsaCnt = Object.keys(S.dsaSolved || {}).length, lxCnt = Object.keys(S.linuxSolved || {}).length;
     const skills = computeSkillMastery();
-    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/3 · 🧠 DSA: ${dsaCnt}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + DSA</span><b>${lxCnt + dsaCnt}/${3 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
+    $('dbBody').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="badge info">${esc(V.label)}</span><div class="row"><span class="badge purple">⚡ Blind Solves: ${blindCnt}</span><span class="badge good">🐧 Linux: ${lxCnt}/6 · 🧠 DSA: ${dsaCnt}/${DSA_PROBLEMS.length}</span><button type="button" class="btn sm" id="dbVariantBtn">🎲 New Shift →</button></div></div><div class="debrief-grid"><div class="stat-tile"><span class="small muted">Sprint Tickets</span><b>${cl}/${MISSIONS.length}</b></div><div class="stat-tile"><span class="small muted">First-Try Gold</span><b>${ftTotal}/${ftMax}</b></div><div class="stat-tile"><span class="small muted">Linux + DSA</span><b>${lxCnt + dsaCnt}/${6 + DSA_PROBLEMS.length}</b></div><div class="stat-tile"><span class="small muted">Interview &amp; AI Eval</span><b>${bhCnt + psCnt + evCnt + pmCnt}/${BUG_HUNTS.length + PARSONS_TASKS.length + AI_EVALS.length + POSTMORTEMS.length}</b></div></div><div class="small muted" style="font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-top:8px">Job-Readiness Skill Mastery</div><div class="skill-grid">${skills.map(sk => `<div class="skill-item"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${sk.name}</span><span class="small" style="color:${sk.pct >= 75 ? '#bbf7d0' : '#93c5fd'}">${sk.pct}%</span></div><div class="skill-bar"><span style="width:${sk.pct}%"></span></div></div>`).join('')}</div><div class="row" style="margin:10px 0"><button type="button" class="btn primary sm" id="exportMdBtn">Export Interview STAR Sheet (.md)</button><button type="button" class="btn good sm" id="dbDsaBtn">🧠 DSA Patterns →</button><button type="button" class="btn sm" id="dbEvalBtn">⚖️ AI Eval Arena →</button></div><table class="data-tbl"><tr><th>Ticket</th><th>Stage</th><th>Status</th></tr>${MISSIONS.map((m, i) => `<tr><td>${m.code}</td><td>${esc(m.title)}</td><td>${S.closed[i] ? (S.blindSolves[i] ? '⚡ Closed (Blind)' : '✓ Closed') : 'Open'}</td></tr>`).join('')}</table>`;
     $('dbVariantBtn').onclick = () => { $('debriefModal').classList.remove('open'); openResetModal(); };
     $('dbDsaBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'dsa'; renderDrills(); $('drillsModal').classList.add('open'); };
     $('dbEvalBtn').onclick = () => { $('debriefModal').classList.remove('open'); drMode = 'aieval'; renderDrills(); $('drillsModal').classList.add('open'); };
@@ -1024,7 +1160,7 @@
         if (!S.closed[i]) return '';
         return `### ${m.code} · ${m.title}${S.blindSolves[i] ? ' (⚡ Blind Solve)' : ''}\n- **Situation:** ${m.desc}\n- **Action & Fix:** ${S.handoffs[i] || m.defense[0].explain}\n- **Result / Talking Point:** ${m.defense[1] ? m.defense[1].explain : m.defense[0].explain}\n`;
       }).filter(Boolean).join('\n');
-      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/3 | DSA Patterns: ${dsaCnt}/${DSA_PROBLEMS.length} | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
+      const md = `# OrderFlow Interview Readiness & STAR Walkthrough Sheet\n- Sprint Tickets: ${cl}/${MISSIONS.length} closed | Blind Solves: ${blindCnt} | Spaced Recall Streak: ${S.recallStreak}\n- Real Linux Lab: ${lxCnt}/6 | DSA Patterns: ${dsaCnt}/${DSA_PROBLEMS.length} | First-Try Defense: ${ftTotal}/${ftMax}\n- Interview Drills: On-Call ${S.oncallSolved}, Bug Hunt ${bhCnt}/${BUG_HUNTS.length}, Workflow Order ${psCnt}/${PARSONS_TASKS.length}, AI Eval ${evCnt}/${AI_EVALS.length}, Postmortems ${pmCnt}/${POSTMORTEMS.length}\n\n## Job-Readiness Skill Mastery\n` + skills.map(sk => `- **${sk.name}:** ${sk.pct}%`).join('\n') + `\n\n## STAR Interview Talking Points (Completed Tickets)\n${starStories || '(Close tickets to populate your STAR walkthrough stories.)'}\n`;
       const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
       const a = document.createElement('a'); a.href = url; a.download = 'orderflow-interview-star-sheet.md'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000); showToast('✓ Exported Interview STAR Walkthrough Sheet (.md)');

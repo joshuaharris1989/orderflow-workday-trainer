@@ -205,6 +205,16 @@ class TestLiveBridge(unittest.TestCase):
         b_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "find_first_bad_commit"}, "files": {"src/solution.py": "def find_first_bad_commit(n, is_bad):\n    lo, hi = 1, n\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if is_bad(mid): hi = mid\n        else: lo = mid + 1\n    return lo\n"}})
         self.assertTrue(b_good["ok"], b_good)
 
+        # 5. Four new DSA patterns (Two Pointers, Tree DFS, Heap Top-K, 1D DP)
+        tp_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "two_sum_sorted"}, "files": {"src/solution.py": "def two_sum_sorted(nums, target):\n    l, r = 0, len(nums) - 1\n    while l < r:\n        s = nums[l] + nums[r]\n        if s == target: return [l, r]\n        if s < target: l += 1\n        else: r -= 1\n    return []\n"}})
+        self.assertTrue(tp_good["ok"], tp_good)
+        tr_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "tree_total_size"}, "files": {"src/solution.py": "def tree_total_size(node):\n    if not node: return 0\n    return node['size'] + sum(tree_total_size(c) for c in node.get('children', []))\n"}})
+        self.assertTrue(tr_good["ok"], tr_good)
+        hp_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "top_k_slowest"}, "files": {"src/solution.py": "import heapq\ndef top_k_slowest(logs, k):\n    if k <= 0: return []\n    return [ep for ep, _ in heapq.nlargest(k, logs, key=lambda x: x[1])]\n"}})
+        self.assertTrue(hp_good["ok"], hp_good)
+        dp_good = self._post("/api/python", {"suite": "dsa", "ctx": {"problemId": "max_job_throughput"}, "files": {"src/solution.py": "def max_job_throughput(jobs):\n    prev2, prev1 = 0, 0\n    for j in jobs:\n        prev2, prev1 = prev1, max(prev1, prev2 + j)\n    return prev1\n"}})
+        self.assertTrue(dp_good["ok"], dp_good)
+
 
 if __name__ == "__main__":
     unittest.main()

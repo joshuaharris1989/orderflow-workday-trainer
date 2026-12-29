@@ -29,14 +29,14 @@ The simulator includes **21 connected tickets** organized into **5 chapters** (~
 - **9 Desktop Apps + Real-Feel Shared Shell:** TeamChat, Sprint Board, VS Code, Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal — with a shared shell engine supporting `ls -la`, `cat`, `grep`, `git diff`, `git branch`, `docker ps`, `docker images`, `curl -i`, `lsof`, `chmod`, `pytest -v`, and `| grep` pipes.
 - **Guided vs `⚡ Blind Exam` Mode & Spaced Repetition:** Toggle **Blind Exam** anytime in the top bar to replace step-by-step instructions with realistic vague coworker tickets and disable terminal autocomplete. Built-in 30-second **Spaced Recall** checks resurface earlier commands and missed defense topics before new tickets.
 - **Half-Screen Responsive Tab Mode:** On narrow/half-screen viewports (`<1120px`), OrderFlow automatically switches from side-by-side windows to full-width tabbed apps (`Alt+1` / `Alt+2`) so editors and tables stay spacious.
-- **Interview & Active-Recall Suite:** Procedural Endless On-Call queue, **6 Workplace DSA Patterns** (real Python `unittest` + Big-O speed checks in Live PC Mode), **🐧 Real Linux Lab** (disposable `--network=none` Docker Debian shell with 3 live broken-server scenarios), 2-step Blind AI Eval Arena, unassisted **Postmortem** & **15m Mock Screen** drills with **`🎙️ Speak Your Answer` (Web Speech voice-to-text)**, Bug Hunts, operational step ordering, and an exportable Markdown STAR walkthrough sheet.
+- **Interview & Active-Recall Suite:** Procedural Endless On-Call queue, **10 Workplace DSA Patterns + Plain-English Big-O Defense** (real Python `unittest` + Big-O speed checks in Live PC Mode), **🐧 Real Linux Lab (6 Scenarios)** (disposable `--network=none` Docker Debian shell: port hog, `chmod`, log pipes, `502` reverse proxy, disk bloat, config hunt), 2-step Blind AI Eval Arena, unassisted **Postmortem** & **15m Mock Screen** drills with **`🎙️ Speak Your Answer` (Web Speech voice-to-text)**, Bug Hunts, operational step ordering, and an exportable Markdown STAR walkthrough sheet.
 - **Runnable Local Companion Lab (`real-lab/`):** Real Python 3 + SQLite3 (`EXPLAIN QUERY PLAN`, parameterized SQL, JWT expiry, cursor pagination) + optional Docker lab you can run directly on your PC (`python real-lab/verify_local.py`).
 
 ## Project Structure
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~699 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~715 KB, 0 external deps)
 ├── Start-OrderFlow-Live.bat    # 1-click Windows launcher for Live PC Engine (http://127.0.0.1:8787)
 ├── Pin-To-Desktop.bat          # Creates an "OrderFlow Live PC" shortcut on your Windows Desktop
 ├── src/

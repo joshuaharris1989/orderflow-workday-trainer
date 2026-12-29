@@ -749,10 +749,28 @@
       chips: ['cat /var/log/orderflow.log', 'ls -la /etc/orderflow/secret.conf', 'chmod 644 /etc/orderflow/secret.conf', '/opt/start_api.sh', 'curl -i http://127.0.0.1:8080/health']
     },
     {
-      id: 'log_forensics', title: '3. Log Forensics (grep | awk | uniq)',
+      id: 'log_forensics', title: '3. Log Forensics (grep | awk)',
       goal: '2,000 lines in /var/log/nginx-access.log hide one abusive IP hammering POST /api/login with 429s. Use real Linux pipes to find the top offender IP and write it to /tmp/blocked_ip.txt.',
       pattern: 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5\necho <OFFENDER_IP> > /tmp/blocked_ip.txt',
       chips: ['wc -l /var/log/nginx-access.log', 'grep "429" /var/log/nginx-access.log | awk \'{print $1}\' | sort | uniq -c | sort -rn | head -n 5', 'cat /tmp/blocked_ip.txt']
+    },
+    {
+      id: 'proxy_502', title: '4. Proxy 502 Bad Gateway',
+      goal: 'Reverse proxy on :8080 is returning real HTTP 502 Bad Gateway because upstream :9000 is down. Inspect /var/log/proxy.log & ss -tlnp, start /opt/start_upstream.sh, and verify curl -i http://127.0.0.1:8080/health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ncat /var/log/proxy.log\nss -tlnp\n/opt/start_upstream.sh\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['curl -i http://127.0.0.1:8080/health', 'cat /var/log/proxy.log', 'ss -tlnp', '/opt/start_upstream.sh']
+    },
+    {
+      id: 'disk_bloat', title: '5. Disk Bloat (du / truncate)',
+      goal: 'orderflow-api on :8080 returns HTTP 507 Insufficient Storage due to a runaway log file under /var/log. Find the huge file with du -sh /var/log/*, empty it safely with truncate -s 0, and verify /health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ndu -sh /var/log/*\ntruncate -s 0 /var/log/debug-dump.log\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['curl -i http://127.0.0.1:8080/health', 'du -sh /var/log/*', 'truncate -s 0 /var/log/debug-dump.log']
+    },
+    {
+      id: 'config_hunt', title: '6. Config Hunt (grep -rn)',
+      goal: 'orderflow-api returns 503 Config Mismatch because API_TOKEN in /etc/orderflow/service.conf doesn\'t match the expected prod token. Find the expected token with grep -rn API_TOKEN /etc/orderflow, update service.conf, and verify /health.',
+      pattern: 'curl -i http://127.0.0.1:8080/health\ngrep -rn API_TOKEN /etc/orderflow\necho "API_TOKEN=prod-9941" > /etc/orderflow/service.conf\ncurl -i http://127.0.0.1:8080/health',
+      chips: ['curl -i http://127.0.0.1:8080/health', 'grep -rn API_TOKEN /etc/orderflow', 'cat /etc/orderflow/service.conf']
     }
   ];
 
@@ -761,7 +779,7 @@
     const ll = S.linuxLab || (S.linuxLab = { tab: 'win', scenario: 'port_hog', running: false, log: [] });
     const dockerReady = !!(LIVE.active && LIVE.enabled && LIVE.caps && LIVE.caps.docker);
     const solvedLx = Object.keys(S.linuxSolved || {}).length;
-    const wtTabsHtml = `<div class="wt-tabs"><button type="button" class="wt-tab" data-wtab="win" style="border:0;opacity:${ll.tab === 'win' ? '1' : '.65'};background:${ll.tab === 'win' ? '#0c0c0c' : '#1f1f1f'}"><span>&gt;_</span><span>Windows PowerShell</span></button><button type="button" class="wt-tab" data-wtab="linux" style="border:0;opacity:${ll.tab === 'linux' ? '1' : '.65'};background:${ll.tab === 'linux' ? '#0c0c0c' : '#1f1f1f'}"><span>🐧</span><span>Real Linux Lab (${solvedLx}/3)</span>${dockerReady ? '<span class="badge good" style="padding:0 5px;font-size:10px">Docker</span>' : ''}</button></div>`;
+    const wtTabsHtml = `<div class="wt-tabs"><button type="button" class="wt-tab" data-wtab="win" style="border:0;opacity:${ll.tab === 'win' ? '1' : '.65'};background:${ll.tab === 'win' ? '#0c0c0c' : '#1f1f1f'}"><span>&gt;_</span><span>Windows PowerShell</span></button><button type="button" class="wt-tab" data-wtab="linux" style="border:0;opacity:${ll.tab === 'linux' ? '1' : '.65'};background:${ll.tab === 'linux' ? '#0c0c0c' : '#1f1f1f'}"><span>🐧</span><span>Real Linux Lab (${solvedLx}/${LINUX_SCENARIOS.length})</span>${dockerReady ? '<span class="badge good" style="padding:0 5px;font-size:10px">Docker</span>' : ''}</button></div>`;
 
     if (ll.tab === 'linux') {
       const sc = LINUX_SCENARIOS.find(x => x.id === ll.scenario) || LINUX_SCENARIOS[0];
