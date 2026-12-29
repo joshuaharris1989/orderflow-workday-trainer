@@ -5,18 +5,19 @@
     S.mission = Math.max(0, Math.min(MISSIONS.length - 1, idx));
     S.boardSel = S.mission;
     S.incident = '';
-    if (S.mission === 1) S.vscFile = 'docker-compose.yml';
-    else if (S.mission === 4) { S.vscFile = 'src/cart.py'; S.browser.tab = 'pr'; }
-    else if (S.mission === 6) S.vscFile = 'src/orders_get.py';
-    else if (S.mission === 8) { S.vscFile = 'src/cors_config.py'; S.browser.tab = 'web'; }
-    else if (S.mission === 9) S.vscFile = '.gitignore';
-    else if (S.mission === 10) { S.vscFile = '.github/workflows/ci.yml'; S.browser.tab = 'ci'; }
-    else if (S.mission === 11) { S.vscFile = 'src/user_search.py'; S.api.activeReq = 'sqli'; }
-    else if (S.mission === 12) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
-    else if (S.mission === 13) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
-    if (S.mission === 2) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
-    if (S.mission === 5) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
-    if (S.mission === 6) S.api.activeReq = 'security';
+    if (S.mission === 1) S.vscFile = 'Dockerfile';
+    else if (S.mission === 2) S.api.activeReq = 'fresh';
+    else if (S.mission === 3) S.vscFile = 'docker-compose.yml';
+    else if (S.mission === 4) { S.api.activeReq = 'local'; S.api.ddService = 'orderflow-api'; }
+    else if (S.mission === 6) { S.vscFile = 'src/cart.py'; S.browser.tab = 'pr'; }
+    else if (S.mission === 7) { S.api.activeReq = 'staging'; S.api.ddService = 'orderflow-stg'; }
+    else if (S.mission === 8) { S.vscFile = 'src/orders_get.py'; S.api.activeReq = 'security'; }
+    else if (S.mission === 10) { S.vscFile = 'src/cors_config.py'; S.browser.tab = 'web'; }
+    else if (S.mission === 11) S.vscFile = '.gitignore';
+    else if (S.mission === 12) { S.vscFile = '.github/workflows/ci.yml'; S.browser.tab = 'ci'; }
+    else if (S.mission === 13) { S.vscFile = 'src/user_search.py'; S.api.activeReq = 'sqli'; }
+    else if (S.mission === 14) { S.vscFile = 'src/payments.py'; S.api.activeReq = 'payments'; }
+    else if (S.mission === 15) { S.vscFile = 'src/order_report.py'; S.api.ddService = 'orderflow-api'; const pi = S.api.logs.findIndex(l => l.id === 'perf-114'); if (pi !== -1) S.api.selectedLog = pi; }
     saveStorage();
     renderAll();
     if (showConcept && !S.seenConcepts[S.mission] && !S.closed[S.mission]) showConceptPopup(S.mission);

@@ -42,6 +42,7 @@
     ];
     const apiTokens = ['local-dev-token', 'dev-api-key-7', 'orderflow-dev-9', 'local-bearer-4'];
     const apiOrders = ['A-102', 'B-204', 'C-318', 'D-405', 'E-512'];
+    const freshOrders = ['A-105', 'B-210', 'C-325', 'D-418', 'E-529'];
     const stgTokens = ['staging-dev-token', 'stg-token-88', 'stg-checkout-key', 'stg-edge-token'];
     const stgZips = ['94107', '02139', '07030', '01851', '06511'];
     const stgOrders = ['S-409', 'S-518', 'S-627', 'S-734'];
@@ -65,7 +66,7 @@
       label: s === 0 ? 'Shift #1 (Canonical)' : `Shift #${s + 1} (Variant)`,
       branch: pick(branches, 6),
       docker: { port: dPort, freePort: dFree, env: pick(envs, 7) },
-      api: { token: pick(apiTokens, 8), orderId: pick(apiOrders, 9), custId: user.id },
+      api: { token: pick(apiTokens, 8), orderId: pick(apiOrders, 9), freshOrderId: pick(freshOrders, 15), custId: user.id },
       user,
       owner,
       extraUsers: [{ id: 93, email: 'ann@example.com', locked: false }, { id: 104, email: 'kai@example.com', locked: false }],
@@ -83,17 +84,18 @@
     { key: 'chat', label: 'TeamChat', title: 'TeamChat — #incidents', glyph: '💬', cls: 'g-chat', unlockAt: 0 },
     { key: 'board', label: 'Sprint Board', title: 'OrderFlow Sprint Board — Kanban', glyph: '📋', cls: 'g-board', unlockAt: 1 },
     { key: 'vscode', label: 'VS Code', title: 'Visual Studio Code — orderflow', glyph: '&lt;/&gt;', cls: 'g-vscode', unlockAt: 0 },
-    { key: 'docker', label: 'Docker', title: 'Docker Desktop — Containers', glyph: '🐳', cls: 'g-docker', unlockAt: 1 },
-    { key: 'datadog', label: 'Datadog', title: 'Datadog — Log Explorer', glyph: 'DD', cls: 'g-datadog', unlockAt: 2 },
     { key: 'postman', label: 'Postman', title: 'Postman — OrderFlow Workspace', glyph: 'PM', cls: 'g-postman', unlockAt: 2 },
-    { key: 'supabase', label: 'Supabase', title: 'Supabase Studio — public', glyph: '⚡', cls: 'g-supabase', unlockAt: 3 },
-    { key: 'github', label: 'Browser', title: 'Browser — GitHub, Actions CI & DevTools F12', glyph: '🌐', cls: 'g-github', unlockAt: 4 },
-    { key: 'terminal', label: 'Terminal', title: 'Windows Terminal — PowerShell', glyph: '&gt;_', cls: 'g-terminal', unlockAt: 5 }
+    { key: 'supabase', label: 'Supabase', title: 'Supabase Studio — public', glyph: '⚡', cls: 'g-supabase', unlockAt: 2 },
+    { key: 'docker', label: 'Docker', title: 'Docker Desktop — Containers', glyph: '🐳', cls: 'g-docker', unlockAt: 3 },
+    { key: 'datadog', label: 'Datadog', title: 'Datadog — Log Explorer', glyph: 'DD', cls: 'g-datadog', unlockAt: 4 },
+    { key: 'github', label: 'Browser', title: 'Browser — GitHub, Actions CI & DevTools F12', glyph: '🌐', cls: 'g-github', unlockAt: 6 },
+    { key: 'terminal', label: 'Terminal', title: 'Windows Terminal — PowerShell', glyph: '&gt;_', cls: 'g-terminal', unlockAt: 7 }
   ];
 
   const REPO_FILES = {
     'README.md': `# OrderFlow Backend\n\nSimulated e-commerce API repository (Flask + Postgres + Docker).\n\nKey folders:\n  src/      Backend routes, schema validation, auth & payments\n  tests/    Pytest regression checks\n  web/      Browser checkout script\n\n(Reference overview only — follow the blue NEXT bar at the top for your current ticket step.)\n`,
     '.env.example': `# Fictional local training tokens — NEVER commit real secrets\nNODE_ENV=development\n${V.docker.env}=local-dev\nLOCAL_API_TOKEN=${V.api.token}\nSTAGING_API_TOKEN=${V.stg.token}\nPORT=${V.docker.port}\n`,
+    'Dockerfile': `# Build the OrderFlow Python API image (complete the missing instructions)\nFROM python:3.12-slim\nWORKDIR /app\n# Add COPY, RUN pip install, EXPOSE ${V.docker.port}, and CMD below\n`,
     '.gitignore': `# Local ignores\n__pycache__/\n*.pyc\n.venv/\n`,
     'requirements.txt': `# Python dependencies\nflask==3.0.3\npytest==8.2.0\nreqeusts==2.31.0\n`,
     '.github/workflows/ci.yml': `name: OrderFlow CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.12"\n      - name: Run tests\n        run: pytest -q\n`,
@@ -114,6 +116,10 @@
   };
 
   const DEFAULT_DRAFTS = {
+    dockerfile: REPO_FILES['Dockerfile'],
+    localEnv: '',
+    freshApiBody: '',
+    freshSql: '',
     compose: REPO_FILES['docker-compose.yml'],
     apiHeaders: [
       { k: 'Content-Type', v: 'application/json' },

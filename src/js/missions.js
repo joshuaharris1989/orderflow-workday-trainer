@@ -32,7 +32,7 @@
         ],
         cta: 'Open VS Code for #101 →'
       },
-      unlockMsg: 'The orderflow repository is cloned on your feature branch. Next: diagnose why orderflow-api fails to start in Docker (#102).',
+      unlockMsg: 'The orderflow repository is cloned on your feature branch. Next: set up your local .env, complete the Dockerfile, and make your first real Git commit (#102).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'Open VS Code from the desktop or bottom taskbar.' },
         { text: `Run these 4 commands in VS Code Terminal: git clone https://git.local/team/orderflow.git → cd orderflow → git switch -c ${V.branch} → git status` },
@@ -44,7 +44,94 @@
       ]
     },
     {
-      id: 1, code: '#102', short: 'Docker', title: 'Boot the Local Stack',
+      id: 1, code: '#102', short: 'Build', title: 'Local .env, Dockerfile & First Commit',
+      pair: ['chat', 'vscode'],
+      requester: { name: 'Sam', role: 'Senior Dev', avatar: 'S', color: '#2563eb' },
+      desc: 'Before debugging containers, learn how one is built: copy .env.example to local .env, complete the Dockerfile to package the Python API, build the image, and commit + push with Git.',
+      concept: {
+        title: 'Primer · Dockerfiles, Local .env & Git Add/Commit/Push',
+        analogy: 'A <b>Dockerfile</b> is the step-by-step recipe that builds a container image (base OS + dependencies + app code + startup command). Once it builds cleanly, <b>git add → git commit → git push</b> saves your changes to your feature branch.',
+        example: '# Parallel Dockerfile (Billing Service)\nFROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .\nEXPOSE 5000\nCMD ["python", "app.py"]',
+        lead: 'Select any Dockerfile or Git instruction to see what it does:',
+        tokens: [
+          ['cp .env.example .env', 'Copies the safe template into your own untracked local .env file for workstation settings.'],
+          ['FROM / WORKDIR / COPY', 'Picks the base Python image, sets /app as the working folder, and copies requirements.txt + source code in.'],
+          ['RUN pip install ... / CMD', 'RUN installs dependencies while building the image; CMD defines the command that starts the server.'],
+          ['git add / commit / push', 'Stages your edited file (add), records a titled snapshot locally (commit -m), and uploads your branch (push).']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Why do Dockerfiles usually COPY requirements.txt and RUN pip install BEFORE "COPY . ."?',
+          options: [
+            'Docker caches layers, so changing Python app code later will not force pip to re-download every package.',
+            'Python refuses to import packages unless requirements.txt is copied separately.'
+          ],
+          answer: 0,
+          explain: 'Correct. Layer caching makes rebuilds fast whenever your source code changes but dependencies stay the same.'
+        },
+        glossary: [
+          ['Dockerfile', 'Text blueprint listing the exact steps Docker follows to build a runnable image.'],
+          ['docker build -t name .', 'Executes Dockerfile in the current directory (.) and tags (-t) the resulting image.'],
+          ['git add / git commit', 'add chooses which modified files go into the next snapshot; commit saves that snapshot with a message.'],
+          ['git push', 'Uploads your local branch commits to the shared remote repository for review.']
+        ],
+        cta: 'Open VS Code for #102 →'
+      },
+      unlockMsg: 'You created .env, built the orderflow-api image from a real Dockerfile, and pushed your first Git commit. Next: write a JSON API request and SQL verification query from scratch (#103).',
+      hints: [
+        { text: 'Step 1: In VS Code terminal, run: cp .env.example .env' },
+        { text: 'Step 2: In Dockerfile, add COPY requirements.txt ., RUN pip install -r requirements.txt, COPY . ., and CMD ["python", "src/routes.py"], then run: docker build -t local/orderflow-api .' },
+        { text: `Step 3: Stage, commit & push: git add Dockerfile → git commit -m "Add API Dockerfile" → git push -u origin ${V.branch}` }
+      ],
+      defense: [
+        { q: 'What is the difference between RUN and CMD inside a Dockerfile?', options: ['RUN executes during docker build to assemble the image (like installing packages); CMD defines the default process started when a container runs.', 'CMD runs first during build and RUN starts the web server.', 'They are interchangeable aliases in Docker.'], answer: 0, wrong: ['', 'Build-time setup uses RUN; container startup uses CMD.', 'RUN bakes filesystem layers at build time, while CMD runs when the container launches.'], explain: 'Build-time dependencies belong in RUN; runtime startup belongs in CMD.' },
+        { q: 'Why should you stage specific files (git add Dockerfile) and check git status before committing?', options: ['Prevents accidentally staging untracked local secrets like .env or stray debug files.', 'Git cannot commit more than one file at a time.', 'git add automatically encrypts .env files.'], answer: 0, wrong: ['', 'Git can commit many files at once; selective staging prevents leaking secrets or unrelated edits.', 'Git never encrypts staged files — anything committed enters history as plain text.'], explain: 'Reviewing git status and staging intentionally is a core engineering habit.' }
+      ]
+    },
+    {
+      id: 2, code: '#103', short: 'Author', title: 'Write First JSON Request & SQL Query',
+      pair: ['postman', 'supabase'],
+      requester: { name: 'Nina', role: 'QA Lead', avatar: 'N', color: '#7c3aed' },
+      desc: 'Practice authoring from a blank slate: write a valid nested POST /orders JSON payload from an empty Postman body, then write a SELECT ... FROM orders WHERE ... query from an empty Supabase editor to verify it saved.',
+      concept: {
+        title: 'Primer · Writing Nested JSON & Basic SQL SELECT From Scratch',
+        analogy: 'Before debugging broken requests or complex JOINs, you need muscle memory writing clean <b>JSON</b> (curly braces, double-quoted keys, bare integers vs quoted strings) and basic <b>SQL SELECT ... FROM ... WHERE</b> from a blank editor.',
+        example: '// Parallel JSON payload (Invoices API)\n{\n  "invoice_id": "INV-204",\n  "client": {\n    "id": 19,\n    "email": "ops@example.test"\n  }\n}\n\n-- Parallel SQL verification\nSELECT invoice_id, client_id, status\nFROM invoices\nWHERE invoice_id = \'INV-204\';',
+        lead: 'Select any syntax rule to review before writing from scratch:',
+        tokens: [
+          ['{ "key": "value" }', 'JSON objects wrap key-value pairs in curly braces { }. All keys MUST use double quotes "".'],
+          ['"customer": { ... }', 'Nested objects place another { } block inside a key — remember commas between sibling fields, and NO trailing comma on the last field.'],
+          ['42 vs "42"', 'Unquoted digits are JSON integers; quoted characters are strings (emails & order IDs use quotes).'],
+          ['SELECT ... FROM orders WHERE', 'SQL reads columns from a table and filters matching rows using single-quoted text like \'A-105\'.']
+        ],
+        warmup: {
+          q: 'Warmup (ungraded): Which JSON snippet is 100% valid syntax?',
+          options: [
+            '{"order_id": "A-105", "customer": {"id": 42, "email": "maya@example.com"}}',
+            '{\'order_id\': \'A-105\', \'customer\': {id: 42, email: "maya@example.com",}}'
+          ],
+          answer: 0,
+          explain: 'Correct. Standard JSON requires double quotes around all keys and strings, and forbids trailing commas.'
+        },
+        glossary: [
+          ['JSON Object { }', 'Structured text format with double-quoted keys and typed values (string, number, boolean, object, array).'],
+          ['Schema Contract', 'Rules defining required field names, nesting, and types accepted by an API endpoint.'],
+          ['SQL String Literal', 'Text values inside SQL WHERE clauses use single quotes, e.g. WHERE order_id = \'A-105\'.']
+        ],
+        cta: 'Open Postman & Supabase for #103 →'
+      },
+      unlockMsg: 'You authored a valid nested JSON payload and verified the live row in Postgres from a blank slate. Now you are ready for real production debugging—starting with a crashing Docker stack (#104)!',
+      hints: [
+        { text: `In Postman ("POST /orders (Blank Slate)"), write a JSON object with "order_id": "${V.api.freshOrderId}" and nested "customer": { "id": ${V.user.id}, "email": "${V.user.email}" }.` },
+        { text: 'Click Send (or Ctrl+Enter) in Postman — 200 OK writes your brand-new order straight into public.orders.' },
+        { text: `In Supabase Studio (right), write: SELECT order_id, user_id, status FROM orders WHERE order_id = '${V.api.freshOrderId}'; and click ▶ Run.` }
+      ],
+      defense: [
+        { q: 'Why does JSON.parse reject {\'id\': 42,} even though similar syntax works in JavaScript or Python?', options: ['Strict JSON requires double-quoted keys/strings and forbids trailing commas so every language parses payloads identically.', 'JSON does not support integer values.', 'HTTP POST bodies cannot exceed 2 fields.'], answer: 0, wrong: ['', 'JSON supports bare integers like 42 cleanly.', 'HTTP POST bodies can hold arbitrarily nested JSON objects.'], explain: 'Strict JSON syntax guarantees cross-language interoperability between clients and APIs.' },
+        { q: 'Why verify your newly created API order directly with a SELECT query in the database?', options: ['Confirms the write actually persisted with the expected user_id and status rather than relying solely on an HTTP 200 response.', 'HTTP 200 responses delete records unless queried.', 'PostgreSQL requires a SELECT to unlock INSERT statements.'], answer: 0, wrong: ['', 'HTTP 200 never deletes rows; querying the DB verifies true end-to-end persistence.', 'INSERT commits independently; SELECT is how engineers verify state end-to-end.'], explain: 'Checking database state after API writes catches silent persistence or mapping bugs.' }
+      ]
+    },
+    {
+      id: 3, code: '#104', short: 'Docker', title: 'Boot the Local Stack',
       pair: ['docker', 'vscode'],
       requester: { name: 'Leo', role: 'Platform Engineer', avatar: 'L', color: '#0d9488' },
       desc: 'orderflow-api exits on startup. Review the container logs in Docker Desktop, then fix the port mapping and missing environment variable in docker-compose.yml.',
@@ -74,9 +161,9 @@
           ['Environment Variable', 'A key-value configuration setting injected into a process at startup.'],
           ['Healthcheck', 'A readiness check confirming a running container can serve requests.']
         ],
-        cta: 'Open Docker Desktop for #102 →'
+        cta: 'Open Docker Desktop for #104 →'
       },
-      unlockMsg: `orderflow-api is running and healthy on localhost:${V.docker.freePort}. Next: trace a failing POST /orders request in Datadog and Postman (#103).`,
+      unlockMsg: `orderflow-api is running and healthy on localhost:${V.docker.freePort}. Next: trace a failing POST /orders request in Datadog and Postman (#105).`,
       hints: [
         { ping: '[data-open="docker"]', text: 'Open Docker Desktop to read both startup errors in the Logs tab.' },
         { ping: '[data-open="vscode"]', text: `Open docker-compose.yml in VS Code and change "${V.docker.port}:${V.docker.port}" to "${V.docker.freePort}:${V.docker.port}".` },
@@ -88,7 +175,7 @@
       ]
     },
     {
-      id: 2, code: '#103', short: 'API', title: 'Broken Checkout API (Auth & Schema)',
+      id: 4, code: '#105', short: 'API', title: 'Broken Checkout API (Auth & Schema)',
       pair: ['datadog', 'postman'],
       requester: { name: 'Nina', role: 'QA Lead', avatar: 'N', color: '#7c3aed' },
       desc: 'POST /orders returns HTTP 422. Inspect the correlated error log in Datadog, then repair the JSON payload in Postman.',
@@ -118,9 +205,9 @@
           ['Header', 'Request metadata such as Content-Type or Authorization tokens.'],
           ['422 Unprocessable', 'The request was well-formed HTTP, but one or more JSON fields failed schema validation.']
         ],
-        cta: 'Open Datadog & Postman for #103 →'
+        cta: 'Open Datadog & Postman for #105 →'
       },
-      unlockMsg: `Order ${V.api.orderId} succeeded (200 OK) and is now visible in public.orders. Next: resolve a locked customer account in Supabase Studio (#104).`,
+      unlockMsg: `Order ${V.api.orderId} succeeded (200 OK) and is now visible in public.orders. Next: resolve a locked customer account in Supabase Studio (#106).`,
       hints: [
         { ping: '[data-open="datadog"]', text: 'Open Datadog and select the ERROR 422 log row to inspect the failing field paths.' },
         { ping: '[data-open="postman"]', text: `In Postman Body (JSON), remove quotes around ${V.api.custId} and add "email": "nina@example.test" inside "customer".` },
@@ -132,7 +219,7 @@
       ]
     },
     {
-      id: 3, code: '#104', short: 'SQL', title: 'Locked Account Hotfix',
+      id: 5, code: '#106', short: 'SQL', title: 'Locked Account Hotfix',
       pair: ['chat', 'supabase'],
       requester: { name: 'Maya', role: 'Customer Support', avatar: 'M', color: '#0284c7' },
       desc: `Customer ${V.user.name} (${V.user.email}) is locked out. In Supabase Studio, verify their exact user ID with SELECT JOIN, then safely unlock only their row.`,
@@ -162,11 +249,11 @@
           ['Primary Key (PK / id)', 'A unique identifier guaranteeing at most one row matches.'],
           ['WHERE', 'Condition filtering which rows a SELECT returns or an UPDATE modifies.']
         ],
-        cta: 'Open Supabase Studio for #104 →'
+        cta: 'Open Supabase Studio for #106 →'
       },
-      unlockMsg: `${V.user.name} (id=${V.user.id}) is unlocked with zero unintended changes. Next: audit an AI-generated Pull Request in GitHub and VS Code (#105).`,
+      unlockMsg: `${V.user.name} (id=${V.user.id}) is unlocked with zero unintended changes. Next: audit an AI-generated Pull Request in GitHub and VS Code (#107).`,
       hints: [
-        { ping: '[data-open="supabase"]', text: `Open Supabase Studio. Order ${V.api.orderId} from #103 is also live in public.orders.` },
+        { ping: '[data-open="supabase"]', text: `Open Supabase Studio. Order ${V.api.orderId} from #105 is also live in public.orders.` },
         { text: `Step 1: Run SELECT u.id, u.email, s.status FROM users u JOIN subscriptions s ON s.user_id = u.id WHERE u.email = '${V.user.email}';` },
         { text: `Step 2: Run UPDATE users SET locked = false WHERE id = ${V.user.id}; (never omit WHERE or modify email).` }
       ],
@@ -176,7 +263,7 @@
       ]
     },
     {
-      id: 4, code: '#105', short: 'AI PR', title: 'Multi-File Bug & AI PR #184',
+      id: 6, code: '#107', short: 'AI PR', title: 'Multi-File Bug & AI PR #184',
       pair: ['github', 'vscode'],
       requester: { name: 'Ravi', role: 'Backend Dev', avatar: 'R', color: '#ea580c' },
       desc: 'An AI agent opened PR #184 reporting that tests pass. Audit the diff in Browser (GitHub), strengthen tests/test_cart.py and fix src/cart.py in VS Code, then merge and deploy.',
@@ -206,9 +293,9 @@
           ['Mutable Default Argument', 'Using [] as a Python default value causes callers to share a single list instance.'],
           ['Pytest', 'Python test framework used to run automated behavioral checks.']
         ],
-        cta: 'Open GitHub & VS Code for #105 →'
+        cta: 'Open GitHub & VS Code for #107 →'
       },
-      unlockMsg: 'You caught the weak test, fixed the mutable default, and deployed cleanly. Next: layered staging outage triage (#106).',
+      unlockMsg: 'You caught the weak test, fixed the mutable default, and deployed cleanly. Next: layered staging outage triage (#108).',
       hints: [
         { ping: '[data-open="github"]', text: 'Open Browser -> PR #184 -> Files changed to audit the diff, alongside VS Code.' },
         { ping: '[data-open="vscode"]', text: 'In VS Code, add the 2nd-call test in tests/test_cart.py, fix src/cart.py (remove conflict markers and use items=None), then Run Pytest.' },
@@ -220,7 +307,7 @@
       ]
     },
     {
-      id: 5, code: '#106', short: 'On-Call', title: 'Staging Outage Triage',
+      id: 7, code: '#108', short: 'On-Call', title: 'Staging Outage Triage',
       pair: ['terminal', 'postman'],
       requester: { name: 'On-Call', role: 'Nina & Leo · Staging', avatar: '!', color: '#dc2626' },
       desc: 'Staging checkout fails after a configuration update. Use Terminal, Datadog, and Postman to isolate the failing layer and restore HTTP 200.',
@@ -250,9 +337,9 @@
           ['TCP Port Check', 'Confirms a network path reaches an open port; does not prove application health.'],
           ['Bearer Token', 'Credential passed in the Authorization header to authenticate API requests.']
         ],
-        cta: 'Start Staging Triage (#106) →'
+        cta: 'Start Staging Triage (#108) →'
       },
-      unlockMsg: 'Staging checkout is healthy (200 OK). Next: investigate an authorization vulnerability (401 vs 403 IDOR) (#107).',
+      unlockMsg: 'Staging checkout is healthy (200 OK). Next: investigate an authorization vulnerability (401 vs 403 IDOR) (#109).',
       hints: [
         { ping: '[data-open="terminal"]', text: `Open Terminal and run ipconfig, nslookup staging.orderflow.local, Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort}, and cat .env.example.` },
         { ping: '[data-open="datadog"]', text: 'In Datadog (orderflow-stg), check the 401 Bearer token warning and 422 numeric shipping.zip error.' },
@@ -264,7 +351,7 @@
       ]
     },
     {
-      id: 6, code: '#107', short: 'Security', title: 'Auth vs Authorization (403 IDOR)',
+      id: 8, code: '#109', short: 'Security', title: 'Auth vs Authorization (403 IDOR)',
       pair: ['postman', 'vscode'],
       requester: { name: 'Ravi', role: 'Security & Backend', avatar: 'R', color: '#be123c' },
       desc: `GET /orders/${V.authz.orderId} allows authenticated user ${V.user.name} (id ${V.user.id}) to read ${V.owner.name}'s order (id ${V.owner.id}). Reproduce the leak in Postman, then enforce a 403 ownership check in VS Code.`,
@@ -294,9 +381,9 @@
           ['IDOR', 'Insecure Direct Object Reference — unauthorized access by substituting another record ID.'],
           ['Negative Test', 'A test verifying that unauthorized or invalid actions are properly rejected.']
         ],
-        cta: 'Reproduce & Patch #107 →'
+        cta: 'Reproduce & Patch #109 →'
       },
-      unlockMsg: `IDOR closed and verified for both ${V.user.name} (403) and ${V.owner.name} (200). Next: P1 incident triage and safe Git rollback (#108).`,
+      unlockMsg: `IDOR closed and verified for both ${V.user.name} (403) and ${V.owner.name} (200). Next: P1 incident triage and safe Git rollback (#110).`,
       hints: [
         { ping: '[data-open="postman"]', text: `In Postman ("GET /orders/${V.authz.orderId} (Authz)"), send as ${V.user.name} to reproduce the 200 OK leak.` },
         { ping: '[data-open="vscode"]', text: 'Open src/orders_get.py in VS Code (and review src/auth.py & src/orders_repo.py).' },
@@ -308,7 +395,7 @@
       ]
     },
     {
-      id: 7, code: '#108', short: 'Incident', title: 'P1 Triage & Safe Git Revert',
+      id: 9, code: '#110', short: 'Incident', title: 'P1 Triage & Safe Git Revert',
       pair: ['chat', 'terminal'],
       requester: { name: 'Pager', role: 'Production On-Call', avatar: 'P', color: '#b91c1c' },
       desc: `Two production alerts fired concurrently. Prioritize the customer-blocking P1 outage in TeamChat, then safely roll back commit ${V.git.sha} in Terminal using git revert.`,
@@ -338,9 +425,9 @@
           ['git revert', 'Non-destructive rollback creating a new inverse commit on shared branches.'],
           ['git reset --hard', 'Destructive history rewrite; avoid on shared branches like main.']
         ],
-        cta: 'Start Incident Triage (#108) →'
+        cta: 'Start Incident Triage (#110) →'
       },
-      unlockMsg: 'Week 1 (8/8) complete. Next, Week 2 begins with Browser DevTools (F12) & CORS debugging (#109).',
+      unlockMsg: 'Week 1 complete. Next, Week 2 begins with Browser DevTools (F12) & CORS debugging (#111).',
       hints: [
         { ping: '[data-open="chat"]', text: 'In TeamChat, prioritize Alert B (P1 Prod Checkout 500) over Alert A (P3 favicon 404).' },
         { ping: '[data-open="terminal"]', text: 'Open Terminal and run git log --oneline and git diff HEAD~1.' },
@@ -352,7 +439,7 @@
       ]
     },
     {
-      id: 8, code: '#109', short: 'DevTools', title: 'Browser DevTools, CORS & 404 Path',
+      id: 10, code: '#111', short: 'DevTools', title: 'Browser DevTools, CORS & 404 Path',
       pair: ['github', 'vscode'],
       requester: { name: 'Nina', role: 'Frontend & QA · Week 2', avatar: 'N', color: '#7c3aed' },
       desc: 'POST /orders succeeds in Postman but fails in the browser. Inspect the CORS and 404 errors in Browser DevTools (F12), then fix src/cors_config.py and web/checkout.js in VS Code.',
@@ -382,9 +469,9 @@
           ['DevTools (F12)', 'Browser inspector providing Console error logs and Network request details.'],
           ['Unexpected token "<"', 'Common JSON parse error triggered when an endpoint returns HTML (such as a 404 page) instead of JSON.']
         ],
-        cta: 'Open Browser DevTools for #109 →'
+        cta: 'Open Browser DevTools for #111 →'
       },
-      unlockMsg: 'Browser checkout now returns 200 OK JSON with valid CORS headers. Next: pre-push secret and package hygiene (#110).',
+      unlockMsg: 'Browser checkout now returns 200 OK JSON with valid CORS headers. Next: pre-push secret and package hygiene (#112).',
       hints: [
         { ping: '[data-open="github"]', text: 'Open Browser -> "OrderFlow Web + DevTools" and click "Place Test Order" to reproduce Console and Network errors.' },
         { ping: '[data-open="vscode"]', text: 'In src/cors_config.py, add "http://shop.orderflow.local:3000" to ALLOWED_ORIGINS.' },
@@ -396,7 +483,7 @@
       ]
     },
     {
-      id: 9, code: '#110', short: 'Secrets', title: 'Secret Hygiene & AI Package Trap',
+      id: 11, code: '#112', short: 'Secrets', title: 'Secret Hygiene & AI Package Trap',
       pair: ['vscode', 'terminal'],
       requester: { name: 'Ravi', role: 'Security & Platform · Week 2', avatar: 'R', color: '#be123c' },
       desc: 'Before pushing, git status shows an untracked .env secret file and requirements.txt contains an AI-suggested typosquatted package ("reqeusts"). Fix both files in VS Code and verify in Terminal.',
@@ -426,9 +513,9 @@
           ['Typosquatting / Slopsquatting', 'Malicious or nonexistent packages named closely after legitimate libraries (for example, reqeusts).'],
           ['requirements.txt', 'Pinned dependency list installed locally and in CI pipelines.']
         ],
-        cta: 'Start Security Audit (#110) →'
+        cta: 'Start Security Audit (#112) →'
       },
-      unlockMsg: 'Secrets are properly ignored and dependencies verified. Next: repair the failing GitHub Actions CI pipeline (#111).',
+      unlockMsg: 'Secrets are properly ignored and dependencies verified. Next: repair the failing GitHub Actions CI pipeline (#113).',
       hints: [
         { ping: '[data-open="vscode"]', text: 'Open .gitignore in VS Code and add .env on its own line.' },
         { text: 'Open requirements.txt in VS Code and replace "reqeusts" with "requests".' },
@@ -440,7 +527,7 @@
       ]
     },
     {
-      id: 10, code: '#111', short: 'CI / CD', title: 'Fix Red GitHub Actions Pipeline',
+      id: 12, code: '#113', short: 'CI / CD', title: 'Fix Red GitHub Actions Pipeline',
       pair: ['github', 'vscode'],
       requester: { name: 'Leo', role: 'DevOps & CI · Week 2', avatar: 'L', color: '#0d9488' },
       desc: 'Tests pass locally but fail on GitHub Actions. Review the failed job steps in Browser (Actions CI), repair .github/workflows/ci.yml in VS Code, and re-run the pipeline.',
@@ -470,9 +557,9 @@
           ['Ephemeral Runner', 'A fresh temporary VM spun up per job without any files from your local laptop.'],
           ['Exit Code 0 vs Non-Zero', 'Shell convention where 0 indicates success and any non-zero value marks a CI step failed.']
         ],
-        cta: 'Open GitHub Actions for #111 →'
+        cta: 'Open GitHub Actions for #113 →'
       },
-      unlockMsg: 'CI pipeline is green (4/4 steps). Next: patch a critical SQL Injection vulnerability (#112).',
+      unlockMsg: 'CI pipeline is green (4/4 steps). Next: patch a critical SQL Injection vulnerability (#114).',
       hints: [
         { ping: '[data-open="github"]', text: 'Open Browser -> "Actions CI" and inspect the failed step logs.' },
         { ping: '[data-open="vscode"]', text: 'In .github/workflows/ci.yml, add a step running "pip install -r requirements.txt" before pytest.' },
@@ -484,7 +571,7 @@
       ]
     },
     {
-      id: 11, code: '#112', short: 'SQLi', title: 'SQL Injection & Parameterized Queries',
+      id: 13, code: '#114', short: 'SQLi', title: 'SQL Injection & Parameterized Queries',
       pair: ['postman', 'vscode'],
       requester: { name: 'Ravi', role: 'AppSec & Backend · Hiring Bar', avatar: 'R', color: '#be123c' },
       desc: 'GET /users/search dumps every customer row when sent \' OR \'1\'=\'1. Reproduce the breach in Postman, then replace string interpolation with a parameterized query in src/user_search.py.',
@@ -513,9 +600,9 @@
           ['Parameterized Query', 'Prepared statement using placeholders (%s or ?) with separate bound parameters.'],
           ['String Interpolation', 'Inserting variables directly into SQL text (f"..." or +) — unsafe for user input.']
         ],
-        cta: 'Reproduce & Patch #112 →'
+        cta: 'Reproduce & Patch #114 →'
       },
-      unlockMsg: 'SQL injection is closed and verified against attack and normal inputs. Next: fix a payment double-charge (Idempotency) & 429 rate-limit ticket (#113).',
+      unlockMsg: 'SQL injection is closed and verified against attack and normal inputs. Next: fix a payment double-charge (Idempotency) & 429 rate-limit ticket (#115).',
       hints: [
         { ping: '[data-open="postman"]', text: 'Open Postman -> select "GET /users/search (SQLi)" and send the attack payload \' OR \'1\'=\'1 to reproduce the breach.' },
         { ping: '[data-open="vscode"]', text: 'Open src/user_search.py in VS Code. Remove the f-string query.' },
@@ -527,7 +614,7 @@
       ]
     },
     {
-      id: 12, code: '#113', short: 'Reliability', title: 'Double-Charge (Idempotency) & 429',
+      id: 14, code: '#115', short: 'Reliability', title: 'Double-Charge (Idempotency) & 429',
       pair: ['postman', 'vscode'],
       requester: { name: 'Maya', role: 'Customer Support & API · Hiring Bar', avatar: 'M', color: '#0284c7' },
       desc: 'Retrying POST /payments with the same Idempotency-Key charges customers twice, and rapid retries trigger HTTP 429. Reproduce in Postman, patch src/payments.py in VS Code, and handle customer comms cleanly.',
@@ -556,9 +643,9 @@
           ['429 Too Many Requests', 'HTTP status enforcing rate limits; clients should wait per Retry-After with exponential backoff.'],
           ['Escalation Note', 'Concise engineering handoff containing request_id, reproduction steps, and observed impact.']
         ],
-        cta: 'Inspect Payments & Patch #113 →'
+        cta: 'Inspect Payments & Patch #115 →'
       },
-      unlockMsg: 'Duplicate charges eliminated and rate-limit handling verified. Final ticket: resolve an N+1 slow endpoint with SQL CTE & Window Functions (#114).',
+      unlockMsg: 'Duplicate charges eliminated and rate-limit handling verified. Final ticket: resolve an N+1 slow endpoint with SQL CTE & Window Functions (#116).',
       hints: [
         { ping: '[data-open="postman"]', text: 'Open Postman -> select "POST /payments (Idempotency)" and click Send twice with the same key to reproduce the duplicate charge.' },
         { ping: '[data-open="vscode"]', text: 'Open src/payments.py in VS Code. Check if key in PROCESSED_KEYS before creating a new charge, and store PROCESSED_KEYS[key] = receipt.' },
@@ -570,7 +657,7 @@
       ]
     },
     {
-      id: 13, code: '#114', short: 'SQL Pro', title: 'Slow Endpoint (N+1) & SQL Window / CTE',
+      id: 15, code: '#116', short: 'SQL Pro', title: 'Slow Endpoint (N+1) & SQL Window / CTE',
       pair: ['datadog', 'supabase'],
       requester: { name: 'Leo', role: 'SRE & Data · Hiring Bar', avatar: 'L', color: '#0d9488' },
       desc: 'Datadog flags GET /reports/latest-orders taking 3,840 ms due to an N+1 loop query. Replace it in Supabase Studio with one fast SQL query using WITH (CTE) and ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC).',
@@ -599,9 +686,9 @@
           ['CTE (WITH)', 'Common Table Expression — named intermediate subquery improving readability and enabling filtering on window outputs.'],
           ['Window Function', 'Function like ROW_NUMBER(), RANK(), or LAG() computing values across partitions without GROUP BY collapse.']
         ],
-        cta: 'Optimize #114 in Datadog & Supabase →'
+        cta: 'Optimize #116 in Datadog & Supabase →'
       },
-      unlockMsg: 'All 14/14 Zero-to-Hirable OrderFlow tickets are complete. Open Shift Debrief to review your full Job-Readiness Score and export your Interview Report.',
+      unlockMsg: 'All 16/16 OrderFlow tickets are complete. Open Shift Debrief to review your full Job-Readiness Score and export your Interview Report.',
       hints: [
         { ping: '[data-open="datadog"]', text: 'Check Datadog (switch to orderflow-api or inspect the N+1 slow trace warning) and review src/order_report.py.' },
         { ping: '[data-open="supabase"]', text: 'Open Supabase Studio. Use the preloaded WITH ranked_orders CTE template.' },
@@ -615,21 +702,21 @@
   ];
 
   const CLARIFY = {
-    3: {
+    5: {
       prompt: 'Ask Support before touching SQL:',
       options: [
         { label: '"Confirm exact customer email & subscription status?"', good: true, reply: `✓ Support: "${V.user.email}, Pro (active). Please unlock only their row."` },
         { label: '"Unlock all locked users right now?"', good: false, reply: '✗ Sam: "Never broaden prod scope—other accounts may be locked for fraud."' }
       ]
     },
-    5: {
+    7: {
       prompt: 'Ask On-Call before touching staging:',
       options: [
         { label: '"Did the push change DNS/ports or auth/validation?"', good: true, reply: '✓ Leo: "Updated API validation & staging token (see .env.example). Verify DNS/TCP first."' },
         { label: '"Restart staging 3 times first?"', good: false, reply: '✗ Sam: "Blind restarts erase live clues and won\'t fix auth/schema bugs."' }
       ]
     },
-    12: {
+    14: {
       prompt: 'Customer asks for an immediate update on the duplicate charge:',
       options: [
         { label: '"Acknowledge the duplicate charge, share we are reproducing with request IDs, and confirm refund/fix once verified."', good: true, reply: '✓ Maya: "Clear, calm, and honest — no premature promises, and engineering gets the exact request_id."' },
@@ -646,7 +733,9 @@
     { id: 'web', title: '5. DevTools & CORS', tags: 'cors devtools f12 console network 404 html json origin', body: '<h4>Browser Debugging &amp; CORS</h4><ul><li><b>CORS:</b> Enforced by web browsers, NOT Postman. Backend <code>ALLOWED_ORIGINS</code> must include the exact frontend origin (protocol + host + port).</li><li><b>Unexpected token "&lt;":</b> Usually means a URL typo returned an HTML 404/500 page instead of JSON. Always inspect Network → Response.</li></ul>' },
     { id: 'ci', title: '6. Secrets, Packages & CI', tags: 'gitignore env secret rotate typosquat requirements github actions ci yaml', body: '<h4>Security Hygiene &amp; CI/CD</h4><ul><li>Add <code>.env</code> to <code>.gitignore</code>; if a real key is ever pushed, <b>rotate it immediately</b> (Git history keeps past commits).</li><li>Verify AI-suggested package names in <code>requirements.txt</code> to avoid typosquatting.</li><li>CI runners start blank: always declare <code>pip install -r requirements.txt</code> and safe dummy test <code>env:</code> vars in <code>ci.yml</code>.</li></ul>' },
     { id: 'sqli', title: '7. SQLi, Idempotency & 429', tags: 'sqli injection parameterized idempotency double charge 429 retry-after support', body: '<h4>AppSec &amp; API Reliability</h4><ul><li><b>SQL Injection:</b> Never interpolate user input into SQL strings; always use parameterized queries (<code>%s</code> or <code>?</code>).</li><li><b>Idempotency:</b> Require an <code>Idempotency-Key</code> on payment/write endpoints so network retries replay the first receipt instead of charging twice.</li><li><b>429 Rate Limits:</b> Honor <code>Retry-After</code> with exponential backoff; never retry in tight loops.</li></ul>' },
-    { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' }
+    { id: 'perf', title: '8. CTEs, Windows & N+1', tags: 'cte with row_number over partition n+1 slow query latency performance', body: '<h4>SQL Analytics &amp; Performance</h4><ul><li><b>N+1 Anti-Pattern:</b> Avoid querying inside loops (1 + N round-trips). Consolidate into one set-based SQL query.</li><li><b>CTEs &amp; Windows:</b> Use <code>WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) AS rn FROM orders) SELECT * FROM ranked WHERE rn = 1;</code></li></ul>' },
+    { id: 'trace', title: '9. Reading Python Tracebacks', tags: 'traceback stack trace exception bottom up error line keyerror typeerror', body: '<h4>How to Read Any Python Traceback (Bottom-Up!)</h4><ul><li><b>1. Read the VERY LAST line first:</b> That names the actual exception type and message (e.g. <code>ValidationError: customer.id must be an integer</code> or <code>KeyError: \'SERVICE_TOKEN\'</code>).</li><li><b>2. Walk UP to your own file:</b> Skip framework frames and find the first <code>File "src/...", line X, in ...</code> line belonging to your repo.</li><li><b>3. Inspect that exact line &amp; its inputs:</b> Check types (<code>int</code> vs <code>str</code>), <code>None</code> values, and missing dict keys before editing.</li></ul>' },
+    { id: 'realpc', title: '10. Try It for Real on Your PC', tags: 'real local practice powershell git python pytest sqlite docker bridge', body: '<h4>Optional Real-Workstation Practice (Safe Local Sandbox)</h4><p class="small muted">Once you finish the simulator, run these exact safe commands in a throwaway folder on your real PC to cement real CLI muscle memory (zero cloud accounts or secrets needed):</p><pre style="background:#0b111c;padding:9px 11px;border-radius:6px;border:1px solid #263854;font:12px/1.5 var(--mono);color:#bae6fd;white-space:pre-wrap"># 1. Real Git branch, commit &amp; safe revert\nmkdir C:\\temp\\orderflow-lab &amp;&amp; cd C:\\temp\\orderflow-lab\ngit init -b main\n"hello" &gt; notes.txt &amp;&amp; git add notes.txt &amp;&amp; git commit -m "Initial commit"\ngit switch -c fix/demo &amp;&amp; "bug" &gt;&gt; notes.txt &amp;&amp; git commit -am "Bad change"\ngit log --oneline &amp;&amp; git revert HEAD --no-edit\n\n# 2. Real Python + SQLite parameterized query\npython -c "import sqlite3; db=sqlite3.connect(\':memory:\'); db.execute(\'CREATE TABLE u(id INT, email TEXT)\'); db.execute(\'INSERT INTO u VALUES (42, \\"maya@example.com\\")\'); print(db.execute(\'SELECT * FROM u WHERE email = ?\', (\'maya@example.com\',)).fetchall())"</pre>' }
   ];
 
   const DRILLS = [

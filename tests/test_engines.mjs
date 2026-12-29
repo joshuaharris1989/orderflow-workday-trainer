@@ -5,6 +5,8 @@ import test from 'node:test';
 
 import { getShiftVariant } from '../src/js/variants.js';
 import {
+  evalDockerfile,
+  evalBlankJsonOrder,
   evalCompose,
   evalSQL,
   evalPerfSql,
@@ -62,6 +64,22 @@ test('Shift Variant engine keeps Shift #1 canonical and Shift #2 distinct & dete
   assert.notEqual(v1a.docker.env, v0.docker.env);
   assert.notEqual(v1a.user.email, v0.user.email);
   assert.notEqual(v1a.git.sha, v0.git.sha);
+});
+
+test('evalDockerfile and evalBlankJsonOrder enforce real build order and strict JSON schema', () => {
+  const c0 = makeCtx(0);
+  // Valid Dockerfile (exec form CMD and shell form CMD)
+  assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nEXPOSE 8080\nCMD ["python", "src/routes.py"]').ok, true);
+  assert.equal(evalDockerfile('FROM python:3.11-alpine\nWORKDIR /app\nCOPY . .\nRUN pip3 install -r requirements.txt\nCMD gunicorn src.routes:app').ok, true);
+  // Reject wrong order (RUN pip install BEFORE COPY requirements.txt) or missing CMD
+  assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nRUN pip install -r requirements.txt\nCOPY requirements.txt .\nCOPY . .\nCMD ["python", "src/routes.py"]').ok, false);
+  assert.equal(evalDockerfile('FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .').ok, false);
+
+  // Blank-slate JSON: accept valid nested JSON; reject empty, quoted int, trailing comma, missing email
+  assert.equal(evalBlankJsonOrder('{"order_id": "A-105", "customer": {"id": 42, "email": "maya@example.com"}}', c0).ok, true);
+  assert.equal(evalBlankJsonOrder('', c0).ok, false);
+  assert.equal(evalBlankJsonOrder('{"order_id": "A-105", "customer": {"id": "42", "email": "maya@example.com"}}', c0).ok, false);
+  assert.equal(evalBlankJsonOrder('{"order_id": "A-105", "customer": {"id": 42, "email": "maya@example.com",}}', c0).ok, false);
 });
 
 test('evalCompose accepts standard YAML forms (zero-indent, flow, long syntax, extra debug port) and rejects cheats', () => {

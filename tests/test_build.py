@@ -41,9 +41,9 @@ class TestOfflineBuild(unittest.TestCase):
         )
         self.assertEqual(ext_tags, [], f"Unexpected external tags: {ext_tags}")
 
-    def test_all_fourteen_missions_present(self):
+    def test_all_sixteen_missions_present(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
-        for num in range(101, 115):
+        for num in range(101, 117):
             self.assertIn(f"#{num}", html, f"Missing ticket #{num} in index.html")
 
 

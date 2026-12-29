@@ -6,11 +6,11 @@
     <div class="step-pills" id="stepPills" aria-label="Current ticket steps"></div>
     <div class="ribbon-right">
       <span class="small muted" id="healthStat" hidden>Uptime <b id="uptimeVal" style="color:#bbf7d0">100%</b> · Trust <b id="trustVal" style="color:#bbf7d0">100%</b></span>
-      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/14</b></button>
+      <button type="button" class="btn sm ghost" id="debriefBtn" title="Shift Debrief & Interview Export">Shift <b id="shiftCount">0/16</b></button>
       <button type="button" class="btn sm ghost" id="snapPairBtn" title="Snap this ticket's apps side-by-side">◫ Snap</button>
     </div>
   </header>
-  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="14" aria-valuenow="0"><span id="shiftBarFill"></span></div>
+  <div class="shift-bar" role="progressbar" aria-label="Shift completion" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0"><span id="shiftBarFill"></span></div>
   <div id="missionBar" class="mission-bar" aria-live="polite"></div>
 
   <!-- Windows-like Desktop -->
@@ -28,7 +28,7 @@
   <!-- Ctrl+K Quick Command Palette -->
   <div id="cmdPaletteBg" role="dialog" aria-modal="true" aria-label="Quick command palette">
     <div id="cmdPalette">
-      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#114), or action... (↑/↓ Enter · Esc)">
+      <input id="cmdIn" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to any app, ticket (#101–#116), or action... (↑/↓ Enter · Esc)">
       <div id="cmdList"></div>
     </div>
   </div>

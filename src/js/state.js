@@ -3,7 +3,7 @@
    * ========================================================================= */
   function freshState() {
     return {
-      version: 2,
+      version: 3,
       mission: 0,
       uptime: 100,
       trust: 100,
@@ -25,12 +25,14 @@
       parsonsSolved: {},
       aiEvalSolved: {},
       repo: { cloned: false, inDir: false, branch: 'main', checkedStatus: false, selectedFile: 'README.md', log: ['PS C:\\work> # Ready.'], history: [] },
+      build: { envCopied: false, imageBuilt: false, staged: false, committed: false, pushed: false, log: ['PS C:\\work\\orderflow> # Start by copying .env.example to local .env'], history: [] },
+      author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or 📖 Syntax Pattern), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
       docker: { status: 'Exited (1)', port: `${V.docker.port}:${V.docker.port}`, health: 'unhealthy', tab: 'logs', logs: `Previous start: FATAL required ${V.docker.env} is missing; exit 1\nCurrent start: failed to bind host port ${V.docker.port}: address already in use\nHint: orderflow-api listens on container port ${V.docker.port}.` },
       api: {
         activeReq: 'local', subtab: 'body', status: '422 Unprocessable Entity', ok: false,
         response: '{\n  "error": "validation failed",\n  "details": [\n    "customer.id must be an integer",\n    "customer.email is required (string)"\n  ]\n}',
         logs: [
-          { id: 'req-101', time: '09:01:14', level: 'ERROR', status: '422', service: 'orderflow-api', msg: 'POST /orders -> 422 validation failed', detail: 'request_id: req-101\nValidationError: customer.id must be an integer\nValidationError: customer.email is required (string)\n  at validate_customer (src/schema.py:41)' },
+          { id: 'req-101', time: '09:01:14', level: 'ERROR', status: '422', service: 'orderflow-api', msg: 'POST /orders -> 422 validation failed', detail: 'request_id: req-101\nTraceback (most recent call last):\n  File "src/routes.py", line 8, in post_orders\n    errors = validate_customer(body)\n  File "src/schema.py", line 41, in validate_customer\nValidationError: customer.id must be an integer\nValidationError: customer.email is required (string)' },
           { id: 'perf-114', time: '09:14:22', level: 'WARN', status: '200', service: 'orderflow-api', msg: 'GET /reports/latest-orders -> 3,840 ms (N+1: 101 SQL queries)', detail: 'request_id: perf-114\nLatencyAlert: 3,840 ms > 500 ms SLO\nDB Trace: 1 query on users + 100 loop queries on orders (src/order_report.py)\nRecommendation: Consolidate into 1 CTE + ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY order_id DESC) query.' }
         ],
         selectedLog: 0, ddService: 'orderflow-api', ddFilter: 'ALL', ddQuery: ''
@@ -94,16 +96,24 @@
       const raw = localStorage.getItem(STORAGE_V2);
       if (raw) {
         const d = JSON.parse(raw);
-        if (d && d.version === 2) {
-          if (Number.isInteger(d.mission) && d.mission >= 0 && d.mission < MISSIONS.length) S.mission = d.mission;
+        if (d && (d.version === 2 || d.version === 3)) {
+          const isV2 = d.version === 2;
+          const mapV2 = [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+          const remapIdx = i => (isV2 ? (mapV2[i] ?? 0) : i);
+          if (Number.isInteger(d.mission) && d.mission >= 0) {
+            const nm = remapIdx(d.mission);
+            if (nm >= 0 && nm < MISSIONS.length) S.mission = nm;
+          }
           if (Number.isFinite(d.uptime)) S.uptime = Math.max(0, Math.min(100, d.uptime));
           if (Number.isFinite(d.trust)) S.trust = Math.max(0, Math.min(100, d.trust));
           if (typeof d.focusMode === 'boolean') S.focusMode = d.focusMode;
-          if (Array.isArray(d.closed)) S.closed = MISSIONS.map((_, i) => d.closed[i] === true);
-          if (Array.isArray(d.verified)) S.verified = MISSIONS.map((_, i) => d.verified[i] === true);
-          if (Array.isArray(d.defenseAns)) S.defenseAns = MISSIONS.map((_, i) => (d.defenseAns[i] && typeof d.defenseAns[i] === 'object') ? d.defenseAns[i] : {});
+          if (Array.isArray(d.closed)) d.closed.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.closed[ni] = true; });
+          if (Array.isArray(d.verified)) d.verified.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v === true) S.verified[ni] = true; });
+          if (Array.isArray(d.defenseAns)) d.defenseAns.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v && typeof v === 'object') S.defenseAns[ni] = v; });
           if (d.seenLogs && typeof d.seenLogs === 'object') Object.assign(S.seenLogs, { docker: !!d.seenLogs.docker, datadog: !!d.seenLogs.datadog, perf: !!d.seenLogs.perf });
           if (d.touredApps && typeof d.touredApps === 'object') S.touredApps = { ...d.touredApps };
+          if (d.build && typeof d.build === 'object') Object.assign(S.build, { envCopied: !!d.build.envCopied, imageBuilt: !!d.build.imageBuilt, staged: !!d.build.staged, committed: !!d.build.committed, pushed: !!d.build.pushed });
+          if (d.author && typeof d.author === 'object') Object.assign(S.author, { createdOrderId: String(d.author.createdOrderId || ''), postOk: !!d.author.postOk, sqlVerified: !!d.author.sqlVerified });
           if (d.docker && typeof d.docker === 'object') Object.assign(S.docker, { status: String(d.docker.status || S.docker.status), port: String(d.docker.port || S.docker.port), health: String(d.docker.health || S.docker.health), logs: String(d.docker.logs || S.docker.logs) });
           if (d.sqlState && typeof d.sqlState === 'object') {
             S.sql.foundMaya = !!d.sqlState.foundMaya;
@@ -117,9 +127,9 @@
           if (d.browserState && typeof d.browserState === 'object') Object.assign(S.browser, { webAttempted: !!d.browserState.webAttempted, ciRuns: Number(d.browserState.ciRuns || 0) });
           if (d.secretsState && typeof d.secretsState === 'object') Object.assign(S.secrets, { checkedGit: !!d.secretsState.checkedGit, checkedPip: !!d.secretsState.checkedPip });
           if (d.diagDone && typeof d.diagDone === 'object') Object.assign(S.oncall.diagDone, { ip: !!d.diagDone.ip, dns: !!d.diagDone.dns, tcp: !!d.diagDone.tcp });
-          if (Array.isArray(d.handoffs)) S.handoffs = MISSIONS.map((_, i) => typeof d.handoffs[i] === 'string' ? d.handoffs[i].slice(0, 1000) : '');
+          if (Array.isArray(d.handoffs)) d.handoffs.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && typeof v === 'string') S.handoffs[ni] = v.slice(0, 1000); });
           if (d.drafts && typeof d.drafts === 'object') {
-            ['compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
+            ['dockerfile', 'localEnv', 'freshApiBody', 'freshSql', 'compose', 'apiBody', 'sql', 'python', 'testCart', 'authzCode', 'oncallBody', 'corsConfig', 'webCheckout', 'gitignore', 'requirements', 'ciYaml', 'sqliCode', 'payCode', 'perfSql'].forEach(k => { if (typeof d.drafts[k] === 'string' && d.drafts[k].length <= 20000) S.drafts[k] = d.drafts[k]; });
             if (Array.isArray(d.drafts.apiHeaders)) S.drafts.apiHeaders = d.drafts.apiHeaders.slice(0, 6);
             if (Array.isArray(d.drafts.oncallHeaders)) S.drafts.oncallHeaders = d.drafts.oncallHeaders.slice(0, 6);
           }
@@ -130,8 +140,11 @@
           }
           if (d.repo && typeof d.repo === 'object') Object.assign(S.repo, { cloned: !!d.repo.cloned, inDir: !!d.repo.inDir, branch: String(d.repo.branch || 'main'), checkedStatus: !!d.repo.checkedStatus });
           if (d.pr && typeof d.pr === 'object') Object.assign(S.pr, { pushed: typeof d.pr.pushed === 'string' ? d.pr.pushed : S.pr.pushed, seenDiff: !!d.pr.seenDiff, review: d.pr.review || 'none', merged: !!d.pr.merged });
-          if (d.seenConcepts && typeof d.seenConcepts === 'object') S.seenConcepts = d.seenConcepts;
-          if (Array.isArray(d.defenseFirstTry)) S.defenseFirstTry = MISSIONS.map((_, i) => (d.defenseFirstTry[i] && typeof d.defenseFirstTry[i] === 'object') ? d.defenseFirstTry[i] : {});
+          if (d.seenConcepts && typeof d.seenConcepts === 'object') {
+            if (isV2) Object.entries(d.seenConcepts).forEach(([k, v]) => { const ni = remapIdx(Number(k)); if (v && ni < MISSIONS.length) S.seenConcepts[ni] = true; });
+            else S.seenConcepts = d.seenConcepts;
+          }
+          if (Array.isArray(d.defenseFirstTry)) d.defenseFirstTry.forEach((v, i) => { const ni = remapIdx(i); if (ni < MISSIONS.length && v && typeof v === 'object') S.defenseFirstTry[ni] = v; });
           if (Number.isInteger(d.oncallSolved)) S.oncallSolved = Math.max(0, d.oncallSolved);
           if (d.oncallSkills && typeof d.oncallSkills === 'object') Object.assign(S.oncallSkills, d.oncallSkills);
           if (d.bugHuntSolved && typeof d.bugHuntSolved === 'object') S.bugHuntSolved = d.bugHuntSolved;
@@ -147,7 +160,7 @@
       if (rawV1) {
         const old = JSON.parse(rawV1);
         if (old && old.version === 1) {
-          const mapIdx = [2, 3, 4, 1];
+          const mapIdx = [4, 5, 6, 3];
           if (Number.isFinite(old.uptime)) S.uptime = Math.max(0, Math.min(100, old.uptime));
           if (Number.isFinite(old.trust)) S.trust = Math.max(0, Math.min(100, old.trust));
           if (Number.isInteger(old.mission) && old.mission >= 0 && old.mission < 4) S.mission = mapIdx[old.mission];
@@ -168,8 +181,10 @@
   function saveStorage() {
     try {
       localStorage.setItem(STORAGE_V2, JSON.stringify({
-        version: 2, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode,
+        version: 3, shiftSeed: SHIFT_SEED, mission: S.mission, uptime: S.uptime, trust: S.trust, focusMode: S.focusMode,
         closed: S.closed, verified: S.verified, defenseAns: S.defenseAns, seenLogs: S.seenLogs, touredApps: S.touredApps,
+        build: { envCopied: S.build.envCopied, imageBuilt: S.build.imageBuilt, staged: S.build.staged, committed: S.build.committed, pushed: S.build.pushed },
+        author: { createdOrderId: S.author.createdOrderId, postOk: S.author.postOk, sqlVerified: S.author.sqlVerified },
         docker: { status: S.docker.status, port: S.docker.port, health: S.docker.health, logs: S.docker.logs },
         sqlState: { foundMaya: S.sql.foundMaya, unlocked: S.sql.unlocked },
         authz: { reproSeen: S.authz.reproSeen, mayaBlocked: S.authz.mayaBlocked, leoAllowed: S.authz.leoAllowed },

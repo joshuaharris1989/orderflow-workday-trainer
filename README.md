@@ -16,11 +16,12 @@ No installation, backend server, or internet connection is required.
 
 ## What You Practice
 
-The simulator includes **14 connected tickets** across three stages:
+The simulator includes **16 connected tickets** organized into **4 chapters** (Setup/Build → Core Debugging → Production/CI → Hiring Bar):
 
-- **Week 1 (`#101`–`#108`):** Git cloning & feature branching, Docker port/environment fixes, REST API auth (`401`) and JSON schema (`422`), read-first SQL `JOIN` & primary-key scoped `UPDATE`, auditing an AI-generated pull request (merge conflicts, weak tests, mutable defaults), layered staging triage (`nslookup` → TCP → logs → API), `403` IDOR authorization fixes, and P1 triage with `git revert`.
-- **Week 2 (`#109`–`#111`):** Browser DevTools (`F12`), CORS & HTML-vs-JSON `404` debugging, `.gitignore` secret hygiene and typosquatted dependency traps, and repairing a failing GitHub Actions CI pipeline.
-- **Hiring-Bar Sprint (`#112`–`#114`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + HTTP `429` (`Retry-After`) + customer escalation updates, and eliminating an `N+1` query bottleneck using SQL CTEs (`WITH`), subqueries, `ROW_NUMBER()`, or Postgres `DISTINCT ON`.
+- **Chapter 1 · Setup & Build From Scratch (`#101`–`#103`):** Git cloning & feature branching, creating local `.env`, authoring a `Dockerfile`, running `docker build` + real `git add` / `git commit -m` / `git push`, and writing your first nested JSON API request and SQL `SELECT ... WHERE` verification query from a blank editor.
+- **Chapter 2 · Core Debugging (`#104`–`#107`):** Docker port/environment crashes, reading multi-frame Python tracebacks & HTTP `401`/`422` schema fixes, read-first SQL `JOIN` & primary-key scoped `UPDATE`, and auditing an AI-generated pull request (merge conflicts, weak tests, mutable defaults).
+- **Chapter 3 · Production, Security, Browser & CI (`#108`–`#113`):** Layered staging triage (`nslookup` → TCP → logs → API), `403` IDOR authorization fixes, P1 triage with `git revert`, Browser DevTools (`F12`), CORS & HTML-vs-JSON `404` debugging, `.gitignore` secret hygiene & typosquatted dependency traps, and repairing a failing GitHub Actions CI pipeline.
+- **Chapter 4 · Hiring Bar (`#114`–`#116`):** SQL injection & parameterized queries, payment idempotency (`Idempotency-Key`) + HTTP `429` (`Retry-After`) + customer escalation updates, and eliminating an `N+1` query bottleneck using SQL CTEs (`WITH`), subqueries, `ROW_NUMBER()`, or Postgres `DISTINCT ON`.
 
 ### Workstation & Practice Modes
 - **9 Desktop Apps:** TeamChat, Sprint Board (Kanban), VS Code (with repo search and terminal), Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal.
@@ -32,7 +33,7 @@ The simulator includes **14 connected tickets** across three stages:
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~482 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~520 KB, 0 external deps)
 ├── src/
 │   ├── styles.css              # Desktop, app themes, container queries, typography scaling
 │   ├── shell.html              # Semantic desktop shell & modal markup

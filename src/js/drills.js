@@ -9,9 +9,9 @@
 
   function rollbackMission() {
     const m = S.mission; S.incident = ''; S.verified[m] = false; S.defenseAns[m] = {};
-    if (m === 1) { S.drafts.compose = DEFAULT_DRAFTS.compose; S.docker.status = 'Exited (1)'; S.docker.port = `${V.docker.port}:${V.docker.port}`; S.docker.health = 'unhealthy'; }
-    if (m === 3) { S.sql.users = [{ id: V.user.id, email: V.user.email, locked: true }, { id: V.owner.id, email: V.owner.email, locked: false }, ...V.extraUsers.map(u => ({ ...u }))]; S.sql.wiped = false; S.sql.unlocked = false; S.sql.foundMaya = false; S.drafts.sql = DEFAULT_DRAFTS.sql; S.sql.lastResult = { type: 'info', text: 'Sandbox restored.' }; }
-    if (m === 4) { S.pr.pytestPassed = false; S.pr.terminal = '$ pytest -q\nRolled back.'; }
+    if (m === 3) { S.drafts.compose = DEFAULT_DRAFTS.compose; S.docker.status = 'Exited (1)'; S.docker.port = `${V.docker.port}:${V.docker.port}`; S.docker.health = 'unhealthy'; }
+    if (m === 5) { S.sql.users = [{ id: V.user.id, email: V.user.email, locked: true }, { id: V.owner.id, email: V.owner.email, locked: false }, ...V.extraUsers.map(u => ({ ...u }))]; S.sql.wiped = false; S.sql.unlocked = false; S.sql.foundMaya = false; S.drafts.sql = DEFAULT_DRAFTS.sql; S.sql.lastResult = { type: 'info', text: 'Sandbox restored.' }; }
+    if (m === 6) { S.pr.pytestPassed = false; S.pr.terminal = '$ pytest -q\nRolled back.'; }
     saveStorage(); renderAll();
   }
 
@@ -617,13 +617,13 @@
     const cap = n => Math.min(100, Math.round(n));
     const ftCount = idx => Object.values(S.defenseFirstTry[idx] || {}).filter(Boolean).length;
     return [
-      { name: 'Git & Secrets', pct: cap((S.closed[0] ? 30 : 0) + (S.closed[7] ? 20 : 0) + (S.closed[9] ? 30 : 0) + (S.bugHuntSolved.bh6 ? 10 : 0) + (S.parsonsSolved.p5 ? 10 : 0)) },
-      { name: 'Docker & CI/CD', pct: cap((S.closed[1] ? 40 : 0) + (S.closed[10] ? 40 : 0) + (S.bugHuntSolved.bh4 ? 10 : 0) + (S.bugHuntSolved.bh8 ? 10 : 0) + (S.oncallSkills.docker || 0) * 10) },
-      { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 25 : 0) + (S.closed[8] ? 25 : 0) + (S.closed[12] ? 30 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
-      { name: 'Relational SQL & CTEs', pct: cap((S.closed[3] ? 35 : 0) + (S.closed[13] ? 35 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.bugHuntSolved.bh9 ? 5 : 0) + (S.parsonsSolved.p1 ? 10 : 0) + (S.oncallSkills.sql || 0) * 10) },
-      { name: 'AI Code & Eval Rubric', pct: cap((S.closed[4] ? 25 : 0) + (S.closed[9] ? 15 : 0) + (S.bugHuntSolved.bh2 ? 5 : 0) + (S.parsonsSolved.p3 ? 5 : 0) + Object.keys(S.aiEvalSolved).length * 8 + (S.oncallSkills.python || 0) * 10) },
-      { name: 'Auth & AppSec (IDOR/SQLi)', pct: cap((S.closed[6] ? 35 : 0) + (S.closed[11] ? 35 : 0) + ftCount(6) * 5 + ftCount(11) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0) + (S.bugHuntSolved.bh10 ? 5 : 0)) },
-      { name: 'On-Call & Performance', pct: cap((S.closed[5] ? 25 : 0) + (S.closed[7] ? 25 : 0) + (S.closed[13] ? 20 : 0) + (S.bugHuntSolved.bh11 ? 10 : 0) + (S.parsonsSolved.p2 ? 10 : 0) + Math.min(15, S.oncallSolved * 5)) },
+      { name: 'Git & Secrets', pct: cap((S.closed[0] ? 20 : 0) + (S.closed[1] ? 20 : 0) + (S.closed[9] ? 20 : 0) + (S.closed[11] ? 20 : 0) + (S.bugHuntSolved.bh6 ? 10 : 0) + (S.parsonsSolved.p5 ? 10 : 0)) },
+      { name: 'Docker & CI/CD', pct: cap((S.closed[1] ? 30 : 0) + (S.closed[3] ? 25 : 0) + (S.closed[12] ? 25 : 0) + (S.bugHuntSolved.bh4 ? 10 : 0) + (S.bugHuntSolved.bh8 ? 10 : 0) + (S.oncallSkills.docker || 0) * 10) },
+      { name: 'HTTP, CORS & Reliability', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[4] ? 20 : 0) + (S.closed[10] ? 20 : 0) + (S.closed[14] ? 25 : 0) + (S.bugHuntSolved.bh7 ? 10 : 0) + (S.parsonsSolved.p4 ? 5 : 0) + (S.parsonsSolved.p6 ? 5 : 0) + (S.oncallSkills.api || 0) * 10) },
+      { name: 'Relational SQL & CTEs', pct: cap((S.closed[2] ? 15 : 0) + (S.closed[5] ? 30 : 0) + (S.closed[15] ? 30 : 0) + (S.bugHuntSolved.bh1 ? 5 : 0) + (S.bugHuntSolved.bh5 ? 5 : 0) + (S.bugHuntSolved.bh9 ? 5 : 0) + (S.parsonsSolved.p1 ? 10 : 0) + (S.oncallSkills.sql || 0) * 10) },
+      { name: 'AI Code & Eval Rubric', pct: cap((S.closed[6] ? 25 : 0) + (S.closed[11] ? 15 : 0) + (S.bugHuntSolved.bh2 ? 5 : 0) + (S.parsonsSolved.p3 ? 5 : 0) + Object.keys(S.aiEvalSolved).length * 8 + (S.oncallSkills.python || 0) * 10) },
+      { name: 'Auth & AppSec (IDOR/SQLi)', pct: cap((S.closed[8] ? 35 : 0) + (S.closed[13] ? 35 : 0) + ftCount(8) * 5 + ftCount(13) * 5 + (S.bugHuntSolved.bh3 ? 5 : 0) + (S.bugHuntSolved.bh10 ? 5 : 0)) },
+      { name: 'On-Call & Performance', pct: cap((S.closed[7] ? 25 : 0) + (S.closed[9] ? 25 : 0) + (S.closed[15] ? 20 : 0) + (S.bugHuntSolved.bh11 ? 10 : 0) + (S.parsonsSolved.p2 ? 10 : 0) + Math.min(15, S.oncallSolved * 5)) },
       { name: 'Sprint & Support Process', pct: cap(Math.round((S.closed.filter(Boolean).length / MISSIONS.length) * 75) + (Object.keys(S.parsonsSolved).length * 5)) }
     ];
   }

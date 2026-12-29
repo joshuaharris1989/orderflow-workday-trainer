@@ -247,10 +247,9 @@
 
   function openMissionWorkspace(mIdx) {
     const idx = mIdx !== undefined ? mIdx : S.mission;
-    const pair = MISSIONS[idx].pair;
-    // Single-focus solo workspace for #101 (VS Code) and #104 (Supabase) until verified -> TeamChat pings in!
-    if ((idx === 0 || idx === 3) && !S.verified[idx]) {
-      const soloKey = idx === 0 ? 'vscode' : 'supabase';
+    // Single-focus solo workspace for #101 (VS Code), #102 (VS Code Build), and #106 (Supabase SQL) until verified -> TeamChat pings in!
+    if ((idx === 0 || idx === 1 || idx === 5) && !S.verified[idx]) {
+      const soloKey = idx === 5 ? 'supabase' : 'vscode';
       closeAllApps();
       const w = WM.wins[soloKey];
       w.classList.remove('maximized', 'snap-left', 'snap-right');
@@ -419,43 +418,59 @@
         ]
       },
       {
-        story: 'The existing docker-compose.yml in the repo is failing to start orderflow-api locally. Read the exact crash reason in Docker Desktop before editing the YAML file.',
+        story: 'Before debugging containers later, build one yourself: copy .env.example into a local .env file, finish the Dockerfile that packages the Python API, build the image, and push your first Git commit.',
         steps: [
-          { lbl: 'Docker Desktop (left): Read the 2 errors in the Logs tab (a busy host port and a missing env variable).', done: S.seenLogs.docker || S.verified[1] },
-          { lbl: 'VS Code (right): Click Edit Compose → to fix the host port and add the missing env var in docker-compose.yml, then click Rebuild & Up.', done: S.verified[1] },
-          { lbl: 'Open TeamChat to answer 2 defense questions and close #102.', done: S.verified[1] && defenseDone(1) }
+          { lbl: 'VS Code Terminal: Run cp .env.example .env to create your untracked local .env file.', done: S.build.envCopied },
+          { lbl: 'VS Code Editor (Dockerfile): Add COPY, RUN pip install -r requirements.txt, COPY . ., and CMD, then run docker build -t local/orderflow-api .', done: S.build.imageBuilt },
+          { lbl: `VS Code Terminal: Stage, commit & push with git add Dockerfile → git commit -m "..." → git push -u origin ${V.branch}.`, done: S.verified[1] }
         ]
       },
       {
-        story: 'Checkout just sent a POST /orders request that the server rejected with HTTP 422. The failing JSON payload is already preloaded in Postman so you can inspect the error in Datadog and fix it.',
+        story: 'Now practice writing clean JSON and SQL from a blank editor (no pre-filled templates): send a fresh nested POST /orders request in Postman, then verify your brand-new row in Supabase Studio.',
         steps: [
-          { lbl: 'Datadog (left): Click the red 422 ERROR log row to see the exact 2 JSON fields that failed validation.', done: S.seenLogs.datadog || S.verified[2] },
-          { lbl: 'Postman (right): Edit the preloaded JSON in Body to fix both fields, then click Send (or Ctrl+Enter) for 200 OK.', done: S.verified[2] },
+          { lbl: `Postman (left): Write a valid nested JSON payload (order_id "${V.api.freshOrderId}", customer { id: ${V.user.id}, email: "${V.user.email}" }) and click Send for 200 OK.`, done: S.author.postOk },
+          { lbl: 'Supabase Studio (right): From the empty SQL editor, write SELECT order_id, user_id, status FROM orders WHERE order_id = \'...\' and click ▶ Run.', done: S.verified[2] },
           { lbl: 'Open TeamChat to answer 2 defense questions and close #103.', done: S.verified[2] && defenseDone(2) }
+        ]
+      },
+      {
+        story: 'The existing docker-compose.yml in the repo is failing to start orderflow-api locally. Read the exact crash reason in Docker Desktop before editing the YAML file.',
+        steps: [
+          { lbl: 'Docker Desktop (left): Read the 2 errors in the Logs tab (a busy host port and a missing env variable).', done: S.seenLogs.docker || S.verified[3] },
+          { lbl: 'VS Code (right): Click Edit Compose → to fix the host port and add the missing env var in docker-compose.yml, then click Rebuild & Up.', done: S.verified[3] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #104.', done: S.verified[3] && defenseDone(3) }
+        ]
+      },
+      {
+        story: 'Checkout just sent a POST /orders request that the server rejected with HTTP 422. The failing JSON payload is preloaded in Postman—read the Python traceback in Datadog bottom-up first.',
+        steps: [
+          { lbl: 'Datadog (left): Click the red 422 ERROR log row to read the Python traceback and see the 2 failing JSON fields.', done: S.seenLogs.datadog || S.verified[4] },
+          { lbl: 'Postman (right): Edit the preloaded JSON in Body to fix both fields, then click Send (or Ctrl+Enter) for 200 OK.', done: S.verified[4] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #105.', done: S.verified[4] && defenseDone(4) }
         ]
       },
       {
         story: `Support escalated that customer ${V.user.name} (${V.user.email}) is locked out. A starter SELECT JOIN is preloaded in Supabase Studio—preview first so you only unlock that 1 row.`,
         steps: [
-          { lbl: `Supabase (right): Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to confirm their exact id.`, done: S.sql.foundMaya },
-          { lbl: `Supabase (right): Now run a primary-key scoped UPDATE users SET locked = false WHERE ... to unlock only ${V.user.name}.`, done: S.verified[3] },
-          { lbl: 'Answer 2 defense questions in TeamChat and close #104.', done: S.verified[3] && defenseDone(3) }
+          { lbl: `Supabase: Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to confirm their exact id.`, done: S.sql.foundMaya },
+          { lbl: `Supabase: Now run a primary-key scoped UPDATE users SET locked = false WHERE ... to unlock only ${V.user.name}.`, done: S.verified[5] },
+          { lbl: 'Answer 2 defense questions in TeamChat and close #106.', done: S.verified[5] && defenseDone(5) }
         ]
       },
       {
         story: 'An AI coding agent opened PR #184 claiming tests pass, but left unresolved Git conflict markers, a mutable-default Python bug, and a weak 1-call test.',
         steps: [
-          { lbl: 'Browser -> GitHub PR #184 (left): Open Files changed to inspect the AI diff and spot the bugs.', done: S.pr.seenDiff || S.verified[4] },
+          { lbl: 'Browser -> GitHub PR #184 (left): Open Files changed to inspect the AI diff and spot the bugs.', done: S.pr.seenDiff || S.verified[6] },
           { lbl: 'VS Code (right): Strengthen tests/test_cart.py with a 2nd-call test, fix src/cart.py, and click Run Pytest (4/4 pass).', done: S.pr.pytestPassed && S.pr.testedCode === S.drafts.python },
-          { lbl: 'GitHub -> Files changed: Push local edit → Approve → Conversation → Merge & Confirm → Deploy PR in VS Code.', done: S.verified[4] }
+          { lbl: 'GitHub -> Files changed: Push local edit → Approve → Conversation → Merge & Confirm → Deploy PR in VS Code.', done: S.verified[6] }
         ]
       },
       {
         story: 'Staging checkout broke after a config push. Work bottom-up like an on-call engineer: verify DNS & TCP in Terminal, read Datadog logs, then fix the preloaded Staging request in Postman.',
         steps: [
           { lbl: 'Terminal (left): Run nslookup, Test-NetConnection, and cat .env.example to confirm the network is up and find the staging token.', done: S.oncall.diagDone.dns && S.oncall.diagDone.tcp },
-          { lbl: 'Postman (right): Select POST /orders (Staging), fix the Authorization header and shipping.zip type in Body, and click Send for 200 OK.', done: S.verified[5] },
-          { lbl: 'Open TeamChat to answer 2 defense questions and close #106.', done: S.verified[5] && defenseDone(5) }
+          { lbl: 'Postman (right): Select POST /orders (Staging), fix the Authorization header and shipping.zip type in Body, and click Send for 200 OK.', done: S.verified[7] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #108.', done: S.verified[7] && defenseDone(7) }
         ]
       },
       {
@@ -463,7 +478,7 @@
         steps: [
           { lbl: `Postman (left): Click Send as ${V.user.name} to reproduce the 200 OK security leak on ${V.owner.name}'s order.`, done: S.authz.reproSeen },
           { lbl: 'VS Code (right): Edit src/orders_get.py to return 403 Forbidden when the order owner does not match the logged-in user.', done: evalAuthz(S.drafts.authzCode).ok },
-          { lbl: `Postman (left): Re-test ${V.user.name} (expect 403) AND ${V.owner.name} (expect 200) to verify the patch.`, done: S.verified[6] }
+          { lbl: `Postman (left): Re-test ${V.user.name} (expect 403) AND ${V.owner.name} (expect 200) to verify the patch.`, done: S.verified[8] }
         ]
       },
       {
@@ -471,15 +486,15 @@
         steps: [
           { lbl: 'TeamChat (left): Prioritize the P1 checkout outage over the cosmetic P3 favicon 404.', done: S.triage.pickedAlert === 'p1' },
           { lbl: `Terminal (right): Inspect git log --oneline and undo the bad commit safely with git revert ${V.git.sha}.`, done: S.triage.reverted },
-          { lbl: 'Terminal (right): Click Verify Prod Checkout to confirm 200 OK, then defend and close in TeamChat.', done: S.verified[7] }
+          { lbl: 'Terminal (right): Click Verify Prod Checkout to confirm 200 OK, then defend and close in TeamChat.', done: S.verified[9] }
         ]
       },
       {
         story: 'Checkout works in Postman but fails in Chrome. Trigger the live web checkout button to read Chrome DevTools Console & Network errors, then fix both backend CORS and the frontend URL typo.',
         steps: [
-          { lbl: 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console/Network.', done: S.browser.webAttempted || S.verified[8] },
+          { lbl: 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console/Network.', done: S.browser.webAttempted || S.verified[10] },
           { lbl: 'VS Code (right): Fix the allowed origin in src/cors_config.py AND the mistyped URL path in web/checkout.js.', done: evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout).ok },
-          { lbl: 'Browser (left): Click Place Test Order again to verify 200 OK JSON.', done: S.verified[8] }
+          { lbl: 'Browser (left): Click Place Test Order again to verify 200 OK JSON.', done: S.verified[10] }
         ]
       },
       {
@@ -487,39 +502,39 @@
         steps: [
           { lbl: 'Terminal (right): Run git status and pip check to see the exposed secret file and suspicious package.', done: S.secrets.checkedGit && S.secrets.checkedPip },
           { lbl: 'VS Code (left): Ignore .env in .gitignore and fix the typosquatted package name in requirements.txt.', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).ok },
-          { lbl: 'Terminal (right): Click Verify Pre-Push Hygiene to confirm both checks pass.', done: S.verified[9] }
+          { lbl: 'Terminal (right): Click Verify Pre-Push Hygiene to confirm both checks pass.', done: S.verified[11] }
         ]
       },
       {
         story: 'Pytest passes on your laptop, but GitHub Actions CI is red because clean Linux runners have neither your local packages nor your environment variables.',
         steps: [
-          { lbl: 'Browser -> Actions CI (left): Expand the failed steps to see why pytest failed on the clean runner.', done: S.browser.ciRuns > 0 || S.verified[10] },
+          { lbl: 'Browser -> Actions CI (left): Expand the failed steps to see why pytest failed on the clean runner.', done: S.browser.ciRuns > 0 || S.verified[12] },
           { lbl: 'VS Code (right): Edit .github/workflows/ci.yml to install requirements.txt before pytest and supply the required test env var.', done: evalCIYaml(S.drafts.ciYaml).ok },
-          { lbl: 'Click ▶ Re-run GitHub Actions CI to confirm all 4 steps turn green.', done: S.verified[10] }
+          { lbl: 'Click ▶ Re-run GitHub Actions CI to confirm all 4 steps turn green.', done: S.verified[12] }
         ]
       },
       {
         story: 'GET /users/search builds a SQL string with an f-string, letting an attacker dump all users with \' OR \'1\'=\'1. Reproduce the breach in Postman, then switch to a parameterized query.',
         steps: [
-          { lbl: 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows leak.', done: S.sqli.reproSeen || S.verified[11] },
+          { lbl: 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows leak.', done: S.sqli.reproSeen || S.verified[13] },
           { lbl: 'VS Code (right): Refactor src/user_search.py to use a parameterized query instead of f-string interpolation.', done: evalSqli(S.drafts.sqliCode).ok },
-          { lbl: `Postman (left): Re-test both the attack payload (0 rows) and ${V.user.email} (1 row) to verify.`, done: S.verified[11] }
+          { lbl: `Postman (left): Re-test both the attack payload (0 rows) and ${V.user.email} (1 row) to verify.`, done: S.verified[13] }
         ]
       },
       {
         story: 'When a mobile client retries POST /payments after a timeout, OrderFlow charges the customer twice. Reproduce the double-charge in Postman, then enforce Idempotency-Key caching.',
         steps: [
-          { lbl: 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce the duplicate charge (and try Simulate Burst 429).', done: S.pay.reproDup || S.verified[12] },
+          { lbl: 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce the duplicate charge (and try Simulate Burst 429).', done: S.pay.reproDup || S.verified[14] },
           { lbl: 'VS Code (right): Update src/payments.py to check PROCESSED_KEYS before creating a new charge, and cache the receipt.', done: evalIdempotency(S.drafts.payCode).ok },
-          { lbl: 'Postman (left): Send twice with the same key to verify idempotent replay (0 duplicate charges).', done: S.verified[12] }
+          { lbl: 'Postman (left): Send twice with the same key to verify idempotent replay (0 duplicate charges).', done: S.verified[14] }
         ]
       },
       {
         story: 'GET /reports/latest-orders takes 3,840 ms because Python runs 101 queries in an N+1 loop. A starter CTE template is loaded in Supabase Studio to replace it with 1 fast set-based query.',
         steps: [
-          { lbl: 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to inspect the latency alert.', done: S.seenLogs.perf || S.verified[13] },
-          { lbl: 'Supabase (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then press ▶ Run.', done: S.verified[13] },
-          { lbl: 'Open TeamChat to answer 2 defense questions and close #114.', done: S.verified[13] && defenseDone(13) }
+          { lbl: 'Datadog (left): Click the WARN 3,840 ms N+1 trace row to inspect the latency alert.', done: S.seenLogs.perf || S.verified[15] },
+          { lbl: 'Supabase (right): Complete the preloaded CTE query (or subquery / DISTINCT ON) to return 1 latest order per user, then press ▶ Run.', done: S.verified[15] },
+          { lbl: 'Open TeamChat to answer 2 defense questions and close #116.', done: S.verified[15] && defenseDone(15) }
         ]
       }
     ];
@@ -581,12 +596,28 @@
 
     if (m === 0) {
       if (WM.wins.vscode.hidden) return stepObj('STEP 1/4 · #101', 'Open VS Code to download ("clone") the OrderFlow repository to your workstation.', 'Open VS Code →', () => openMissionWorkspace(0));
-      if (!S.repo.cloned) return stepObj('STEP 1/4 · CLONE', 'In the bottom terminal, run git clone https://git.local/team/orderflow.git (or press Tab ↹ + Enter) to download the team codebase.');
-      if (!S.repo.inDir) return stepObj('STEP 2/4 · ENTER FOLDER', 'You downloaded the orderflow/ folder — now run cd orderflow to step inside it so Git knows which project you are working in.');
-      if (S.repo.branch === 'main') return stepObj('STEP 3/4 · SAFE BRANCH', `Never edit shared main directly — run git switch -c ${V.branch} to create your own isolated working branch.`);
-      return stepObj('STEP 4/4 · CHECK STATUS', `Run git status to confirm you are on branch ${S.repo.branch} with a clean working tree.`);
+      if (!S.repo.cloned) return stepObj('STEP 1/4 · CLONE', 'In the bottom terminal, run `git clone https://git.local/team/orderflow.git` (or press `Tab ↹` + `Enter`) to download the team codebase.');
+      if (!S.repo.inDir) return stepObj('STEP 2/4 · ENTER FOLDER', 'You downloaded `orderflow/` — now run `cd orderflow` to step inside it so Git knows which project you are working in.');
+      if (S.repo.branch === 'main') return stepObj('STEP 3/4 · SAFE BRANCH', `Never edit shared main directly — run \`git switch -c ${V.branch}\` to create your own isolated working branch.`);
+      return stepObj('STEP 4/4 · CHECK STATUS', `Run \`git status\` to confirm you are on branch \`${S.repo.branch}\` with a clean working tree.`);
     }
     if (m === 1) {
+      const brName = S.repo.branch !== 'main' ? S.repo.branch : V.branch;
+      if (!S.build.envCopied) return stepObj('STEP 1/6 · CREATE .ENV', 'In VS Code Terminal, run `cp .env.example .env` to create your local environment file (never committed to Git).');
+      if (!evalDockerfile(S.drafts.dockerfile).ok) return stepObj('STEP 2/6 · WRITE DOCKERFILE', 'In `Dockerfile` above, add `COPY requirements.txt .`, `RUN pip install -r requirements.txt`, `COPY . .`, and `CMD` (click 📖 Syntax Pattern ▾ for a parallel example).');
+      if (!S.build.imageBuilt) return stepObj('STEP 3/6 · BUILD IMAGE', 'Dockerfile looks valid! Run `docker build -t local/orderflow-api .` in the terminal to package the Python API into an image.');
+      if (!S.build.staged) return stepObj('STEP 4/6 · STAGE FILE', 'Image built! Stage ONLY Dockerfile with `git add Dockerfile` (avoid `git add .` so your local `.env` stays untracked).');
+      if (!S.build.committed) return stepObj('STEP 5/6 · COMMIT', 'Record a snapshot on your branch with `git commit -m "Add API Dockerfile"`.');
+      return stepObj('STEP 6/6 · PUSH BRANCH', `Upload your commit to the shared remote with \`git push -u origin ${brName}\`.`);
+    }
+    if (m === 2) {
+      if (!S.author.postOk) {
+        if (!evalBlankJsonOrder(S.drafts.freshApiBody).ok) return stepObj('STEP 1/3 · WRITE JSON BODY', `Postman (left): Write a nested JSON payload from scratch with order_id ("${V.api.freshOrderId}") and customer { id: ${V.user.id}, email: "${V.user.email}" } (click 📖 Syntax Pattern ▾ if needed).`);
+        return stepObj('STEP 2/3 · SEND POST', 'Valid JSON! Click Send (or Ctrl+Enter) in Postman to create your new order in public.orders.');
+      }
+      return stepObj('STEP 3/3 · VERIFY WITH SQL', `Order '${S.author.createdOrderId}' saved! In Supabase (right), write SELECT order_id, user_id, status FROM orders WHERE order_id = '${S.author.createdOrderId}'; and click ▶ Run.`);
+    }
+    if (m === 3) {
       if (!S.seenLogs.docker) return stepObj('STEP 1/4 · READ LOGS', 'Docker Desktop (left): Read the 2 startup errors in Logs, then click Edit Compose → to open docker-compose.yml in VS Code.');
       const dkRes = evalCompose(S.drafts.compose);
       const portBad = dkRes.reasons.some(r => /port/i.test(r));
@@ -595,18 +626,18 @@
       if (envBad) return stepObj('STEP 3/4 · ADD ENV VAR', `Port mapping looks good! Now add a non-empty ${V.docker.env} under api-service.environment: so the server can start.`);
       return stepObj('STEP 4/4 · REBUILD', 'Both port and env var are ready — click Rebuild & Up (Docker) in VS Code to boot orderflow-api and verify it turns Healthy.');
     }
-    if (m === 2) {
-      if (!S.seenLogs.datadog) return stepObj('STEP 1/3 · READ ERROR LOG', 'Datadog (left): Click the red 422 ERROR log row to inspect the exact 2 JSON fields failing validation.');
+    if (m === 4) {
+      if (!S.seenLogs.datadog) return stepObj('STEP 1/3 · READ TRACEBACK', 'Datadog (left): Click the red 422 ERROR log row and read the Python traceback bottom-up to see the 2 failing JSON fields.');
       let jsonOk = false;
       try { const d = JSON.parse(S.drafts.apiBody); jsonOk = Number.isInteger(d?.customer?.id) && typeof d?.customer?.email === 'string' && !!d.customer.email.trim(); } catch (_) {}
       if (!jsonOk) return stepObj('STEP 2/3 · FIX JSON BODY', 'Postman (right): Edit the preloaded failing checkout JSON in Body to fix both fields flagged in Datadog.');
       return stepObj('STEP 3/3 · SEND REQUEST', 'JSON looks valid! Click Send (or Ctrl+Enter) in Postman to verify 200 OK and write the order to public.orders.');
     }
-    if (m === 3) {
+    if (m === 5) {
       if (!S.sql.foundMaya) return stepObj('STEP 1/2 · PREVIEW WITH SELECT', `Supabase Studio: Finish the preloaded SELECT JOIN with a WHERE filter for ${V.user.email} and click ▶ Run to verify their exact primary key id.`);
       return stepObj('STEP 2/2 · SCOPED UPDATE', `${V.user.name} is verified (id = ${V.user.id}). Now run a primary-key scoped UPDATE users SET locked = false WHERE ... and click ▶ Run so only 1 row changes.`);
     }
-    if (m === 4) {
+    if (m === 6) {
       const pyRes = evalPython(S.drafts.python, S.drafts.testCart);
       const testedOk = S.pr.pytestPassed && S.pr.testedCode === S.drafts.python && S.pr.testedTestCode === S.drafts.testCart;
       const synced = S.pr.pushed === S.drafts.python;
@@ -618,33 +649,33 @@
       if (!S.pr.merged) return stepObj('STEP 6/7 · MERGE PR', 'Switch to GitHub -> Conversation and click Merge pull request (then Confirm merge) to land the fix on main.');
       return stepObj('STEP 7/7 · DEPLOY', 'PR #184 is merged! Back in VS Code (right), click Deploy PR to ship the verified revision.');
     }
-    if (m === 5) {
+    if (m === 7) {
       if (!S.oncall.diagDone.dns) return stepObj('STEP 1/4 · CHECK DNS', 'Terminal (left): Run nslookup staging.orderflow.local first to verify DNS resolves before blaming the app.');
       if (!S.oncall.diagDone.tcp) return stepObj('STEP 2/4 · CHECK TCP PORT', `DNS works! Run Test-NetConnection staging.orderflow.local -Port ${V.docker.freePort} to verify the port (and cat .env.example for the staging token).`);
       const stgAuth = (S.drafts.oncallHeaders.find(h => h.k.trim().toLowerCase() === 'authorization')?.v || '').trim();
       if (stgAuth !== `Bearer ${V.stg.token}`) return stepObj('STEP 3/4 · SET AUTH HEADER', 'Network is up! In Postman (right) -> Headers, set Authorization to Bearer <STAGING_API_TOKEN> from .env.example.');
       return stepObj('STEP 4/4 · FIX ZIP & SEND', 'In Postman (right) -> Body, ensure shipping.zip is a quoted 5-digit string (preserving leading zeros), then click Send for 200 OK.');
     }
-    if (m === 6) {
+    if (m === 8) {
       if (!S.authz.reproSeen) return stepObj('STEP 1/4 · REPRODUCE LEAK', `Postman (left): Click Send as ${V.user.name} to reproduce the 200 OK IDOR leak on ${V.owner.name}'s private order #${V.authz.orderId}.`);
       if (!evalAuthz(S.drafts.authzCode).ok) return stepObj('STEP 2/4 · ADD 403 GUARD', 'VS Code (right, src/orders_get.py): Return 403 Forbidden whenever the order\'s user_id does not match the logged-in user\'s id.');
       if (!S.authz.mayaBlocked) return stepObj('STEP 3/4 · VERIFY BLOCK (403)', `Guard looks ready! In Postman (left), click Send as ${V.user.name} to confirm unauthorized access now returns 403 Forbidden.`);
       return stepObj('STEP 4/4 · VERIFY OWNER (200)', `${V.user.name} is blocked! Switch Caller to ${V.owner.name} and click Send to confirm the real owner still receives 200 OK.`);
     }
-    if (m === 7) {
+    if (m === 9) {
       if (S.triage.pickedAlert !== 'p1') return stepObj('STEP 1/4 · TRIAGE P1', 'TeamChat (left): Prioritize the customer-blocking P1 checkout 500 outage over the cosmetic P3 favicon 404.');
       if (!S.triage.inspectedLog) return stepObj('STEP 2/4 · INSPECT GIT LOG', 'Terminal (right): Run git log --oneline to identify the bad commit deployed right before checkout broke.');
       if (!S.triage.reverted) return stepObj('STEP 3/4 · SAFE REVERT', `Undo commit ${V.git.sha} safely on shared main with git revert ${V.git.sha} (never git reset --hard).`);
       return stepObj('STEP 4/4 · VERIFY PROD', 'Revert committed! Click Verify Prod Checkout (top right of Terminal) to confirm live POST /orders returns 200 OK.');
     }
-    if (m === 8) {
+    if (m === 10) {
       if (!S.browser.webAttempted) return stepObj('STEP 1/4 · REPRODUCE IN BROWSER', 'Browser -> OrderFlow Web + DevTools (left): Click Place Test Order and read the red error in DevTools Console & Network.');
       const cw = evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout);
       if (!cw.corsOk) return stepObj('STEP 2/4 · ALLOW ORIGIN (CORS)', 'VS Code (right): Open src/cors_config.py and allow the frontend web origin (http://shop.orderflow.local:3000) so Chrome stops blocking requests.');
       if (!cw.pathOk) return stepObj('STEP 3/4 · FIX URL TYPO', 'CORS is fixed! Now open web/checkout.js in VS Code and fix the mistyped endpoint path returning an HTML 404 page.');
       return stepObj('STEP 4/4 · RE-TEST CHECKOUT', 'Both files are fixed! Click Place Test Order in Browser (left) to verify 200 OK JSON.');
     }
-    if (m === 9) {
+    if (m === 11) {
       if (!S.secrets.checkedGit) return stepObj('STEP 1/5 · CHECK GIT STATUS', 'Terminal (right): Run git status to see the untracked secret file (.env) about to be committed.');
       if (!S.secrets.checkedPip) return stepObj('STEP 2/5 · AUDIT PACKAGES', 'Terminal (right): Run pip check to spot the AI-hallucinated typosquatted package in requirements.txt.');
       const sp = evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements);
@@ -652,20 +683,20 @@
       if (!sp.pkgOk) return stepObj('STEP 4/5 · FIX TYPOSQUAT', 'VS Code (left): Open requirements.txt and fix the misspelled dependency name.');
       return stepObj('STEP 5/5 · VERIFY HYGIENE', 'Both files are clean! Click Verify Pre-Push Hygiene in Terminal (right) to pass the security audit.');
     }
-    if (m === 10) {
+    if (m === 12) {
       const ci = evalCIYaml(S.drafts.ciYaml);
       if (S.browser.ciRuns === 0 && !ci.hasInstallBeforeTest && !ci.hasToken) return stepObj('STEP 1/4 · INSPECT CI RUN', 'Browser -> Actions CI (left): Read the failed step logs (or click ▶ Re-run CI Pipeline) to see what is missing on the clean Linux runner.');
       if (!ci.hasInstallBeforeTest) return stepObj('STEP 2/4 · INSTALL DEPS', 'VS Code (right, .github/workflows/ci.yml): Add a step installing requirements.txt before pytest runs.');
       if (!ci.hasToken) return stepObj('STEP 3/4 · SET TEST ENV', `Deps install cleanly! Now provide a safe dummy ${V.docker.env} under env: for the job or pytest step (never a real prod secret).`);
       return stepObj('STEP 4/4 · RE-RUN CI', 'Workflow looks solid! Click ▶ Re-run GitHub Actions CI to confirm all 4 pipeline steps turn green.');
     }
-    if (m === 11) {
+    if (m === 13) {
       if (!S.sqli.reproSeen) return stepObj('STEP 1/4 · REPRODUCE BREACH', 'Postman (left): Click Send with the preloaded SQLi payload (\' OR \'1\'=\'1) to see all 4 user rows dump.');
       if (!evalSqli(S.drafts.sqliCode).ok) return stepObj('STEP 2/4 · PARAMETERIZE SQL', 'VS Code (right, src/user_search.py): Replace string interpolation with a parameterized cursor.execute(...) query.');
       if (!S.sqli.attackSafe) return stepObj('STEP 3/4 · VERIFY ATTACK BLOCKED', 'Patch ready! In Postman (left), click Send with \' OR \'1\'=\'1 again to confirm 0 rows leak.');
       return stepObj('STEP 4/4 · VERIFY NORMAL USER', `Attack blocked! Click Normal User (${V.user.email}) and Send to confirm normal lookups still return 1 row.`);
     }
-    if (m === 12) {
+    if (m === 14) {
       if (!S.pay.reproDup) return stepObj('STEP 1/4 · REPRODUCE DOUBLE-CHARGE', 'Postman (left): Click Send Payment twice with the same Idempotency-Key to reproduce a duplicate charge (and try Simulate Burst 429).');
       if (!evalIdempotency(S.drafts.payCode).ok) return stepObj('STEP 2/4 · CACHE BY KEY', 'VS Code (right, src/payments.py): Check PROCESSED_KEYS before creating a new charge, and store the first receipt by key.');
       if (S.pay.count < 1) return stepObj('STEP 3/4 · SEND FIRST CHARGE', 'Patch ready! In Postman (left), click Send Payment once to create and cache the initial receipt.');
@@ -685,7 +716,8 @@
     const focusedTour = TOURABLE_APPS.has(WM.focused) && !WM.wins[WM.focused]?.hidden ? WM.focused : '';
     const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
     const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
-    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text" title="${esc(act.text)}">${esc(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    const formatBarText = txt => esc(txt).replace(/`([^`]+)`/g, '<code>$1</code>');
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
     const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
     const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
   }
@@ -699,81 +731,93 @@
       { lbl: '4. Close', done: cl }
     ];
     if (m === 1) return [
-      { lbl: '1. Docker Logs', done: S.seenLogs.docker || S.verified[1] },
-      { lbl: '2. Fix & Rebuild', done: S.verified[1] },
-      { lbl: '3. Defend', done: S.verified[1] && def },
-      { lbl: '4. Close', done: cl }
+      { lbl: '1. Local .env', done: S.build.envCopied },
+      { lbl: '2. Build Image', done: S.build.imageBuilt },
+      { lbl: '3. Commit & Push', done: S.verified[1] },
+      { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 2) return [
-      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || S.verified[2] },
-      { lbl: '2. Postman 200', done: S.verified[2] },
+      { lbl: '1. Write JSON', done: S.author.postOk },
+      { lbl: '2. Verify SQL', done: S.verified[2] },
       { lbl: '3. Defend', done: S.verified[2] && def },
       { lbl: '4. Close', done: cl }
     ];
     if (m === 3) return [
-      { lbl: '1. SELECT JOIN', done: S.sql.foundMaya },
-      { lbl: '2. Scoped UPDATE', done: S.verified[3] },
+      { lbl: '1. Docker Logs', done: S.seenLogs.docker || S.verified[3] },
+      { lbl: '2. Fix & Rebuild', done: S.verified[3] },
       { lbl: '3. Defend', done: S.verified[3] && def },
       { lbl: '4. Close', done: cl }
     ];
     if (m === 4) return [
-      { lbl: '1. 2nd-call Test', done: evalPython(S.drafts.python, S.drafts.testCart).has2 },
-      { lbl: '2. Fix & Pytest', done: S.pr.pytestPassed && S.pr.testedCode === S.drafts.python },
-      { lbl: '3. Merge & Deploy', done: S.verified[4] },
-      { lbl: '4. Defend & Close', done: cl }
+      { lbl: '1. Datadog Log', done: S.seenLogs.datadog || S.verified[4] },
+      { lbl: '2. Postman 200', done: S.verified[4] },
+      { lbl: '3. Defend', done: S.verified[4] && def },
+      { lbl: '4. Close', done: cl }
     ];
     if (m === 5) return [
-      { lbl: '1. DNS/TCP', done: S.oncall.diagDone.dns && S.oncall.diagDone.tcp },
-      { lbl: '2. Staging 200', done: S.verified[5] },
+      { lbl: '1. SELECT JOIN', done: S.sql.foundMaya },
+      { lbl: '2. Scoped UPDATE', done: S.verified[5] },
       { lbl: '3. Defend', done: S.verified[5] && def },
       { lbl: '4. Close', done: cl }
     ];
     if (m === 6) return [
-      { lbl: '1. Repro Leak', done: S.authz.reproSeen },
-      { lbl: '2. Patch 403', done: evalAuthz(S.drafts.authzCode).ok },
-      { lbl: '3. Verify 403/200', done: S.verified[6] },
+      { lbl: '1. 2nd-call Test', done: evalPython(S.drafts.python, S.drafts.testCart).has2 },
+      { lbl: '2. Fix & Pytest', done: S.pr.pytestPassed && S.pr.testedCode === S.drafts.python },
+      { lbl: '3. Merge & Deploy', done: S.verified[6] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 7) return [
-      { lbl: '1. Triage P1', done: S.triage.pickedAlert === 'p1' },
-      { lbl: '2. git revert', done: S.triage.reverted },
-      { lbl: '3. Verify 200', done: S.verified[7] },
-      { lbl: '4. Defend & Close', done: cl }
+      { lbl: '1. DNS/TCP', done: S.oncall.diagDone.dns && S.oncall.diagDone.tcp },
+      { lbl: '2. Staging 200', done: S.verified[7] },
+      { lbl: '3. Defend', done: S.verified[7] && def },
+      { lbl: '4. Close', done: cl }
     ];
     if (m === 8) return [
-      { lbl: '1. DevTools F12', done: S.browser.webAttempted || S.verified[8] },
-      { lbl: '2. Fix CORS & Path', done: evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout).ok },
-      { lbl: '3. Browser 200', done: S.verified[8] },
+      { lbl: '1. Repro Leak', done: S.authz.reproSeen },
+      { lbl: '2. Patch 403', done: evalAuthz(S.drafts.authzCode).ok },
+      { lbl: '3. Verify 403/200', done: S.verified[8] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 9) return [
-      { lbl: '1. Ignore .env', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).envIgnored },
-      { lbl: '2. Fix Package', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).pkgOk },
-      { lbl: '3. Verify CLI', done: S.verified[9] },
+      { lbl: '1. Triage P1', done: S.triage.pickedAlert === 'p1' },
+      { lbl: '2. git revert', done: S.triage.reverted },
+      { lbl: '3. Verify 200', done: S.verified[9] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 10) return [
-      { lbl: '1. Read CI Logs', done: S.browser.ciRuns > 0 || S.verified[10] },
-      { lbl: '2. Fix ci.yml', done: evalCIYaml(S.drafts.ciYaml).ok },
-      { lbl: '3. Green CI', done: S.verified[10] },
+      { lbl: '1. DevTools F12', done: S.browser.webAttempted || S.verified[10] },
+      { lbl: '2. Fix CORS & Path', done: evalCorsWeb(S.drafts.corsConfig, S.drafts.webCheckout).ok },
+      { lbl: '3. Browser 200', done: S.verified[10] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 11) return [
-      { lbl: '1. Repro Breach', done: S.sqli.reproSeen || S.verified[11] },
-      { lbl: '2. Parameterize', done: evalSqli(S.drafts.sqliCode).ok },
-      { lbl: '3. Verify 0/1', done: S.verified[11] },
+      { lbl: '1. Ignore .env', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).envIgnored },
+      { lbl: '2. Fix Package', done: evalSecretsAndPkg(S.drafts.gitignore, S.drafts.requirements).pkgOk },
+      { lbl: '3. Verify CLI', done: S.verified[11] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     if (m === 12) return [
-      { lbl: '1. Repro Double', done: S.pay.reproDup || S.verified[12] },
+      { lbl: '1. Read CI Logs', done: S.browser.ciRuns > 0 || S.verified[12] },
+      { lbl: '2. Fix ci.yml', done: evalCIYaml(S.drafts.ciYaml).ok },
+      { lbl: '3. Green CI', done: S.verified[12] },
+      { lbl: '4. Defend & Close', done: cl }
+    ];
+    if (m === 13) return [
+      { lbl: '1. Repro Breach', done: S.sqli.reproSeen || S.verified[13] },
+      { lbl: '2. Parameterize', done: evalSqli(S.drafts.sqliCode).ok },
+      { lbl: '3. Verify 0/1', done: S.verified[13] },
+      { lbl: '4. Defend & Close', done: cl }
+    ];
+    if (m === 14) return [
+      { lbl: '1. Repro Double', done: S.pay.reproDup || S.verified[14] },
       { lbl: '2. Patch Cache', done: evalIdempotency(S.drafts.payCode).ok },
-      { lbl: '3. Verify Replay', done: S.verified[12] },
+      { lbl: '3. Verify Replay', done: S.verified[14] },
       { lbl: '4. Defend & Close', done: cl }
     ];
     return [
-      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || S.verified[13] },
-      { lbl: '2. Write CTE/RN', done: S.verified[13] },
-      { lbl: '3. Defend', done: S.verified[13] && def },
+      { lbl: '1. Inspect N+1', done: S.seenLogs.perf || S.verified[15] },
+      { lbl: '2. Write CTE/RN', done: S.verified[15] },
+      { lbl: '3. Defend', done: S.verified[15] && def },
       { lbl: '4. Close', done: cl }
     ];
   }

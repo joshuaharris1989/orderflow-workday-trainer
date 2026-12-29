@@ -6,6 +6,62 @@ import { getShiftVariant } from './variants.js';
     return { v, st };
   }
 
+  export function evalDockerfile(src) {
+    const lines = (src || '').replace(/\r/g, '').split('\n').map(l => l.replace(/#.*$/, '').trim()).filter(Boolean);
+    let fromIdx = -1, workdirIdx = -1, copyReqIdx = -1, runInstIdx = -1, copyAppIdx = -1, cmdIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^FROM\s+python:\S+/i.test(l) && fromIdx === -1) fromIdx = i;
+      else if (/^WORKDIR\s+\/\S+/i.test(l) && workdirIdx === -1) workdirIdx = i;
+      else if (/^(?:COPY|ADD)\s+/i.test(l)) {
+        if (/requirements\.txt|\.\s+\./i.test(l) && copyReqIdx === -1) copyReqIdx = i;
+        if (/\.\s+\.|src\b/i.test(l)) copyAppIdx = i;
+      } else if (/^RUN\s+.*(?:python3?\s+-m\s+)?pip3?\s+install\b.*-r\s+(?:\.\/)?requirements\.txt/i.test(l)) {
+        if (runInstIdx === -1) runInstIdx = i;
+      } else if (/^(?:CMD|ENTRYPOINT)\s+/i.test(l)) {
+        if (/(?:python3?|flask|gunicorn|uvicorn)/i.test(l)) cmdIdx = i;
+      }
+    }
+    const reasons = [];
+    if (fromIdx === -1) reasons.push('FROM python:3.12-slim base image missing');
+    if (workdirIdx === -1 || workdirIdx < fromIdx) reasons.push('WORKDIR /app missing (set after FROM)');
+    if (copyReqIdx === -1) reasons.push('COPY requirements.txt . (or COPY . .) missing');
+    if (runInstIdx === -1) reasons.push('RUN pip install -r requirements.txt missing');
+    else if (copyReqIdx !== -1 && runInstIdx < copyReqIdx) reasons.push('COPY requirements.txt must run BEFORE RUN pip install');
+    if (copyAppIdx === -1) reasons.push('COPY . . (to copy app source code) missing');
+    if (cmdIdx === -1) reasons.push('CMD ["python", "src/routes.py"] (or flask/gunicorn/uvicorn start command) missing');
+    return {
+      ok: reasons.length === 0,
+      hasFrom: fromIdx !== -1,
+      hasWorkdir: workdirIdx !== -1 && workdirIdx > fromIdx,
+      hasInstall: copyReqIdx !== -1 && runInstIdx > copyReqIdx,
+      hasCopyApp: copyAppIdx !== -1,
+      hasCmd: cmdIdx !== -1,
+      reasons
+    };
+  }
+
+  export function evalBlankJsonOrder(src, ctx) {
+    const { v } = getCtx(ctx);
+    const raw = (src || '').trim();
+    if (!raw) return { ok: false, errors: ['Body is empty — write a JSON object with order_id and customer { id, email }.'] };
+    let d;
+    try { d = JSON.parse(raw); }
+    catch (e) { return { ok: false, errors: ['Invalid JSON syntax: ' + e.message] }; }
+    const errors = [];
+    if (!d || typeof d !== 'object' || Array.isArray(d)) errors.push('Top-level payload must be a JSON object { ... }');
+    else {
+      if (typeof d.order_id !== 'string' || !d.order_id.trim()) errors.push('order_id must be a non-empty string (e.g. "' + v.api.freshOrderId + '")');
+      const c = d.customer;
+      if (!c || typeof c !== 'object' || Array.isArray(c)) errors.push('customer must be a nested JSON object { "id": ..., "email": "..." }');
+      else {
+        if (!Number.isInteger(c.id)) errors.push('customer.id must be an integer (no quotes)');
+        if (typeof c.email !== 'string' || !c.email.includes('@')) errors.push('customer.email must be a valid email string');
+      }
+    }
+    return { ok: errors.length === 0, errors, data: d };
+  }
+
   export function evalCompose(src, opts) {
     const { v } = getCtx(opts);
     const clean = (src || '').replace(/\r/g, '').replace(/#[^\n]*/g, '');
