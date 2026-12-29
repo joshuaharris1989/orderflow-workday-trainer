@@ -37,7 +37,7 @@
       aiEvalSolved: {},
       repo: { cloned: false, inDir: false, branch: 'main', checkedStatus: false, selectedFile: 'README.md', log: ['PS C:\\work> # Ready.'], history: [] },
       build: { envCopied: false, imageBuilt: false, staged: false, committed: false, pushed: false, log: ['PS C:\\work\\orderflow> # Start by copying .env.example to local .env'], history: [] },
-      author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or 📖 Syntax Pattern), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
+      author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or the Worked Example above), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
       dbIndex: { hasIndex: false, ranSeqScan: false, ranIdxScan: false },
       mf: { pytestPassed: false, log: ['PS C:\\work\\orderflow> # Fix src/auth.py, src/orders_repo.py & tests/test_orders_api.py, then run: pytest -v'] },
       nodeTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/checkout_service.js, then run: node --test (or npm ci)'] },

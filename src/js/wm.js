@@ -689,7 +689,7 @@
     if (m === 1) {
       const brName = S.repo.branch !== 'main' ? S.repo.branch : V.branch;
       if (!S.build.envCopied) return stepObj('STEP 1/6 · CREATE .ENV', 'In VS Code Terminal, run `cp .env.example .env` to create your local environment file (never committed to Git).');
-      if (!evalDockerfile(S.drafts.dockerfile).ok) return stepObj('STEP 2/6 · WRITE DOCKERFILE', 'In `Dockerfile` above, add `COPY requirements.txt .`, `RUN pip install -r requirements.txt`, `COPY . .`, and `CMD` (click 📖 Syntax Pattern ▾ for a parallel example).');
+      if (!evalDockerfile(S.drafts.dockerfile).ok) return stepObj('STEP 2/6 · WRITE DOCKERFILE', 'In `Dockerfile` above, add `COPY requirements.txt .`, `RUN pip install -r requirements.txt`, `COPY . .`, and `CMD` (mirror the Worked Example right above the editor).');
       if (!S.build.imageBuilt) return stepObj('STEP 3/6 · BUILD IMAGE', 'Dockerfile looks valid! Run `docker build -t local/orderflow-api .` in the terminal to package the Python API into an image.');
       if (!S.build.staged) return stepObj('STEP 4/6 · STAGE FILE', 'Image built! Stage ONLY Dockerfile with `git add Dockerfile` (avoid `git add .` so your local `.env` stays untracked).');
       if (!S.build.committed) return stepObj('STEP 5/6 · COMMIT', 'Record a snapshot on your branch with `git commit -m "Add API Dockerfile"`.');
@@ -697,7 +697,7 @@
     }
     if (m === 2) {
       if (!S.author.postOk) {
-        if (!evalBlankJsonOrder(S.drafts.freshApiBody).ok) return stepObj('STEP 1/3 · WRITE JSON BODY', `Postman (left): Write a nested JSON payload from scratch with order_id ("${V.api.freshOrderId}") and customer { id: ${V.user.id}, email: "${V.user.email}" } (click 📖 Syntax Pattern ▾ if needed).`);
+        if (!evalBlankJsonOrder(S.drafts.freshApiBody).ok) return stepObj('STEP 1/3 · WRITE JSON BODY', `Postman (left): Write a nested JSON payload from scratch with order_id ("${V.api.freshOrderId}") and customer { id: ${V.user.id}, email: "${V.user.email}" } (mirror the Worked Example above).`);
         return stepObj('STEP 2/3 · SEND POST', 'Valid JSON! Click Send (or Ctrl+Enter) in Postman to create your new order in public.orders.');
       }
       return stepObj('STEP 3/3 · VERIFY WITH SQL', `Order '${S.author.createdOrderId}' saved! In Supabase (right), write SELECT order_id, user_id, status FROM orders WHERE order_id = '${S.author.createdOrderId}'; and click ▶ Run.`);
@@ -798,7 +798,7 @@
     }
     if (m === 17) {
       const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
-      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
+      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (see Worked Example above).');
       if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
       if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
       return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
@@ -827,7 +827,8 @@
     const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
     const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
     const formatBarText = txt => esc(txt).replace(/`([^`]+)`/g, '<code>$1</code>');
-    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    const tagPrefix = act.cls === 'done' ? '✓ ' : act.cls === 'incident' ? '⚠ ' : '👉 ';
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${tagPrefix}${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
     const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
     const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
   }

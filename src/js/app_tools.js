@@ -108,7 +108,15 @@
     if (reqKey === 'fresh') {
       const au = S.author;
       const sz = new Blob([au.resp || '']).size;
-      main.innerHTML = `<div id="pmFreshViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders" readonly><button type="button" class="btn orange" id="pmFreshSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Body (raw · JSON)</button><button type="button" class="subtab" disabled>Authorization ✓</button></div><div class="small muted">Contract: <code>order_id</code> (string, e.g. <code>"${V.api.freshOrderId}"</code>) + nested <code>customer</code> object with <code>id</code> (integer <code>${V.user.id}</code>) and <code>email</code> (<code>"${V.user.email}"</code>).</div><div id="pmFreshSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${au.postOk ? 'good' : au.status.includes('422') ? 'bad' : ''}">${esc(au.status)}</span><span>36 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(au.resp)}</pre>`;
+      const jsonPills = src => {
+        let d = null; try { d = JSON.parse(src); } catch (_) {}
+        const vJson = !!d && typeof d === 'object';
+        const vOid = vJson && typeof d.order_id === 'string' && d.order_id.trim().length > 0;
+        const vId = vJson && Number.isInteger(d?.customer?.id);
+        const vEm = vJson && typeof d?.customer?.email === 'string' && d.customer.email.includes('@');
+        return `<div class="chk-pills"><span class="chk-pill ${vJson ? 'ok' : ''}">${vJson ? '✓' : '○'} Valid JSON</span><span class="chk-pill ${vOid ? 'ok' : ''}">${vOid ? '✓' : '○'} order_id</span><span class="chk-pill ${vId ? 'ok' : ''}">${vId ? '✓' : '○'} customer.id (int)</span><span class="chk-pill ${vEm ? 'ok' : ''}">${vEm ? '✓' : '○'} customer.email</span></div>`;
+      };
+      main.innerHTML = `<div id="pmFreshViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders" readonly><button type="button" class="btn orange" id="pmFreshSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Body (raw · JSON)</button><button type="button" class="subtab" disabled>Authorization ✓</button></div><div id="freshPillHost">${jsonPills(S.drafts.freshApiBody)}</div><div class="small muted">Target values: <code>order_id: "${V.api.freshOrderId}"</code>, <code>customer.id: ${V.user.id}</code>, <code>customer.email: "${V.user.email}"</code>.</div><div id="pmFreshSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${au.postOk ? 'good' : au.status.includes('422') ? 'bad' : ''}">${esc(au.status)}</span><span>36 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(au.resp)}</pre>`;
       main.querySelector('#pmFreshViz').append(buildVizStrip(2));
       const sendFresh = () => {
         const res = evalBlankJsonOrder(S.drafts.freshApiBody);
@@ -123,7 +131,7 @@
         au.resp = JSON.stringify({ ok: true, order_id: oid, user_id: res.data.customer.id, db_table: 'public.orders', next: `Now query SELECT ... FROM orders WHERE order_id = '${oid}'; in Supabase!` }, null, 2);
         playChime('good'); saveStorage(); showToast(`✓ 201 Created! Order ${oid} saved — verify it in Supabase.`); renderAll();
       };
-      const ed = makeEditor('freshApiBody', S.drafts.freshApiBody, v => { S.drafts.freshApiBody = v; saveStorage(); renderRibbon(); }, 130);
+      const ed = makeEditor('freshApiBody', S.drafts.freshApiBody, v => { S.drafts.freshApiBody = v; saveStorage(); const ph = main.querySelector('#freshPillHost'); if (ph) ph.innerHTML = jsonPills(v); renderRibbon(); }, 130);
       ed.querySelector('textarea').placeholder = '{\n  "order_id": "...",\n  ...\n}';
       ed.querySelector('textarea').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendFresh(); } });
       main.querySelector('#pmFreshSlot').append(ed);

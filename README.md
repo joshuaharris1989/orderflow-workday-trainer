@@ -28,7 +28,7 @@ The simulator includes **21 connected tickets** organized into **5 chapters** (~
 ### Workstation & Practice Modes
 - **9 Desktop Apps + Real-Feel Shared Shell:** TeamChat, Sprint Board, VS Code, Docker Desktop, Datadog Log Explorer, Postman, Supabase Studio, Multi-Tab Browser (GitHub PR, Actions CI, Web + DevTools), and Windows Terminal — with a shared shell engine supporting `ls -la`, `cat`, `grep`, `git diff`, `git branch`, `docker ps`, `docker images`, `curl -i`, `lsof`, `chmod`, `pytest -v`, and `| grep` pipes.
 - **Guided vs `⚡ Blind Exam` Mode & Spaced Repetition:** Toggle **Blind Exam** anytime in the top bar to replace step-by-step instructions with realistic vague coworker tickets and disable terminal autocomplete. Built-in 30-second **Spaced Recall** checks resurface earlier commands and missed defense topics before new tickets.
-- **Half-Screen Responsive Tab Mode:** On narrow/half-screen viewports (`<1060px`), OrderFlow automatically switches from side-by-side windows to full-width tabbed apps (`Alt+1` / `Alt+2`) so editors and tables stay spacious.
+- **Half-Screen Responsive Tab Mode:** On narrow/half-screen viewports (`<1120px`), OrderFlow automatically switches from side-by-side windows to full-width tabbed apps (`Alt+1` / `Alt+2`) so editors and tables stay spacious.
 - **Interview & Active-Recall Suite:** Procedural Endless On-Call queue, 2-step Blind AI Eval Arena (with causal anti-gaming checks), unassisted **Postmortem** writing drills, Bug Hunts, operational step ordering, and an exportable Markdown readiness report.
 - **Runnable Local Companion Lab (`real-lab/`):** Real Python 3 + SQLite3 (`EXPLAIN QUERY PLAN`, parameterized SQL, JWT expiry, cursor pagination) + optional Docker lab you can run directly on your PC (`python real-lab/verify_local.py`).
 
@@ -36,7 +36,7 @@ The simulator includes **21 connected tickets** organized into **5 chapters** (~
 
 ```text
 orderflow-workday-trainer/
-├── index.html                  # Generated single-file offline bundle (~662 KB, 0 external deps)
+├── index.html                  # Generated single-file offline bundle (~668 KB, 0 external deps)
 ├── Start-OrderFlow-Live.bat    # 1-click Windows launcher for Live PC Engine (http://127.0.0.1:8787)
 ├── Pin-To-Desktop.bat          # Creates an "OrderFlow Live PC" shortcut on your Windows Desktop
 ├── src/
@@ -44,7 +44,7 @@ orderflow-workday-trainer/
 │   ├── shell.html              # Semantic desktop shell & modal markup
 │   └── js/
 │       ├── variants.js         # Seeded per-shift variant generator, repo files & defaults
-│       ├── missions.js         # 18 ticket definitions, slugs, spaced recall cards & runbook
+│       ├── missions.js         # 21 ticket definitions, slugs, spaced recall cards & runbook
 │       ├── state.js            # Persistence (v1-v4 migration), preferences & Web Audio synth
 │       ├── evaluators.js       # In-memory SQL/EXPLAIN engine, Python sandboxes & checkers
 │       ├── shell_engine.js     # Real-feel shared shell (ls, grep, git diff, docker, curl, pipes)

@@ -91,27 +91,53 @@
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(welcomeLine)}</code></pre></div>`;
       edHost.append(ro);
     } else if (S.vscFile === 'Dockerfile' && m === 1) {
-      const df = evalDockerfile(S.drafts.dockerfile);
+      const dfParts = src => {
+        const s = (src || '').replace(/\r/g, '');
+        return [
+          ['FROM', /^\s*FROM\s+\S+/im.test(s)],
+          ['WORKDIR', /^\s*WORKDIR\s+\S+/im.test(s)],
+          ['COPY reqs', /^\s*COPY\s+(?:requirements\.txt|\.)/im.test(s)],
+          ['RUN pip install', /^\s*RUN\s+[^\n]*pip3?\s+install[^\n]*requirements\.txt/im.test(s)],
+          ['COPY . .', /^\s*COPY\s+\.\s+\./im.test(s)],
+          ['CMD', /^\s*(?:CMD|ENTRYPOINT)\s+\S+/im.test(s)]
+        ];
+      };
+      const renderDfBar = (barEl, src) => {
+        const df = evalDockerfile(src);
+        if (!S.build.envCopied) {
+          barEl.innerHTML = '<span class="badge info">Step 1 first ↓: Run <code>cp .env.example .env</code> in the glowing terminal below — then complete Dockerfile here (Step 2)</span>';
+        } else {
+          const pills = dfParts(src).map(([lbl, ok]) => `<span class="chk-pill ${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${lbl}</span>`).join('');
+          barEl.innerHTML = `<div class="chk-pills">${pills}</div>${df.ok ? '<span class="badge good">✓ Ready — run docker build below ↓</span>' : ''}`;
+        }
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${df.ok ? 'good' : 'warn'}">${df.ok ? '✓ Dockerfile ready — run docker build below!' : 'Complete Dockerfile (COPY, RUN pip install, COPY . ., CMD)'}</span>`;
-      edHost.append(bar, makeEditor('dockerfileEd', S.drafts.dockerfile, v => {
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      renderDfBar(bar, S.drafts.dockerfile);
+      const ed = makeEditor('dockerfileEd', S.drafts.dockerfile, v => {
         S.drafts.dockerfile = v; S.build.imageBuilt = false; S.build.staged = false; S.build.committed = false; S.build.pushed = false; S.verified[1] = false; saveStorage();
-        const cur = evalDockerfile(v);
-        bar.querySelector('.badge').className = 'badge ' + (cur.ok ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = cur.ok ? '✓ Dockerfile ready — run docker build below!' : 'Complete Dockerfile (COPY, RUN pip install, COPY . ., CMD)';
+        renderDfBar(bar, v);
         renderRibbon();
-      }, 170));
+      }, 160);
+      if (S.build.envCopied && !evalDockerfile(S.drafts.dockerfile).ok) ed.classList.add('pane-active');
+      edHost.append(bar, ed);
     } else if (S.vscFile === '.env' && m === 1 && S.build.envCopied) {
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
       bar.innerHTML = '<span class="badge good">✓ Local .env created from .env.example (keep untracked — never git add .env!)</span>';
       edHost.append(bar, makeEditor('localEnvEd', S.drafts.localEnv || REPO_FILES['.env.example'], v => { S.drafts.localEnv = v; saveStorage(); }, 165));
     } else if (S.vscFile === 'docker-compose.yml' && m === 3) {
+      const dkPills = src => {
+        const res = evalCompose(src);
+        const portOk = !res.reasons.some(r => /port/i.test(r));
+        const envOk = !res.reasons.some(r => new RegExp(V.docker.env, 'i').test(r));
+        const svcOk = !res.reasons.some(r => /services|api-service/i.test(r));
+        return `<div class="chk-pills"><span class="chk-pill ${svcOk ? 'ok' : ''}">${svcOk ? '✓' : '○'} api-service</span><span class="chk-pill ${portOk ? 'ok' : ''}">${portOk ? '✓' : '○'} Host Port != ${V.docker.port}</span><span class="chk-pill ${envOk ? 'ok' : ''}">${envOk ? '✓' : '○'} ${V.docker.env}</span></div>`;
+      };
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'Mapping (KEY: val) or list (- KEY=val) syntax supported'}</span>`;
-      edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); renderRibbon(); renderTeamChat(); }, 180));
+      bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span id="dkPillHost">${dkPills(S.drafts.compose)}</span>`;
+      edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); const ph = bar.querySelector('#dkPillHost'); if (ph) ph.innerHTML = dkPills(v); renderRibbon(); renderTeamChat(); }, 175));
       bar.querySelector('#rebuildBtn').onclick = async () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const res = evalCompose(S.drafts.compose);
@@ -188,10 +214,14 @@
       bar.innerHTML = `<span class="badge ${st.pkgOk ? 'good' : 'bad'}">${st.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'}</span>`;
       edHost.append(bar, makeEditor('requirements', S.drafts.requirements, v => { S.drafts.requirements = v; S.verified[11] = false; saveStorage(); const c = evalSecretsAndPkg(S.drafts.gitignore, v); bar.querySelector('.badge').className = 'badge ' + (c.pkgOk ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'; renderRibbon(); }, 165));
     } else if (S.vscFile === '.github/workflows/ci.yml' && m === 12) {
+      const ciPills = src => {
+        const c = evalCIYaml(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasCheckout ? 'ok' : ''}">${c.hasCheckout ? '✓' : '○'} checkout</span><span class="chk-pill ${c.hasPy ? 'ok' : ''}">${c.hasPy ? '✓' : '○'} setup-python</span><span class="chk-pill ${c.hasInstallBeforeTest ? 'ok' : ''}">${c.hasInstallBeforeTest ? '✓' : '○'} pip install</span><span class="chk-pill ${c.hasToken ? 'ok' : ''}">${c.hasToken ? '✓' : '○'} ${V.docker.env}</span></div>`;
+      };
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span class="small muted">Inspect failed CI job logs in Browser → Actions</span>`;
-      edHost.append(bar, makeEditor('ciYaml', S.drafts.ciYaml, v => { S.drafts.ciYaml = v; S.verified[12] = false; saveStorage(); renderRibbon(); }, 190));
+      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span id="ciPillHost">${ciPills(S.drafts.ciYaml)}</span>`;
+      edHost.append(bar, makeEditor('ciYaml', S.drafts.ciYaml, v => { S.drafts.ciYaml = v; S.verified[12] = false; saveStorage(); const ph = bar.querySelector('#ciPillHost'); if (ph) ph.innerHTML = ciPills(v); renderRibbon(); }, 180));
       bar.querySelector('#vscRunCiBtn').onclick = () => { S.browser.tab = 'ci'; openApp('github', 'left'); runSimulatedCI(); };
     } else if (S.vscFile === 'src/user_search.py' && m === 13) {
       const st = evalSqli(S.drafts.sqliCode);
@@ -233,37 +263,49 @@
         renderRibbon();
       }, 175));
     } else if (m === 18 && S.vscFile === 'node/checkout_service.js') {
+      const nPills = src => {
+        const s = src || '';
+        const hasAwait = /\bawait\s+fetchOrderAsync\s*\(/.test(s);
+        const hasTry = /\btry\s*\{[\s\S]*\bcatch\b/.test(s);
+        const has502 = /\b50[023]\b/.test(s);
+        return `<div class="chk-pills"><span class="chk-pill ${hasAwait ? 'ok' : ''}">${hasAwait ? '✓' : '○'} await fetchOrderAsync</span><span class="chk-pill ${hasTry ? 'ok' : ''}">${hasTry ? '✓' : '○'} try/catch</span><span class="chk-pill ${has502 ? 'ok' : ''}">${has502 ? '✓' : '○'} return 502 on error</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${S.nodeTask.passed ? 'good' : 'warn'}">${S.nodeTask.passed ? '✓ Node.js async tests passed!' : 'Fix missing await & catch rejected Promises -> run node --test below'}</span>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="nodePillHost">${nPills(S.drafts.nodeAsync)}</span>${S.nodeTask.passed ? '<span class="badge good">✓ node --test passed!</span>' : ''}`;
       edHost.append(bar, makeEditor('nodeAsyncEd', S.drafts.nodeAsync, v => {
-        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage(); renderRibbon();
-      }, 175));
+        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage();
+        const ph = bar.querySelector('#nodePillHost'); if (ph) ph.innerHTML = nPills(v);
+        renderRibbon();
+      }, 170));
     } else if (m === 19 && S.vscFile === 'src/plan_cache.py') {
-      const st = evalRedisCache(S.drafts.redisCache);
+      const rdPills = src => {
+        const c = evalRedisCache(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasTtl ? 'ok' : ''}">${c.hasTtl ? '✓' : '○'} TTL (setex / ex=)</span><span class="chk-pill ${c.invalidates ? 'ok' : ''}">${c.invalidates ? '✓' : '○'} redis.delete on upgrade</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade'}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="rdPillHost">${rdPills(S.drafts.redisCache)}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('redisCacheEd', S.drafts.redisCache, v => {
         S.drafts.redisCache = v; S.verified[19] = false; saveStorage();
-        const c = evalRedisCache(v);
-        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = c.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade';
+        const ph = bar.querySelector('#rdPillHost'); if (ph) ph.innerHTML = rdPills(v);
         renderRibbon();
-      }, 175));
+      }, 170));
       bar.querySelector('#vscTestRedis').onclick = () => { S.api.activeReq = 'redis'; openApp('postman', 'left'); };
     } else if (m === 20 && S.vscFile === 'infra/s3_policy.json') {
-      const st = evalCloudIam(S.drafts.cloudIam);
+      const iamPills = src => {
+        const c = evalCloudIam(src);
+        let validJson = true; try { JSON.parse(src); } catch (_) { validJson = false; }
+        return `<div class="chk-pills"><span class="chk-pill ${validJson ? 'ok' : ''}">${validJson ? '✓' : '○'} Valid JSON</span><span class="chk-pill ${validJson && !c.deniesGet ? 'ok' : ''}">${validJson && !c.deniesGet ? '✓' : '○'} No Explicit Deny</span><span class="chk-pill ${validJson && !c.overbroad ? 'ok' : ''}">${validJson && !c.overbroad ? '✓' : '○'} No Wildcards *</span><span class="chk-pill ${c.allowsGet ? 'ok' : ''}">${c.allowsGet ? '✓' : '○'} s3:GetObject on receipts/*</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + esc(st.reasons[0] || 'Fix IAM policy')}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="iamPillHost">${iamPills(S.drafts.cloudIam)}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('cloudIamEd', S.drafts.cloudIam, v => {
         S.drafts.cloudIam = v; S.verified[20] = false; saveStorage();
-        const c = evalCloudIam(v);
-        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'bad');
-        bar.querySelector('.badge').textContent = c.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + (c.reasons[0] || 'Fix IAM policy');
+        const ph = bar.querySelector('#iamPillHost'); if (ph) ph.innerHTML = iamPills(v);
         renderRibbon();
-      }, 185));
+      }, 180));
       bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -278,7 +320,7 @@
       const expected = !r.cloned ? 'git clone https://git.local/team/orderflow.git' : !r.inDir ? 'cd orderflow' : r.branch === 'main' ? `git switch -c ${V.branch}` : !r.checkedStatus ? 'git status' : '';
       const stepGuide = !r.cloned ? (useGhost ? '1/4: git clone ... (Tab ↹)' : '1/4: Clone orderflow repo') : !r.inDir ? (useGhost ? '2/4: cd orderflow' : '2/4: Enter repo folder') : r.branch === 'main' ? (useGhost ? `3/4: git switch -c ${V.branch}` : `3/4: Create branch ${V.branch}`) : !r.checkedStatus ? (useGhost ? '4/4: git status' : '4/4: Verify git status') : '✓ Verified!';
       const prompt = r.inDir ? 'PS C:\\work\\orderflow>' : 'PS C:\\work>';
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}" id="vscStepBadge">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="vscTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="vscTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="vscGhostBox"><div class="ghost-layer" id="vscGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="vscTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="VS Code terminal command" placeholder="${useGhost ? '' : 'Type Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="vscTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="vscTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-qcmd="git clone https://git.local/team/orderflow.git">git clone ...</button><button type="button" class="btn sm" data-qcmd="cd orderflow">cd orderflow</button><button type="button" class="btn sm" data-qcmd="git switch -c ${V.branch}">git switch -c ${V.branch}</button><button type="button" class="btn sm" data-qcmd="git status">git status</button></div></details></div>`;
+      botHost.innerHTML = `<div class="term-panel ${expected ? 'pane-active' : ''}"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}" id="vscStepBadge">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="vscTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="vscTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="vscGhostBox"><div class="ghost-layer" id="vscGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="vscTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="VS Code terminal command" placeholder="${useGhost ? '' : 'Type Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="vscTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="vscTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-qcmd="git clone https://git.local/team/orderflow.git">git clone ...</button><button type="button" class="btn sm" data-qcmd="cd orderflow">cd orderflow</button><button type="button" class="btn sm" data-qcmd="git switch -c ${V.branch}">git switch -c ${V.branch}</button><button type="button" class="btn sm" data-qcmd="git status">git status</button></div></details></div>`;
       const out = botHost.querySelector('#vscTermOut'); out.textContent = r.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#vscTermIn'), gl = botHost.querySelector('#vscGhostLayer'), gb = botHost.querySelector('#vscGhostBox');
       let hIdx = r.history.length;
@@ -367,7 +409,8 @@
       const expected = !b.envCopied ? 'cp .env.example .env' : !b.imageBuilt ? 'docker build -t local/orderflow-api .' : !b.staged ? 'git add Dockerfile' : !b.committed ? 'git commit -m "Add API Dockerfile"' : !b.pushed ? `git push -u origin ${brName}` : '';
       const stepGuide = !b.envCopied ? '1/5: cp .env.example .env' : !b.imageBuilt ? (dfOk ? '2/5: docker build -t local/orderflow-api .' : '2/5: Complete Dockerfile above first') : !b.staged ? '3/5: git add Dockerfile' : !b.committed ? '4/5: git commit -m "..."' : !b.pushed ? `5/5: git push -u origin ${brName}` : '✓ Pushed!';
       const prompt = 'PS C:\\work\\orderflow>';
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Build &amp; Git</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="bTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="bTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="bGhostBox"><div class="ghost-layer" id="bGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="bTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Build terminal command" placeholder="${useGhost ? '' : 'Type Docker or Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="bTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="bTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-bcmd="cp .env.example .env">cp .env.example .env</button><button type="button" class="btn sm" data-bcmd="docker build -t local/orderflow-api .">docker build ...</button><button type="button" class="btn sm" data-bcmd="git add Dockerfile">git add Dockerfile</button><button type="button" class="btn sm" data-bcmd='git commit -m "Add API Dockerfile"'>git commit -m ...</button><button type="button" class="btn sm" data-bcmd="git push -u origin ${brName}">git push</button></div></details></div>`;
+      const termActive = !b.envCopied || (dfOk && !b.pushed);
+      botHost.innerHTML = `<div class="term-panel ${termActive ? 'pane-active' : ''}"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Build &amp; Git</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="bTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="bTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="bGhostBox"><div class="ghost-layer" id="bGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="bTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Build terminal command" placeholder="${useGhost ? '' : 'Type Docker or Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="bTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="bTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-bcmd="cp .env.example .env">cp .env.example .env</button><button type="button" class="btn sm" data-bcmd="docker build -t local/orderflow-api .">docker build ...</button><button type="button" class="btn sm" data-bcmd="git add Dockerfile">git add Dockerfile</button><button type="button" class="btn sm" data-bcmd='git commit -m "Add API Dockerfile"'>git commit -m ...</button><button type="button" class="btn sm" data-bcmd="git push -u origin ${brName}">git push</button></div></details></div>`;
       const out = botHost.querySelector('#bTermOut'); out.textContent = b.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#bTermIn'), gl = botHost.querySelector('#bGhostLayer'), gb = botHost.querySelector('#bGhostBox');
       const syncGhost = () => {

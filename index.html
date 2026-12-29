@@ -90,16 +90,16 @@ pre,textarea,input,.selectable{user-select:text}
 .ribbon-right{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .shift-bar{height:3px;background:#0f192b;flex:none}
 .shift-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .25s ease}
-.mission-bar{min-height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;background:linear-gradient(90deg,#0f2b52 0%,#15396b 100%);border-bottom:2px solid #38bdf8;font-size:calc(14px * var(--ui-scale));font-weight:500;line-height:1.35;color:#f8fafc;z-index:290;box-shadow:0 4px 16px #0006}
-.mission-bar.incident{background:linear-gradient(90deg,#3d111e 0%,#521627 100%);border-bottom-color:#f43f5e;color:#ffe4e6}
-.mission-bar.done{background:linear-gradient(90deg,#0c2e1d 0%,#12422a 100%);border-bottom-color:#22c55e;color:#dcfce7}
-.mb-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1;flex-wrap:wrap}
-.mb-tag{flex:none;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:5px;background:#2563eb;color:#fff;border:1px solid #60a5fa;box-shadow:0 0 0 1px #38bdf844}
-.mission-bar.incident .mb-tag{background:#be123c;color:#fff;border-color:#fb7185}
-.mission-bar.done .mb-tag{background:#15803d;color:#fff;border-color:#4ade80}
+.mission-bar{min-height:54px;flex:none;display:flex;align-items:center;justify-content:flex-start;gap:14px;flex-wrap:wrap;padding:10px 16px;background:linear-gradient(90deg,#112d57 0%,#183e75 55%,#102749 100%);border-left:5px solid #f59e0b;border-bottom:2px solid #38bdf8;font-size:calc(15.5px * var(--ui-scale));font-weight:600;line-height:1.35;color:#ffffff;z-index:290;box-shadow:0 6px 20px #0008}
+.mission-bar.incident{background:linear-gradient(90deg,#451221 0%,#5e182d 100%);border-left-color:#f43f5e;border-bottom-color:#f43f5e;color:#ffe4e6}
+.mission-bar.done{background:linear-gradient(90deg,#0c3320 0%,#134b2f 100%);border-left-color:#22c55e;border-bottom-color:#22c55e;color:#dcfce7}
+.mb-left{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto;max-width:1080px;flex-wrap:wrap}
+.mb-tag{flex:none;font-size:13px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;padding:4px 10px;border-radius:6px;background:#f59e0b;color:#0b111c;border:1px solid #fcd34d;box-shadow:0 0 0 2px #f59e0b44}
+.mission-bar.incident .mb-tag{background:#f43f5e;color:#fff;border-color:#fda4af;box-shadow:0 0 0 2px #f43f5e44}
+.mission-bar.done .mb-tag{background:#22c55e;color:#052e16;border-color:#86efac;box-shadow:0 0 0 2px #22c55e44}
 .mb-text{min-width:0;flex:1 1 280px}
-.mb-text code{background:#091930;color:#7dd3fc;border:1px solid #38bdf855;padding:1px 6px;font-weight:600}
-.mb-actions{display:flex;align-items:center;gap:6px;flex:none}
+.mb-text code{background:#071426;color:#7dd3fc;border:1px solid #38bdf888;padding:2px 7px;font-weight:700}
+.mb-actions{display:flex;align-items:center;gap:7px;flex:none}
 .btn.blind-on{background:#4c1d95;border-color:#a78bfa;color:#f5f3ff;font-weight:700}
 .narrow-tabs{flex:none;display:flex;align-items:center;gap:6px;padding:5px 12px;background:#101a2c;border-bottom:1px solid #263954;overflow-x:auto;z-index:285}
 .narrow-tabs[hidden]{display:none!important}
@@ -228,8 +228,8 @@ pre,textarea,input,.selectable{user-select:text}
 .vsc-tab{padding:7px 12px;font:12.5px var(--mono);color:#9d9d9d;border:0;border-right:1px solid #2b2b2b;border-top:1px solid transparent;background:#181818}
 .vsc-tab.active{background:#1f1f1f;color:#fff;border-top-color:#0078d4}
 .vsc-crumbs{padding:3px 12px;font:11.5px var(--mono);color:#8f8f8f;background:#1f1f1f;border-bottom:1px solid #2b2b2b;flex:none}
-.vsc-editor{flex:1;min-height:130px;display:flex;flex-direction:column;overflow:hidden}
-.code-wrap{position:relative;display:flex;flex:1;min-height:130px;background:#1f1f1f;overflow:auto}
+.vsc-editor{flex:1 1 0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.code-wrap{position:relative;display:flex;flex:1 1 0;min-height:110px;background:#1f1f1f;overflow:auto}
 .code-gutter{width:40px;flex:none;background:#1f1f1f;color:#6e7681;text-align:right;padding:10px 7px 10px 0;font:var(--code-size)/var(--code-lh) var(--mono);user-select:none;border-right:1px solid #2b2b2b}
 .code-gutter pre{margin:0;font:inherit}
 .code-area{position:relative;flex:1;min-width:0}
@@ -385,9 +385,31 @@ textarea.handoff{width:100%;min-height:60px;resize:vertical;background:#0a111d;b
 .desk-icon.just-unlocked,.tb-btn.just-unlocked{animation:popIn .35s ease}
 .tb-dot{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#f43f5e;border:1.5px solid #202020}
 
-/* Docked Click-Reactive Visual Concept Strip (Spatial Contiguity — inside real apps) */
-.viz-strip{background:#0c1729;border-bottom:1px solid #244066;padding:7px 11px;flex:none}
-.viz-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:11.5px;color:#7dd3fc;font-weight:700;letter-spacing:.03em}
+/* Docked Click-Reactive Visual Concept & Worked Pattern Blueprint Strip (Spatial Contiguity) */
+.viz-strip{background:#0c1729;border-bottom:1px solid #244066;padding:8px 12px;flex:none}
+.viz-head{display:flex;align-items:center;justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:7px;font-size:12px;color:#7dd3fc;font-weight:700;letter-spacing:.03em}
+.pattern-grid{display:grid;grid-template-columns:minmax(260px,1.25fr) minmax(240px,1fr);gap:10px;max-width:1160px;align-items:start}
+.pattern-code{margin:0;padding:8px 10px;border-radius:6px;background:#08101c;border:1px solid #2a476e;font:12px/1.45 var(--mono);color:#d4d4d4;white-space:pre-wrap;overflow:auto;max-height:155px}
+.pattern-keys{display:grid;gap:4px;max-height:155px;overflow:auto}
+.pattern-key-row{background:#0f1d33;border:1px solid #233c5e;border-radius:5px;padding:4px 8px;font-size:12px;line-height:1.35;color:#cbd5e1}
+.pattern-key-row code{background:#071222;color:#7dd3fc;font-weight:700;margin-right:4px}
+.pane-active{box-shadow:inset 0 0 0 2px #38bdf8,0 0 18px #38bdf82e!important;border-color:#38bdf8!important}
+.chk-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.chk-pill{font:600 11.5px var(--mono);padding:2px 7px;border-radius:5px;background:#162235;color:#94a3b8;border:1px solid #2b3f5e}
+.chk-pill.ok{background:var(--good-bg);color:var(--good-text);border-color:#166534}
+@container winbody (max-width: 920px){
+  .pattern-grid{grid-template-columns:1fr}
+  .pattern-code,.pattern-keys{max-height:105px}
+}
+@media(max-height:820px){
+  .mission-bar{min-height:44px;padding:6px 12px;gap:8px;font-size:calc(13.5px * var(--ui-scale))}
+  .mb-tag{font-size:11.5px;padding:3px 8px}
+  .viz-strip{padding:6px 10px;max-height:118px;overflow:auto}
+  .viz-head{margin-bottom:5px}
+  .pattern-code,.pattern-keys{max-height:84px}
+  .code-wrap{min-height:0}
+  .term-out{height:56px;padding:6px 10px}
+}
 .viz-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .viz-node{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:6px;border:1px solid #304b73;background:#13233d;color:#dbeafe;font:600 12px var(--mono);cursor:pointer;transition:background .12s,border-color .12s}
 .viz-node:hover{border-color:#60a5fa;background:#1a3154}
@@ -1813,7 +1835,7 @@ body.focus-mode .desk-grid,body.focus-mode #drillsBtn,body.focus-mode #soundBtn{
       aiEvalSolved: {},
       repo: { cloned: false, inDir: false, branch: 'main', checkedStatus: false, selectedFile: 'README.md', log: ['PS C:\\work> # Ready.'], history: [] },
       build: { envCopied: false, imageBuilt: false, staged: false, committed: false, pushed: false, log: ['PS C:\\work\\orderflow> # Start by copying .env.example to local .env'], history: [] },
-      author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or 📖 Syntax Pattern), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
+      author: { createdOrderId: '', postOk: false, sqlVerified: false, status: 'Ready — Body is empty', resp: `Write a valid nested JSON payload in Body (see src/schema.py or the Worked Example above), then click Send.\nTarget order_id: "${V.api.freshOrderId}", customer.id: ${V.user.id}, customer.email: "${V.user.email}"` },
       dbIndex: { hasIndex: false, ranSeqScan: false, ranIdxScan: false },
       mf: { pytestPassed: false, log: ['PS C:\\work\\orderflow> # Fix src/auth.py, src/orders_repo.py & tests/test_orders_api.py, then run: pytest -v'] },
       nodeTask: { passed: false, log: ['PS C:\\work\\orderflow\\node> # Fix node/checkout_service.js, then run: node --test (or npm ci)'] },
@@ -4875,7 +4897,7 @@ function getCtx(ctx) {
     if (m === 1) {
       const brName = S.repo.branch !== 'main' ? S.repo.branch : V.branch;
       if (!S.build.envCopied) return stepObj('STEP 1/6 · CREATE .ENV', 'In VS Code Terminal, run `cp .env.example .env` to create your local environment file (never committed to Git).');
-      if (!evalDockerfile(S.drafts.dockerfile).ok) return stepObj('STEP 2/6 · WRITE DOCKERFILE', 'In `Dockerfile` above, add `COPY requirements.txt .`, `RUN pip install -r requirements.txt`, `COPY . .`, and `CMD` (click 📖 Syntax Pattern ▾ for a parallel example).');
+      if (!evalDockerfile(S.drafts.dockerfile).ok) return stepObj('STEP 2/6 · WRITE DOCKERFILE', 'In `Dockerfile` above, add `COPY requirements.txt .`, `RUN pip install -r requirements.txt`, `COPY . .`, and `CMD` (mirror the Worked Example right above the editor).');
       if (!S.build.imageBuilt) return stepObj('STEP 3/6 · BUILD IMAGE', 'Dockerfile looks valid! Run `docker build -t local/orderflow-api .` in the terminal to package the Python API into an image.');
       if (!S.build.staged) return stepObj('STEP 4/6 · STAGE FILE', 'Image built! Stage ONLY Dockerfile with `git add Dockerfile` (avoid `git add .` so your local `.env` stays untracked).');
       if (!S.build.committed) return stepObj('STEP 5/6 · COMMIT', 'Record a snapshot on your branch with `git commit -m "Add API Dockerfile"`.');
@@ -4883,7 +4905,7 @@ function getCtx(ctx) {
     }
     if (m === 2) {
       if (!S.author.postOk) {
-        if (!evalBlankJsonOrder(S.drafts.freshApiBody).ok) return stepObj('STEP 1/3 · WRITE JSON BODY', `Postman (left): Write a nested JSON payload from scratch with order_id ("${V.api.freshOrderId}") and customer { id: ${V.user.id}, email: "${V.user.email}" } (click 📖 Syntax Pattern ▾ if needed).`);
+        if (!evalBlankJsonOrder(S.drafts.freshApiBody).ok) return stepObj('STEP 1/3 · WRITE JSON BODY', `Postman (left): Write a nested JSON payload from scratch with order_id ("${V.api.freshOrderId}") and customer { id: ${V.user.id}, email: "${V.user.email}" } (mirror the Worked Example above).`);
         return stepObj('STEP 2/3 · SEND POST', 'Valid JSON! Click Send (or Ctrl+Enter) in Postman to create your new order in public.orders.');
       }
       return stepObj('STEP 3/3 · VERIFY WITH SQL', `Order '${S.author.createdOrderId}' saved! In Supabase (right), write SELECT order_id, user_id, status FROM orders WHERE order_id = '${S.author.createdOrderId}'; and click ▶ Run.`);
@@ -4984,7 +5006,7 @@ function getCtx(ctx) {
     }
     if (m === 17) {
       const mf = evalMultiFileFeature(S.drafts.mfAuth, S.drafts.mfRepo, S.drafts.mfTests);
-      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (click 📖 Syntax Pattern ▾ if needed).');
+      if (!mf.authOk) return stepObj('STEP 1/4 · JWT EXPIRY (src/auth.py)', 'VS Code (`src/auth.py`): In `verify_jwt_claims(claims, now)`, return `401` when `exp` is missing or `<= now` (see Worked Example above).');
       if (!mf.repoOk) return stepObj('STEP 2/4 · CURSOR PAGING (src/orders_repo.py)', 'VS Code (`src/orders_repo.py`): In `list_orders_page`, filter `[r for r in rows if r["id"] > cursor][:limit]` so deep pages never drift.');
       if (!mf.testsOk) return stepObj('STEP 3/4 · ADD REGRESSION TESTS', 'VS Code (`tests/test_orders_api.py`): Add assertions testing BOTH expired JWT (`401`) and cursor pagination (`list_orders_page`).');
       return stepObj('STEP 4/4 · RUN PYTEST -V', 'All 3 files look ready! Run `pytest -v` (or click ▶ Run pytest -v) in the bottom VS Code Terminal.');
@@ -5013,7 +5035,8 @@ function getCtx(ctx) {
     const tourChip = focusedTour ? `<button type="button" class="btn sm ghost" id="mbTourBtn" title="3-step interactive UI tour of ${APPS.find(a => a.key === focusedTour)?.label}">? Tour ${esc(APPS.find(a => a.key === focusedTour)?.label || '')}</button>` : '';
     const ctaBtn = act.cta ? `<button type="button" class="btn sm ${act.cls === 'incident' || act.cls === 'done' ? 'primary' : ''}" id="mbCtaBtn">${esc(act.cta)}</button>` : '';
     const formatBarText = txt => esc(txt).replace(/`([^`]+)`/g, '<code>$1</code>');
-    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
+    const tagPrefix = act.cls === 'done' ? '✓ ' : act.cls === 'incident' ? '⚠ ' : '👉 ';
+    el.innerHTML = `<div class="mb-left"><span class="mb-tag">${tagPrefix}${esc(act.tag)}</span><span class="mb-text">${formatBarText(act.text)}</span></div><div class="mb-actions">${tourChip}${ctaBtn}</div>`;
     const cb = el.querySelector('#mbCtaBtn'); if (cb) cb.onclick = act.onCta;
     const tb = el.querySelector('#mbTourBtn'); if (tb) tb.onclick = () => startAppTour(focusedTour, true);
   }
@@ -5338,8 +5361,16 @@ function getCtx(ctx) {
     const openKeys = APPS.map(a => a.key).filter(k => WM.wins[k] && !WM.wins[k].hidden);
     if (!isNarrowViewport() || !openKeys.length || !$('stackCard').hidden) {
       bar.hidden = true;
+      if (!isNarrowViewport()) APPS.forEach(a => { if (WM.wins[a.key]) WM.wins[a.key].classList.remove('narrow-full'); });
       return;
     }
+    const activeKey = (WM.focused && openKeys.includes(WM.focused)) ? WM.focused : openKeys[0];
+    openKeys.forEach(k => {
+      const w = WM.wins[k]; if (!w) return;
+      w.classList.remove('snap-left', 'snap-right', 'maximized');
+      w.classList.add('narrow-full');
+      if (k !== activeKey) w.hidden = true;
+    });
     const pair = MISSIONS[S.mission].pair || [];
     const tabKeys = Array.from(new Set([...pair, ...openKeys, 'chat']));
     bar.hidden = false;
@@ -5402,17 +5433,29 @@ function getCtx(ctx) {
       20: 'Cloud IAM Explicit Deny vs Least Privilege'
     };
     const render = () => {
-      const mode = vizState.mode[mIdx] || 'closed'; // 'closed' | 'syntax' | 'viz'
       const ex = MISSIONS[mIdx]?.concept?.example || '';
-      const hdr = `<div class="viz-head" style="${mode === 'closed' ? 'margin-bottom:0' : ''}"><span>Helper · ${titles[mIdx] || 'Concept'}</span><div class="row" style="gap:4px">${ex ? `<button type="button" class="btn sm ${mode === 'syntax' ? 'primary' : 'ghost'}" data-vmode="syntax" style="padding:1px 7px">📖 Syntax Pattern ${mode === 'syntax' ? '▴' : '▾'}</button>` : ''}<button type="button" class="btn sm ${mode === 'viz' ? 'primary' : 'ghost'}" data-vmode="viz" style="padding:1px 7px">💡 Visual Hint ${mode === 'viz' ? '▴' : '▾'}</button></div></div>`;
+      const toks = MISSIONS[mIdx]?.concept?.tokens || [];
+      const defaultMode = (!S.blindMode && SHIFT_SEED === 0 && ex) ? 'syntax' : 'closed';
+      const mode = vizState.mode[mIdx] !== undefined ? vizState.mode[mIdx] : defaultMode; // 'closed' | 'syntax' | 'viz'
+      const hdr = `<div class="viz-head" style="${mode === 'closed' ? 'margin-bottom:0' : ''}"><span>Pattern Guide · ${titles[mIdx] || 'Concept'}</span><div class="row" style="gap:5px">${ex ? `<button type="button" class="btn sm ${mode === 'syntax' ? 'primary' : ''}" data-vmode="syntax" style="padding:2px 8px">📖 Worked Example ${mode === 'syntax' ? '▴' : '▾'}</button>` : ''}<button type="button" class="btn sm ${mode === 'viz' ? 'primary' : 'ghost'}" data-vmode="viz" style="padding:2px 8px">💡 Visual Diagram ${mode === 'viz' ? '▴' : '▾'}</button>${mode !== 'closed' ? '<button type="button" class="btn sm ghost" data-vmode="closed" style="padding:2px 7px">Hide</button>' : ''}</div></div>`;
+      const bindTogs = () => {
+        box.querySelectorAll('[data-vmode]').forEach(b => {
+          b.onclick = () => {
+            const want = b.dataset.vmode;
+            vizState.mode[mIdx] = (want === 'closed' || mode === want) ? 'closed' : want;
+            render();
+          };
+        });
+      };
       if (mode === 'closed') {
         box.innerHTML = hdr;
-        box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = b.dataset.vmode; render(); }; });
+        bindTogs();
         return;
       }
       if (mode === 'syntax') {
-        box.innerHTML = `${hdr}<div class="small muted" style="margin-bottom:4px">Parallel pattern (different table/service — translate this structure to your current ticket):</div><pre style="margin:0;padding:8px 10px;border-radius:6px;background:#08101c;border:1px solid #263d5c;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap;overflow:auto;max-height:165px">${esc(ex)}</pre>`;
-        box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
+        const keyRows = toks.map(t => `<div class="pattern-key-row"><code>${esc(t[0])}</code> ${esc(t[1])}</div>`).join('');
+        box.innerHTML = `${hdr}<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel example (different service/table — mirror this pattern in your editor below ↓):</div><pre class="pattern-code"><code>${highlight(ex)}</code></pre></div>${keyRows ? `<div><div class="small muted" style="margin-bottom:3px">Line-by-line key:</div><div class="pattern-keys">${keyRows}</div></div>` : ''}</div>`;
+        bindTogs();
         return;
       }
       let flow = '', cap = '';
@@ -5791,27 +5834,53 @@ function getCtx(ctx) {
       ro.innerHTML = `<div class="code-area"><pre class="ro"><code>${highlight(welcomeLine)}</code></pre></div>`;
       edHost.append(ro);
     } else if (S.vscFile === 'Dockerfile' && m === 1) {
-      const df = evalDockerfile(S.drafts.dockerfile);
+      const dfParts = src => {
+        const s = (src || '').replace(/\r/g, '');
+        return [
+          ['FROM', /^\s*FROM\s+\S+/im.test(s)],
+          ['WORKDIR', /^\s*WORKDIR\s+\S+/im.test(s)],
+          ['COPY reqs', /^\s*COPY\s+(?:requirements\.txt|\.)/im.test(s)],
+          ['RUN pip install', /^\s*RUN\s+[^\n]*pip3?\s+install[^\n]*requirements\.txt/im.test(s)],
+          ['COPY . .', /^\s*COPY\s+\.\s+\./im.test(s)],
+          ['CMD', /^\s*(?:CMD|ENTRYPOINT)\s+\S+/im.test(s)]
+        ];
+      };
+      const renderDfBar = (barEl, src) => {
+        const df = evalDockerfile(src);
+        if (!S.build.envCopied) {
+          barEl.innerHTML = '<span class="badge info">Step 1 first ↓: Run <code>cp .env.example .env</code> in the glowing terminal below — then complete Dockerfile here (Step 2)</span>';
+        } else {
+          const pills = dfParts(src).map(([lbl, ok]) => `<span class="chk-pill ${ok ? 'ok' : ''}">${ok ? '✓' : '○'} ${lbl}</span>`).join('');
+          barEl.innerHTML = `<div class="chk-pills">${pills}</div>${df.ok ? '<span class="badge good">✓ Ready — run docker build below ↓</span>' : ''}`;
+        }
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${df.ok ? 'good' : 'warn'}">${df.ok ? '✓ Dockerfile ready — run docker build below!' : 'Complete Dockerfile (COPY, RUN pip install, COPY . ., CMD)'}</span>`;
-      edHost.append(bar, makeEditor('dockerfileEd', S.drafts.dockerfile, v => {
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      renderDfBar(bar, S.drafts.dockerfile);
+      const ed = makeEditor('dockerfileEd', S.drafts.dockerfile, v => {
         S.drafts.dockerfile = v; S.build.imageBuilt = false; S.build.staged = false; S.build.committed = false; S.build.pushed = false; S.verified[1] = false; saveStorage();
-        const cur = evalDockerfile(v);
-        bar.querySelector('.badge').className = 'badge ' + (cur.ok ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = cur.ok ? '✓ Dockerfile ready — run docker build below!' : 'Complete Dockerfile (COPY, RUN pip install, COPY . ., CMD)';
+        renderDfBar(bar, v);
         renderRibbon();
-      }, 170));
+      }, 160);
+      if (S.build.envCopied && !evalDockerfile(S.drafts.dockerfile).ok) ed.classList.add('pane-active');
+      edHost.append(bar, ed);
     } else if (S.vscFile === '.env' && m === 1 && S.build.envCopied) {
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
       bar.innerHTML = '<span class="badge good">✓ Local .env created from .env.example (keep untracked — never git add .env!)</span>';
       edHost.append(bar, makeEditor('localEnvEd', S.drafts.localEnv || REPO_FILES['.env.example'], v => { S.drafts.localEnv = v; saveStorage(); }, 165));
     } else if (S.vscFile === 'docker-compose.yml' && m === 3) {
+      const dkPills = src => {
+        const res = evalCompose(src);
+        const portOk = !res.reasons.some(r => /port/i.test(r));
+        const envOk = !res.reasons.some(r => new RegExp(V.docker.env, 'i').test(r));
+        const svcOk = !res.reasons.some(r => /services|api-service/i.test(r));
+        return `<div class="chk-pills"><span class="chk-pill ${svcOk ? 'ok' : ''}">${svcOk ? '✓' : '○'} api-service</span><span class="chk-pill ${portOk ? 'ok' : ''}">${portOk ? '✓' : '○'} Host Port != ${V.docker.port}</span><span class="chk-pill ${envOk ? 'ok' : ''}">${envOk ? '✓' : '○'} ${V.docker.env}</span></div>`;
+      };
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span class="small muted">${S.incident ? 'Incident active — Rollback &amp; Retry in TeamChat first' : 'Mapping (KEY: val) or list (- KEY=val) syntax supported'}</span>`;
-      edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); renderRibbon(); renderTeamChat(); }, 180));
+      bar.innerHTML = `<button type="button" class="btn primary sm" id="rebuildBtn" ${S.incident ? 'disabled title="Click Rollback &amp; Retry in TeamChat first"' : ''}>Rebuild &amp; Up (Docker)</button><span id="dkPillHost">${dkPills(S.drafts.compose)}</span>`;
+      edHost.append(bar, makeEditor('compose', S.drafts.compose, v => { S.drafts.compose = v; S.verified[3] = false; S.defenseAns[3] = {}; saveStorage(); const ph = bar.querySelector('#dkPillHost'); if (ph) ph.innerHTML = dkPills(v); renderRibbon(); renderTeamChat(); }, 175));
       bar.querySelector('#rebuildBtn').onclick = async () => {
         if (S.incident) { showToast('Resolve the active Production Incident (Rollback & Retry in TeamChat) first.'); openApp('chat'); return; }
         const res = evalCompose(S.drafts.compose);
@@ -5888,10 +5957,14 @@ function getCtx(ctx) {
       bar.innerHTML = `<span class="badge ${st.pkgOk ? 'good' : 'bad'}">${st.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'}</span>`;
       edHost.append(bar, makeEditor('requirements', S.drafts.requirements, v => { S.drafts.requirements = v; S.verified[11] = false; saveStorage(); const c = evalSecretsAndPkg(S.drafts.gitignore, v); bar.querySelector('.badge').className = 'badge ' + (c.pkgOk ? 'good' : 'bad'); bar.querySelector('.badge').textContent = c.pkgOk ? '✓ Pinned dependencies clean' : '✗ Dependency audit flagged a suspicious package — run pip check'; renderRibbon(); }, 165));
     } else if (S.vscFile === '.github/workflows/ci.yml' && m === 12) {
+      const ciPills = src => {
+        const c = evalCIYaml(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasCheckout ? 'ok' : ''}">${c.hasCheckout ? '✓' : '○'} checkout</span><span class="chk-pill ${c.hasPy ? 'ok' : ''}">${c.hasPy ? '✓' : '○'} setup-python</span><span class="chk-pill ${c.hasInstallBeforeTest ? 'ok' : ''}">${c.hasInstallBeforeTest ? '✓' : '○'} pip install</span><span class="chk-pill ${c.hasToken ? 'ok' : ''}">${c.hasToken ? '✓' : '○'} ${V.docker.env}</span></div>`;
+      };
       const bar = document.createElement('div');
       bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span class="small muted">Inspect failed CI job logs in Browser → Actions</span>`;
-      edHost.append(bar, makeEditor('ciYaml', S.drafts.ciYaml, v => { S.drafts.ciYaml = v; S.verified[12] = false; saveStorage(); renderRibbon(); }, 190));
+      bar.innerHTML = `<button type="button" class="btn ghgreen sm" id="vscRunCiBtn">▶ Re-run GitHub Actions CI</button><span id="ciPillHost">${ciPills(S.drafts.ciYaml)}</span>`;
+      edHost.append(bar, makeEditor('ciYaml', S.drafts.ciYaml, v => { S.drafts.ciYaml = v; S.verified[12] = false; saveStorage(); const ph = bar.querySelector('#ciPillHost'); if (ph) ph.innerHTML = ciPills(v); renderRibbon(); }, 180));
       bar.querySelector('#vscRunCiBtn').onclick = () => { S.browser.tab = 'ci'; openApp('github', 'left'); runSimulatedCI(); };
     } else if (S.vscFile === 'src/user_search.py' && m === 13) {
       const st = evalSqli(S.drafts.sqliCode);
@@ -5933,37 +6006,49 @@ function getCtx(ctx) {
         renderRibbon();
       }, 175));
     } else if (m === 18 && S.vscFile === 'node/checkout_service.js') {
+      const nPills = src => {
+        const s = src || '';
+        const hasAwait = /\bawait\s+fetchOrderAsync\s*\(/.test(s);
+        const hasTry = /\btry\s*\{[\s\S]*\bcatch\b/.test(s);
+        const has502 = /\b50[023]\b/.test(s);
+        return `<div class="chk-pills"><span class="chk-pill ${hasAwait ? 'ok' : ''}">${hasAwait ? '✓' : '○'} await fetchOrderAsync</span><span class="chk-pill ${hasTry ? 'ok' : ''}">${hasTry ? '✓' : '○'} try/catch</span><span class="chk-pill ${has502 ? 'ok' : ''}">${has502 ? '✓' : '○'} return 502 on error</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${S.nodeTask.passed ? 'good' : 'warn'}">${S.nodeTask.passed ? '✓ Node.js async tests passed!' : 'Fix missing await & catch rejected Promises -> run node --test below'}</span>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="nodePillHost">${nPills(S.drafts.nodeAsync)}</span>${S.nodeTask.passed ? '<span class="badge good">✓ node --test passed!</span>' : ''}`;
       edHost.append(bar, makeEditor('nodeAsyncEd', S.drafts.nodeAsync, v => {
-        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage(); renderRibbon();
-      }, 175));
+        S.drafts.nodeAsync = v; S.nodeTask.passed = false; S.verified[18] = false; saveStorage();
+        const ph = bar.querySelector('#nodePillHost'); if (ph) ph.innerHTML = nPills(v);
+        renderRibbon();
+      }, 170));
     } else if (m === 19 && S.vscFile === 'src/plan_cache.py') {
-      const st = evalRedisCache(S.drafts.redisCache);
+      const rdPills = src => {
+        const c = evalRedisCache(src);
+        return `<div class="chk-pills"><span class="chk-pill ${c.hasTtl ? 'ok' : ''}">${c.hasTtl ? '✓' : '○'} TTL (setex / ex=)</span><span class="chk-pill ${c.invalidates ? 'ok' : ''}">${c.invalidates ? '✓' : '○'} redis.delete on upgrade</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'warn'}">${st.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade'}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="rdPillHost">${rdPills(S.drafts.redisCache)}</span><button type="button" class="btn sm" id="vscTestRedis">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('redisCacheEd', S.drafts.redisCache, v => {
         S.drafts.redisCache = v; S.verified[19] = false; saveStorage();
-        const c = evalRedisCache(v);
-        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'warn');
-        bar.querySelector('.badge').textContent = c.ok ? '✓ TTL + Redis invalidation ready — verify in Postman!' : 'Set TTL (setex/ex=) & invalidate Redis key on upgrade';
+        const ph = bar.querySelector('#rdPillHost'); if (ph) ph.innerHTML = rdPills(v);
         renderRibbon();
-      }, 175));
+      }, 170));
       bar.querySelector('#vscTestRedis').onclick = () => { S.api.activeReq = 'redis'; openApp('postman', 'left'); };
     } else if (m === 20 && S.vscFile === 'infra/s3_policy.json') {
-      const st = evalCloudIam(S.drafts.cloudIam);
+      const iamPills = src => {
+        const c = evalCloudIam(src);
+        let validJson = true; try { JSON.parse(src); } catch (_) { validJson = false; }
+        return `<div class="chk-pills"><span class="chk-pill ${validJson ? 'ok' : ''}">${validJson ? '✓' : '○'} Valid JSON</span><span class="chk-pill ${validJson && !c.deniesGet ? 'ok' : ''}">${validJson && !c.deniesGet ? '✓' : '○'} No Explicit Deny</span><span class="chk-pill ${validJson && !c.overbroad ? 'ok' : ''}">${validJson && !c.overbroad ? '✓' : '○'} No Wildcards *</span><span class="chk-pill ${c.allowsGet ? 'ok' : ''}">${c.allowsGet ? '✓' : '○'} s3:GetObject on receipts/*</span></div>`;
+      };
       const bar = document.createElement('div');
-      bar.className = 'row'; bar.style.cssText = 'padding:5px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
-      bar.innerHTML = `<span class="badge ${st.ok ? 'good' : 'bad'}">${st.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + esc(st.reasons[0] || 'Fix IAM policy')}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
+      bar.className = 'row'; bar.style.cssText = 'padding:6px 10px;background:#1a2230;border-bottom:1px solid #2b3547';
+      bar.innerHTML = `<span id="iamPillHost">${iamPills(S.drafts.cloudIam)}</span><button type="button" class="btn sm" id="vscTestIam">Test in Postman →</button>`;
       edHost.append(bar, makeEditor('cloudIamEd', S.drafts.cloudIam, v => {
         S.drafts.cloudIam = v; S.verified[20] = false; saveStorage();
-        const c = evalCloudIam(v);
-        bar.querySelector('.badge').className = 'badge ' + (c.ok ? 'good' : 'bad');
-        bar.querySelector('.badge').textContent = c.ok ? '✓ Least-privilege IAM policy ready — verify in Postman!' : '✗ ' + (c.reasons[0] || 'Fix IAM policy');
+        const ph = bar.querySelector('#iamPillHost'); if (ph) ph.innerHTML = iamPills(v);
         renderRibbon();
-      }, 185));
+      }, 180));
       bar.querySelector('#vscTestIam').onclick = () => { S.api.activeReq = 'iam'; openApp('postman', 'left'); };
     } else {
       const ro = document.createElement('div'); ro.className = 'code-wrap';
@@ -5978,7 +6063,7 @@ function getCtx(ctx) {
       const expected = !r.cloned ? 'git clone https://git.local/team/orderflow.git' : !r.inDir ? 'cd orderflow' : r.branch === 'main' ? `git switch -c ${V.branch}` : !r.checkedStatus ? 'git status' : '';
       const stepGuide = !r.cloned ? (useGhost ? '1/4: git clone ... (Tab ↹)' : '1/4: Clone orderflow repo') : !r.inDir ? (useGhost ? '2/4: cd orderflow' : '2/4: Enter repo folder') : r.branch === 'main' ? (useGhost ? `3/4: git switch -c ${V.branch}` : `3/4: Create branch ${V.branch}`) : !r.checkedStatus ? (useGhost ? '4/4: git status' : '4/4: Verify git status') : '✓ Verified!';
       const prompt = r.inDir ? 'PS C:\\work\\orderflow>' : 'PS C:\\work>';
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}" id="vscStepBadge">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="vscTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="vscTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="vscGhostBox"><div class="ghost-layer" id="vscGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="vscTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="VS Code terminal command" placeholder="${useGhost ? '' : 'Type Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="vscTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="vscTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-qcmd="git clone https://git.local/team/orderflow.git">git clone ...</button><button type="button" class="btn sm" data-qcmd="cd orderflow">cd orderflow</button><button type="button" class="btn sm" data-qcmd="git switch -c ${V.branch}">git switch -c ${V.branch}</button><button type="button" class="btn sm" data-qcmd="git status">git status</button></div></details></div>`;
+      botHost.innerHTML = `<div class="term-panel ${expected ? 'pane-active' : ''}"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}" id="vscStepBadge">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="vscTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="vscTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="vscGhostBox"><div class="ghost-layer" id="vscGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="vscTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="VS Code terminal command" placeholder="${useGhost ? '' : 'Type Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="vscTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="vscTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-qcmd="git clone https://git.local/team/orderflow.git">git clone ...</button><button type="button" class="btn sm" data-qcmd="cd orderflow">cd orderflow</button><button type="button" class="btn sm" data-qcmd="git switch -c ${V.branch}">git switch -c ${V.branch}</button><button type="button" class="btn sm" data-qcmd="git status">git status</button></div></details></div>`;
       const out = botHost.querySelector('#vscTermOut'); out.textContent = r.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#vscTermIn'), gl = botHost.querySelector('#vscGhostLayer'), gb = botHost.querySelector('#vscGhostBox');
       let hIdx = r.history.length;
@@ -6067,7 +6152,8 @@ function getCtx(ctx) {
       const expected = !b.envCopied ? 'cp .env.example .env' : !b.imageBuilt ? 'docker build -t local/orderflow-api .' : !b.staged ? 'git add Dockerfile' : !b.committed ? 'git commit -m "Add API Dockerfile"' : !b.pushed ? `git push -u origin ${brName}` : '';
       const stepGuide = !b.envCopied ? '1/5: cp .env.example .env' : !b.imageBuilt ? (dfOk ? '2/5: docker build -t local/orderflow-api .' : '2/5: Complete Dockerfile above first') : !b.staged ? '3/5: git add Dockerfile' : !b.committed ? '4/5: git commit -m "..."' : !b.pushed ? `5/5: git push -u origin ${brName}` : '✓ Pushed!';
       const prompt = 'PS C:\\work\\orderflow>';
-      botHost.innerHTML = `<div class="term-panel"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Build &amp; Git</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="bTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="bTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="bGhostBox"><div class="ghost-layer" id="bGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="bTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Build terminal command" placeholder="${useGhost ? '' : 'Type Docker or Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="bTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="bTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-bcmd="cp .env.example .env">cp .env.example .env</button><button type="button" class="btn sm" data-bcmd="docker build -t local/orderflow-api .">docker build ...</button><button type="button" class="btn sm" data-bcmd="git add Dockerfile">git add Dockerfile</button><button type="button" class="btn sm" data-bcmd='git commit -m "Add API Dockerfile"'>git commit -m ...</button><button type="button" class="btn sm" data-bcmd="git push -u origin ${brName}">git push</button></div></details></div>`;
+      const termActive = !b.envCopied || (dfOk && !b.pushed);
+      botHost.innerHTML = `<div class="term-panel ${termActive ? 'pane-active' : ''}"><div class="term-hdr"><div class="panel-tabs"><span>Problems</span><span>Output</span><span class="on">Terminal · Build &amp; Git</span></div><div class="row" style="flex-wrap:nowrap"><span class="badge ${expected ? 'info' : 'good'}">${esc(stepGuide)}</span><button type="button" class="btn sm ghost" id="bTermReset" style="padding:1px 6px">Reset</button></div></div><pre class="term-out" id="bTermOut"></pre><div class="term-in-wrap"><span class="term-prompt">${prompt}</span><div class="ghost-box" id="bGhostBox"><div class="ghost-layer" id="bGhostLayer">${useGhost ? esc(expected) : ''}</div><input id="bTermIn" class="ghost-in" type="text" autocomplete="off" spellcheck="false" aria-label="Build terminal command" placeholder="${useGhost ? '' : 'Type Docker or Git command (Shift #2+ Recall Mode)...'}"></div>${expected && useGhost ? '<button type="button" class="tab-hint" id="bTabFill" title="Complete command (Tab)">Tab ↹</button>' : ''}<button type="button" class="btn primary sm" id="bTermRun">Run</button></div><details class="quick-drawer"><summary>Stuck? Quick insert ▸</summary><div class="row" style="margin-top:5px"><button type="button" class="btn sm" data-bcmd="cp .env.example .env">cp .env.example .env</button><button type="button" class="btn sm" data-bcmd="docker build -t local/orderflow-api .">docker build ...</button><button type="button" class="btn sm" data-bcmd="git add Dockerfile">git add Dockerfile</button><button type="button" class="btn sm" data-bcmd='git commit -m "Add API Dockerfile"'>git commit -m ...</button><button type="button" class="btn sm" data-bcmd="git push -u origin ${brName}">git push</button></div></details></div>`;
       const out = botHost.querySelector('#bTermOut'); out.textContent = b.log.join('\n'); requestAnimationFrame(() => { out.scrollTop = out.scrollHeight; });
       const inp = botHost.querySelector('#bTermIn'), gl = botHost.querySelector('#bGhostLayer'), gb = botHost.querySelector('#bGhostBox');
       const syncGhost = () => {
@@ -6392,7 +6478,15 @@ function getCtx(ctx) {
     if (reqKey === 'fresh') {
       const au = S.author;
       const sz = new Blob([au.resp || '']).size;
-      main.innerHTML = `<div id="pmFreshViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders" readonly><button type="button" class="btn orange" id="pmFreshSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Body (raw · JSON)</button><button type="button" class="subtab" disabled>Authorization ✓</button></div><div class="small muted">Contract: <code>order_id</code> (string, e.g. <code>"${V.api.freshOrderId}"</code>) + nested <code>customer</code> object with <code>id</code> (integer <code>${V.user.id}</code>) and <code>email</code> (<code>"${V.user.email}"</code>).</div><div id="pmFreshSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${au.postOk ? 'good' : au.status.includes('422') ? 'bad' : ''}">${esc(au.status)}</span><span>36 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(au.resp)}</pre>`;
+      const jsonPills = src => {
+        let d = null; try { d = JSON.parse(src); } catch (_) {}
+        const vJson = !!d && typeof d === 'object';
+        const vOid = vJson && typeof d.order_id === 'string' && d.order_id.trim().length > 0;
+        const vId = vJson && Number.isInteger(d?.customer?.id);
+        const vEm = vJson && typeof d?.customer?.email === 'string' && d.customer.email.includes('@');
+        return `<div class="chk-pills"><span class="chk-pill ${vJson ? 'ok' : ''}">${vJson ? '✓' : '○'} Valid JSON</span><span class="chk-pill ${vOid ? 'ok' : ''}">${vOid ? '✓' : '○'} order_id</span><span class="chk-pill ${vId ? 'ok' : ''}">${vId ? '✓' : '○'} customer.id (int)</span><span class="chk-pill ${vEm ? 'ok' : ''}">${vEm ? '✓' : '○'} customer.email</span></div>`;
+      };
+      main.innerHTML = `<div id="pmFreshViz"></div><div class="pm-urlbar" data-tour="pm-urlbar"><span class="pm-method">POST</span><input class="pm-url" value="http://localhost:${V.docker.freePort}/orders" readonly><button type="button" class="btn orange" id="pmFreshSend">Send</button></div><div class="subtabs" data-tour="pm-tabs"><button type="button" class="subtab active">Body (raw · JSON)</button><button type="button" class="subtab" disabled>Authorization ✓</button></div><div id="freshPillHost">${jsonPills(S.drafts.freshApiBody)}</div><div class="small muted">Target values: <code>order_id: "${V.api.freshOrderId}"</code>, <code>customer.id: ${V.user.id}</code>, <code>customer.email: "${V.user.email}"</code>.</div><div id="pmFreshSlot"></div><div class="row" style="justify-content:space-between"><span class="small muted">Response · Pretty JSON</span><div class="pm-resp-meta"><span class="badge ${au.postOk ? 'good' : au.status.includes('422') ? 'bad' : ''}">${esc(au.status)}</span><span>36 ms</span><span>${sz} B</span></div></div><pre class="term-out" data-tour="pm-resp" style="height:105px;border:1px solid #333;border-radius:6px">${esc(au.resp)}</pre>`;
       main.querySelector('#pmFreshViz').append(buildVizStrip(2));
       const sendFresh = () => {
         const res = evalBlankJsonOrder(S.drafts.freshApiBody);
@@ -6407,7 +6501,7 @@ function getCtx(ctx) {
         au.resp = JSON.stringify({ ok: true, order_id: oid, user_id: res.data.customer.id, db_table: 'public.orders', next: `Now query SELECT ... FROM orders WHERE order_id = '${oid}'; in Supabase!` }, null, 2);
         playChime('good'); saveStorage(); showToast(`✓ 201 Created! Order ${oid} saved — verify it in Supabase.`); renderAll();
       };
-      const ed = makeEditor('freshApiBody', S.drafts.freshApiBody, v => { S.drafts.freshApiBody = v; saveStorage(); renderRibbon(); }, 130);
+      const ed = makeEditor('freshApiBody', S.drafts.freshApiBody, v => { S.drafts.freshApiBody = v; saveStorage(); const ph = main.querySelector('#freshPillHost'); if (ph) ph.innerHTML = jsonPills(v); renderRibbon(); }, 130);
       ed.querySelector('textarea').placeholder = '{\n  "order_id": "...",\n  ...\n}';
       ed.querySelector('textarea').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendFresh(); } });
       main.querySelector('#pmFreshSlot').append(ed);

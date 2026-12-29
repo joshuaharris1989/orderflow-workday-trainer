@@ -47,8 +47,16 @@
     const openKeys = APPS.map(a => a.key).filter(k => WM.wins[k] && !WM.wins[k].hidden);
     if (!isNarrowViewport() || !openKeys.length || !$('stackCard').hidden) {
       bar.hidden = true;
+      if (!isNarrowViewport()) APPS.forEach(a => { if (WM.wins[a.key]) WM.wins[a.key].classList.remove('narrow-full'); });
       return;
     }
+    const activeKey = (WM.focused && openKeys.includes(WM.focused)) ? WM.focused : openKeys[0];
+    openKeys.forEach(k => {
+      const w = WM.wins[k]; if (!w) return;
+      w.classList.remove('snap-left', 'snap-right', 'maximized');
+      w.classList.add('narrow-full');
+      if (k !== activeKey) w.hidden = true;
+    });
     const pair = MISSIONS[S.mission].pair || [];
     const tabKeys = Array.from(new Set([...pair, ...openKeys, 'chat']));
     bar.hidden = false;
@@ -111,17 +119,29 @@
       20: 'Cloud IAM Explicit Deny vs Least Privilege'
     };
     const render = () => {
-      const mode = vizState.mode[mIdx] || 'closed'; // 'closed' | 'syntax' | 'viz'
       const ex = MISSIONS[mIdx]?.concept?.example || '';
-      const hdr = `<div class="viz-head" style="${mode === 'closed' ? 'margin-bottom:0' : ''}"><span>Helper · ${titles[mIdx] || 'Concept'}</span><div class="row" style="gap:4px">${ex ? `<button type="button" class="btn sm ${mode === 'syntax' ? 'primary' : 'ghost'}" data-vmode="syntax" style="padding:1px 7px">📖 Syntax Pattern ${mode === 'syntax' ? '▴' : '▾'}</button>` : ''}<button type="button" class="btn sm ${mode === 'viz' ? 'primary' : 'ghost'}" data-vmode="viz" style="padding:1px 7px">💡 Visual Hint ${mode === 'viz' ? '▴' : '▾'}</button></div></div>`;
+      const toks = MISSIONS[mIdx]?.concept?.tokens || [];
+      const defaultMode = (!S.blindMode && SHIFT_SEED === 0 && ex) ? 'syntax' : 'closed';
+      const mode = vizState.mode[mIdx] !== undefined ? vizState.mode[mIdx] : defaultMode; // 'closed' | 'syntax' | 'viz'
+      const hdr = `<div class="viz-head" style="${mode === 'closed' ? 'margin-bottom:0' : ''}"><span>Pattern Guide · ${titles[mIdx] || 'Concept'}</span><div class="row" style="gap:5px">${ex ? `<button type="button" class="btn sm ${mode === 'syntax' ? 'primary' : ''}" data-vmode="syntax" style="padding:2px 8px">📖 Worked Example ${mode === 'syntax' ? '▴' : '▾'}</button>` : ''}<button type="button" class="btn sm ${mode === 'viz' ? 'primary' : 'ghost'}" data-vmode="viz" style="padding:2px 8px">💡 Visual Diagram ${mode === 'viz' ? '▴' : '▾'}</button>${mode !== 'closed' ? '<button type="button" class="btn sm ghost" data-vmode="closed" style="padding:2px 7px">Hide</button>' : ''}</div></div>`;
+      const bindTogs = () => {
+        box.querySelectorAll('[data-vmode]').forEach(b => {
+          b.onclick = () => {
+            const want = b.dataset.vmode;
+            vizState.mode[mIdx] = (want === 'closed' || mode === want) ? 'closed' : want;
+            render();
+          };
+        });
+      };
       if (mode === 'closed') {
         box.innerHTML = hdr;
-        box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = b.dataset.vmode; render(); }; });
+        bindTogs();
         return;
       }
       if (mode === 'syntax') {
-        box.innerHTML = `${hdr}<div class="small muted" style="margin-bottom:4px">Parallel pattern (different table/service — translate this structure to your current ticket):</div><pre style="margin:0;padding:8px 10px;border-radius:6px;background:#08101c;border:1px solid #263d5c;font:12px/1.45 var(--mono);color:#bae6fd;white-space:pre-wrap;overflow:auto;max-height:165px">${esc(ex)}</pre>`;
-        box.querySelectorAll('[data-vmode]').forEach(b => { b.onclick = () => { vizState.mode[mIdx] = (vizState.mode[mIdx] === b.dataset.vmode ? 'closed' : b.dataset.vmode); render(); }; });
+        const keyRows = toks.map(t => `<div class="pattern-key-row"><code>${esc(t[0])}</code> ${esc(t[1])}</div>`).join('');
+        box.innerHTML = `${hdr}<div class="pattern-grid"><div><div class="small muted" style="margin-bottom:3px">Parallel example (different service/table — mirror this pattern in your editor below ↓):</div><pre class="pattern-code"><code>${highlight(ex)}</code></pre></div>${keyRows ? `<div><div class="small muted" style="margin-bottom:3px">Line-by-line key:</div><div class="pattern-keys">${keyRows}</div></div>` : ''}</div>`;
+        bindTogs();
         return;
       }
       let flow = '', cap = '';
